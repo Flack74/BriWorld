@@ -13,7 +13,9 @@ func TestStartGame(t *testing.T) {
 
 	room.Owner = "alice"
 	room.GameState.Status = domain.RoomWaiting
-	room.GameState.GameMode = "FLAG_QUIZ"
+	room.GameState.GameMode = "FLAG"
+	room.GameState.RoomType = "SINGLE"
+	fixtureMember(room, "alice")
 
 	// Start game (will fail to start round due to no countries, but status should change)
 	room.StartGame("alice")

@@ -1,0 +1,442 @@
+package party
+
+import (
+	"fmt"
+	"math/rand"
+	"sort"
+	"strings"
+	"time"
+)
+
+const hotelRounds = 3
+const hotelTurns = 3
+const hotelSize = 4
+
+type hotelProp struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Cell int    `json:"cell"`
+}
+type hotelRequest struct {
+	Prop   string `json:"prop"`
+	Name   string `json:"name"`
+	Target int    `json:"target"`
+}
+type hotelPlan struct {
+	Kind string `json:"kind"`
+	Prop string `json:"prop,omitempty"`
+	From int    `json:"from,omitempty"`
+	To   int    `json:"to,omitempty"`
+}
+type hotelReport struct {
+	Player string `json:"player"`
+	Text   string `json:"text"`
+}
+type hotelResult struct {
+	Player    string        `json:"player"`
+	Vote      string        `json:"vote"`
+	Points    int           `json:"points"`
+	Request   *hotelRequest `json:"request,omitempty"`
+	Completed bool          `json:"completed"`
+	Prankster bool          `json:"prankster"`
+}
+type ghostlightHotel struct {
+	players      []string
+	pranksters   []string
+	rng          *rand.Rand
+	round, turn  int
+	phase, stage string
+	prankster    string
+	pranked      bool
+	scores       map[string]int
+	props        []hotelProp
+	requests     map[string]hotelRequest
+	plans        map[string]hotelPlan
+	locks        map[string]bool
+	votes        map[string]string
+	privateNotes map[string]string
+	shared       map[string]bool
+	reports      []hotelReport
+	log          []string
+	results      []hotelResult
+	acted        map[string]bool
+	fulfilled    int
+	caught       bool
+}
+
+var hotelPropList = []hotelProp{
+	{ID: "lamp", Name: "Golden Lantern"},
+	{ID: "tea", Name: "Tea Tray"},
+	{ID: "bag", Name: "Travel Satchel"},
+	{ID: "key", Name: "Grand Key"},
+	{ID: "flowers", Name: "Moonflowers"},
+	{ID: "clock", Name: "Carriage Clock"},
+	{ID: "parcel", Name: "Ribbon Parcel"},
+	{ID: "bell", Name: "Desk Bell"},
+}
+
+func HotelAdjacent(a, b int) bool {
+	if a < 0 || b < 0 || a >= hotelSize*hotelSize || b >= hotelSize*hotelSize {
+		return false
+	}
+	ar, ac := a/hotelSize, a%hotelSize
+	br, bc := b/hotelSize, b%hotelSize
+	return (ar == br && (ac-bc == 1 || bc-ac == 1)) || (ac == bc && (ar-br == 1 || br-ar == 1))
+}
+func hotelCellName(i int) string { return fmt.Sprintf("%c%d", 'A'+rune(i/hotelSize), 1+i%hotelSize) }
+
+func NewGhostlightHotel(players []string, seed int64) (Engine, error) {
+	if len(players) < 4 || len(players) > 8 {
+		return nil, fmt.Errorf("Ghostlight Hotel supports 4–8 players")
+	}
+	scores := map[string]int{}
+	for _, p := range players {
+		if strings.TrimSpace(p) == "" {
+			return nil, fmt.Errorf("Invalid hotel player")
+		}
+		if _, exists := scores[p]; exists {
+			return nil, fmt.Errorf("Duplicate hotel player")
+		}
+		scores[p] = 0
+	}
+	rng := rand.New(rand.NewSource(seed))
+	e := &ghostlightHotel{players: append([]string(nil), players...), rng: rng, scores: scores}
+	e.pranksters = append([]string(nil), players...)
+	rng.Shuffle(len(e.pranksters), func(i, j int) { e.pranksters[i], e.pranksters[j] = e.pranksters[j], e.pranksters[i] })
+	e.newShift()
+	return e, nil
+}
+func (e *ghostlightHotel) newShift() {
+	e.round++
+	e.turn = 1
+	e.phase = "playing"
+	e.stage = "service"
+	e.prankster = e.pranksters[e.round-1]
+	e.pranked = false
+	e.caught = false
+	e.fulfilled = 0
+	e.props = append([]hotelProp(nil), hotelPropList...)
+	e.rng.Shuffle(len(e.props), func(i, j int) { e.props[i], e.props[j] = e.props[j], e.props[i] })
+	e.requests = map[string]hotelRequest{}
+	e.plans = map[string]hotelPlan{}
+	e.locks = map[string]bool{}
+	e.votes = map[string]string{}
+	e.privateNotes = map[string]string{}
+	e.shared = map[string]bool{}
+	e.reports = []hotelReport{}
+	e.log = []string{"The night bell rings. A fresh collection of guest requests arrives."}
+	e.results = []hotelResult{}
+	e.acted = map[string]bool{}
+	// Pair cells into adjacent start/target positions, guaranteeing each request is initially solvable in one move.
+	// Vary orientation and lane ordering so room layouts change from game to game.
+	pairs := [][2]int{}
+	vertical := e.rng.Intn(2) == 0
+	for a := 0; a < hotelSize; a++ {
+		for b := 0; b < hotelSize; b += 2 {
+			first, second := a*hotelSize+b, a*hotelSize+b+1
+			if vertical {
+				first, second = b*hotelSize+a, (b+1)*hotelSize+a
+			}
+			if e.rng.Intn(2) == 0 {
+				first, second = second, first
+			}
+			pairs = append(pairs, [2]int{first, second})
+		}
+	}
+	e.rng.Shuffle(len(pairs), func(i, j int) { pairs[i], pairs[j] = pairs[j], pairs[i] })
+	for i := range e.props {
+		e.props[i].Cell = pairs[i][0]
+	}
+	idx := 0
+	for _, p := range e.players {
+		if p != e.prankster {
+			prop := e.props[idx]
+			e.requests[p] = hotelRequest{prop.ID, prop.Name, pairs[idx][1]}
+			idx++
+		}
+	}
+}
+func (e *ghostlightHotel) propIndex(id string) int {
+	for i, p := range e.props {
+		if p.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+func (e *ghostlightHotel) occupied(cell int) int {
+	for i, p := range e.props {
+		if p.Cell == cell {
+			return i
+		}
+	}
+	return -1
+}
+func (e *ghostlightHotel) fulfilledRequests() int {
+	count := 0
+	for _, r := range e.requests {
+		if i := e.propIndex(r.Prop); i >= 0 && e.props[i].Cell == r.Target {
+			count++
+		}
+	}
+	return count
+}
+func (e *ghostlightHotel) inspectionNote(player string, cell int) string {
+	// Narrow suspects with a valid staff log; multiple reports can clear different staff.
+	others := []string{}
+	for _, p := range e.players {
+		if p != e.prankster && p != player {
+			others = append(others, p)
+		}
+	}
+	index := 0
+	for i, p := range e.players {
+		if p == player {
+			index = i
+		}
+	}
+	if len(others) > 0 {
+		return fmt.Sprintf("Hallway %s log clears %s for the midnight disturbance.", hotelCellName(cell), others[index%len(others)])
+	}
+	return fmt.Sprintf("Hallway %s camera is fogged.", hotelCellName(cell))
+}
+func (e *ghostlightHotel) Snapshot(viewer string) Snapshot {
+	scores := map[string]int{}
+	locked := []string{}
+	for _, p := range e.players {
+		scores[p] = e.scores[p]
+		if e.locks[p] {
+			locked = append(locked, p)
+		}
+	}
+	data := map[string]any{
+		"stage": e.stage, "turn": e.turn, "turn_total": hotelTurns, "size": hotelSize,
+		"players": append([]string{}, e.players...), "props": append([]hotelProp{}, e.props...),
+		"fulfilled": e.fulfilledRequests(), "request_total": len(e.requests), "log": append([]string{}, e.log...),
+		"reports": append([]hotelReport{}, e.reports...),
+	}
+	if _, ok := e.scores[viewer]; ok && e.phase == "playing" {
+		role := "bellhop"
+		if viewer == e.prankster {
+			role = "prankster"
+			data["prank_used"] = e.pranked
+		} else {
+			data["request"] = e.requests[viewer]
+		}
+		data["role"] = role
+		data["note"] = e.privateNotes[viewer]
+		data["note_shared"] = e.shared[viewer]
+		if own, ok := e.plans[viewer]; ok {
+			data["own_plan"] = own
+		}
+		if own, ok := e.votes[viewer]; ok {
+			data["own_vote"] = own
+		}
+	}
+	instruction := "Move one prop to an adjacent empty tile, inspect a hallway, or wait. All plans resolve together."
+	if e.stage == "deduction" {
+		instruction = "The final bell rings. Compare reports and vote for the secret prankster."
+	}
+	if e.phase != "playing" {
+		instruction = "The hotel audit reveals the requests, votes and surprise prankster."
+		data["prankster"] = e.prankster
+		data["caught"] = e.caught
+		data["prank_happened"] = e.pranked
+		data["results"] = append([]hotelResult{}, e.results...)
+	}
+	return Snapshot{Round: e.round, Total: hotelRounds, Phase: e.phase, Title: "Ghostlight Hotel", Instruction: instruction, Scores: scores, Locked: locked, Data: data}
+}
+
+func (e *ghostlightHotel) Act(player string, a Action) error {
+	if _, ok := e.scores[player]; !ok || e.phase != "playing" || e.locks[player] {
+		return fmt.Errorf("Hotel action is closed")
+	}
+	if a.Kind == "share_note" {
+		if e.privateNotes[player] == "" || e.shared[player] {
+			return fmt.Errorf("No new hallway report to share")
+		}
+		e.shared[player] = true
+		e.reports = append(e.reports, hotelReport{player, e.privateNotes[player]})
+		return nil
+	}
+	if e.stage == "deduction" {
+		if a.Kind != "vote" {
+			return fmt.Errorf("Vote for a hotel player")
+		}
+		if _, ok := e.scores[a.Choice]; !ok {
+			return fmt.Errorf("Unknown hotel player")
+		}
+		e.votes[player] = a.Choice
+		e.locks[player] = true
+		return nil
+	}
+	if e.stage != "service" {
+		return fmt.Errorf("The service bell has closed")
+	}
+	p := hotelPlan{Kind: a.Kind}
+	switch a.Kind {
+	case "move", "prank":
+		i := e.propIndex(a.Choice)
+		if i < 0 || !HotelAdjacent(e.props[i].Cell, a.Number) {
+			return fmt.Errorf("Choose an adjacent hotel tile")
+		}
+		if a.Kind == "prank" {
+			if player != e.prankster || e.pranked {
+				return fmt.Errorf("Prank is unavailable")
+			}
+		} else if e.occupied(a.Number) >= 0 {
+			return fmt.Errorf("Choose an empty tile")
+		}
+		p.Prop = a.Choice
+		p.From = e.props[i].Cell
+		p.To = a.Number
+	case "inspect":
+		if a.Number < 0 || a.Number >= hotelSize*hotelSize || e.privateNotes[player] != "" {
+			return fmt.Errorf("One hallway report per case")
+		}
+		p.To = a.Number
+	case "wait":
+	default:
+		return fmt.Errorf("Unknown hotel action")
+	}
+	e.plans[player] = p
+	e.locks[player] = true
+	e.acted[player] = true
+	return nil
+}
+func (e *ghostlightHotel) Ready() bool { return e.phase == "playing" && len(e.locks) == len(e.players) }
+func (e *ghostlightHotel) Advance() {
+	if e.phase == "done" {
+		return
+	}
+	if e.phase == "reveal" {
+		if e.round >= hotelRounds {
+			e.phase = "done"
+			e.stage = "done"
+		} else {
+			e.newShift()
+		}
+		return
+	}
+	if e.stage == "service" {
+		// Rotate resolution priority, never depend on network order. No individual moves revealed until resolution.
+		// Move conflicts are fizzles rather than corrupting occupancy.
+		shift := (e.turn + e.round - 2) % len(e.players)
+		events := []string{}
+		for j := range e.players {
+			p := e.players[(j+shift)%len(e.players)]
+			plan, ok := e.plans[p]
+			if !ok {
+				continue
+			}
+			switch plan.Kind {
+			case "inspect":
+				e.privateNotes[p] = e.inspectionNote(p, plan.To)
+				events = append(events, "A staff member reviewed a hallway camera.")
+			case "move", "prank":
+				i := e.propIndex(plan.Prop)
+				if i < 0 || e.props[i].Cell != plan.From || !HotelAdjacent(plan.From, plan.To) {
+					events = append(events, "A trolley plan was interrupted.")
+					continue
+				}
+				other := e.occupied(plan.To)
+				if plan.Kind == "move" && other >= 0 {
+					events = append(events, "A trolley plan was interrupted.")
+					continue
+				}
+				if plan.Kind == "prank" {
+					if p != e.prankster || e.pranked {
+						continue
+					}
+					if other >= 0 {
+						e.props[other].Cell = plan.From
+					}
+					e.pranked = true
+					events = append(events, "A mysterious rattle echoed through the lobby!")
+				} else {
+					events = append(events, fmt.Sprintf("%s rolled to %s.", e.props[i].Name, hotelCellName(plan.To)))
+				}
+				e.props[i].Cell = plan.To
+			}
+		}
+		if len(events) == 0 {
+			events = append(events, "The lobby stayed quiet this service turn.")
+		}
+		// Public logs are anonymous. Do not emit them in the deterministic
+		// player-resolution order: a client familiar with the rotation could
+		// otherwise map a mysterious-rattle event straight to its author.
+		sort.Strings(events)
+		e.log = append(e.log, events...)
+		if len(e.log) > 12 {
+			e.log = append([]string{}, e.log[len(e.log)-12:]...)
+		}
+		e.plans = map[string]hotelPlan{}
+		e.locks = map[string]bool{}
+		if e.turn >= hotelTurns {
+			e.stage = "deduction"
+		} else {
+			e.turn++
+		}
+		return
+	}
+	if e.stage != "deduction" {
+		return
+	}
+	correct, cast := 0, 0
+	for _, p := range e.players {
+		if p != e.prankster {
+			if v, ok := e.votes[p]; ok {
+				cast++
+				if v == e.prankster {
+					correct++
+				}
+			}
+		}
+	}
+	e.caught = correct*2 > len(e.players)-1
+	e.fulfilled = e.fulfilledRequests()
+	for _, p := range e.players {
+		points := 0
+		res := hotelResult{Player: p, Vote: e.votes[p], Prankster: p == e.prankster}
+		if p == e.prankster {
+			if e.pranked && e.votes[p] != "" && cast*2 >= len(e.players)-1 {
+				if !e.caught {
+					points += 100
+				}
+				if e.fulfilled < len(e.requests) {
+					points += 50
+				}
+			}
+		} else {
+			req := e.requests[p]
+			res.Request = &req
+			res.Completed = e.props[e.propIndex(req.Prop)].Cell == req.Target
+			if res.Completed && e.acted[p] {
+				points += 100
+			}
+			if e.votes[p] == e.prankster {
+				points += 50
+			}
+			if e.fulfilled == len(e.requests) && e.acted[p] {
+				points += 20
+			}
+		}
+		e.scores[p] += points
+		res.Points = points
+		e.results = append(e.results, res)
+	}
+	e.phase = "reveal"
+	e.stage = "reveal"
+}
+func (e *ghostlightHotel) Duration() time.Duration {
+	if e.phase == "done" {
+		return 0
+	}
+	if e.phase == "reveal" {
+		return 12 * time.Second
+	}
+	if e.stage == "deduction" {
+		return 30 * time.Second
+	}
+	return 45 * time.Second
+}

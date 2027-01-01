@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Check, Gamepad2, Music2, Settings2, Volume2, VolumeX, Play, Square } from "lucide-react";
 import { BriWorldNav } from "@/components/BriWorldNav";
+import { ArcadeControlPanel } from "@/components/ArcadeControlPanel";
 import AudioManager from "@/lib/audioManager";
 import { EFFECTS, EffectKind, MUSIC_TRACKS, MusicCategory, resolveMusicTrack, selectedEffect, selectedMusicTrack, volume } from "@/lib/audioCatalog";
 import "@/components/briAccount.css";
@@ -21,6 +22,7 @@ function VolumeControl({ id, title, value, onChange }: { id:string; title:string
 
 const Settings = () => {
   const navigate = useNavigate();
+  const [tab,setTab]=useState<"audio"|"controls">("audio");
   const [loggedIn,setLoggedIn] = useState(() => !!localStorage.getItem("token"));
   const [audioMuted, setAudioMuted] = useState(localStorage.getItem("audioMuted") === "true");
   const [bgMusicEnabled, setBgMusicEnabled] = useState(localStorage.getItem("bgMusicEnabled") !== "false");
@@ -85,10 +87,11 @@ const Settings = () => {
     <BriWorldNav loggedIn={loggedIn} username={localStorage.getItem("username")} onLogout={logout}/>
     <main className="bw-account-main">
       <header className="bw-page-heading">
-        <div><span className="bw-eyebrow"><Settings2 size={16} aria-hidden/> YOUR EXPERIENCE</span><h1>Settings</h1><p>Choose what you hear while playing. Changes save on this device.</p></div>
+        <div><span className="bw-eyebrow"><Settings2 size={16} aria-hidden/> YOUR EXPERIENCE</span><h1>Settings</h1><p>Make BriWorld feel right for you. Changes save on this device.</p></div>
         <button className="bw-account-back" onClick={goBack}><ArrowLeft size={17} aria-hidden/> Back</button>
       </header>
-      <div className="bw-settings-grid">
+      <div className="bw-settings-pages" role="group" aria-label="Settings section"><button type="button" aria-pressed={tab==="audio"} onClick={()=>setTab("audio")}><Volume2 size={18}/> Audio</button><button type="button" aria-pressed={tab==="controls"} onClick={()=>{AudioManager.getInstance().stopPreview();setPreview(null);setTab("controls");}}><Gamepad2 size={18}/> Game controls</button></div>
+      {tab==="audio"&&<div className="bw-settings-grid">
         <div className="bw-settings-stack">
         <section className="bw-settings-section" aria-labelledby="master-audio">
           <div className="bw-settings-heading"><span className="bw-settings-icon"><VolumeX size={21} aria-hidden /></span><div><h2 id="master-audio">Master audio</h2><p>Take control of every sound.</p></div></div>
@@ -124,7 +127,8 @@ const Settings = () => {
           {countdownEnabled&&soundChoice("countdown","Countdown sound")}
           <ToggleRow id="game-complete" title="Game complete" description="Play a sound when a match finishes." checked={gameCompleteEnabled} onChange={value=>effectToggle("complete",setGameCompleteEnabled,value)}/>
         </section>
-      </div>
+      </div>}
+      {tab==="controls"&&<section className="bw-settings-section bw-controls-settings" aria-labelledby="arcade-controls"><div className="bw-settings-heading"><span className="bw-settings-icon"><Gamepad2 size={21}/></span><div><h2 id="arcade-controls">Game controls</h2><p>Customize keyboard, touch and accessibility preferences.</p></div></div><ArcadeControlPanel/></section>}
       <footer className="bw-settings-footer"><span className="inline-flex items-center gap-2"><Check size={17} aria-hidden/> Preferences save automatically</span><button className="bw-primary" onClick={goBack}><Gamepad2 size={18} aria-hidden/> Done</button></footer>
     </main>
   </div>;

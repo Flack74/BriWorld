@@ -228,7 +228,7 @@ func (r *Room) AcceptPromotion(client *Client) {
 			count++
 		}
 	}
-	if count >= 6 {
+	if count >= getMaxPlayersForMode(r.GameState.GameMode) {
 		r.mu.Unlock()
 		r.SendToClient(client, "promotion_rejected", map[string]interface{}{"error": "No player slots available"})
 		return

@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-func getMaxPlayersForMode(mode string) int {
-	return 6
-}
-
 type Hub struct {
 	rooms            map[string]*Room
 	reservations     map[string]roomReservation

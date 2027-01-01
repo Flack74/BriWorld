@@ -11,20 +11,29 @@ import (
 )
 
 var partyModes = map[string]func([]string, int64) (party.Engine, error){
-	"ATLAS_DISPATCH":  party.NewAtlasDispatch,
-	"SIGNAL_GARDEN":   party.NewSignalGarden,
-	"PASSPORT_MARKET": party.NewPassportMarket,
-	"CASEBOOK":        party.NewCasebook,
-	"SPLIT_DECISION":  party.NewSplitDecision,
-	"DAILY_CIRCUIT":   party.NewDailyCircuit,
+	"ATLAS_DISPATCH":    party.NewAtlasDispatch,
+	"SIGNAL_GARDEN":     party.NewSignalGarden,
+	"PASSPORT_MARKET":   party.NewPassportMarket,
+	"CASEBOOK":          party.NewCasebook,
+	"SPLIT_DECISION":    party.NewSplitDecision,
+	"DAILY_CIRCUIT":     party.NewDailyCircuit,
+	"SKETCH_RELAY":      party.NewSketchRelay,
+	"ROOM_SERVICE":      party.NewRoomService,
+	"SNAPSHOT_SWITCH":   party.NewSnapshotSwitch,
+	"COURT_OF_NONSENSE": party.NewCourtOfNonsense,
+	"MIDNIGHT_MUSEUM":   party.NewMidnightMuseum,
+	"GHOSTLIGHT_HOTEL":  party.NewGhostlightHotel,
+	"CRITTER_COUTURE":   party.NewCritterCouture,
+	"TUMBLEWOOD":        party.NewTumblewood,
+	"CLOUDHOP_CREW":     party.NewCloudhopCrew,
 }
 
 func IsPartyMode(mode string) bool { _, ok := partyModes[mode]; return ok }
 func IsSupportedMode(mode, roomType string) bool {
 	switch mode {
-	case "FLAG", "WORLD_MAP", "SILHOUETTE", "BORDER_LOGIC", "ATLAS_DISPATCH", "SIGNAL_GARDEN", "PASSPORT_MARKET", "CASEBOOK":
+	case "FLAG", "WORLD_MAP", "SILHOUETTE", "BORDER_LOGIC", "ATLAS_DISPATCH", "SIGNAL_GARDEN", "PASSPORT_MARKET", "CASEBOOK", "CRITTER_COUTURE", "TUMBLEWOOD", "CLOUDHOP_CREW":
 		return roomType == "SINGLE" || roomType == "PRIVATE" || roomType == "PUBLIC"
-	case "SPLIT_DECISION":
+	case "SPLIT_DECISION", "SKETCH_RELAY", "ROOM_SERVICE", "SNAPSHOT_SWITCH", "COURT_OF_NONSENSE", "MIDNIGHT_MUSEUM", "GHOSTLIGHT_HOTEL":
 		return roomType == "PRIVATE" || roomType == "PUBLIC"
 	case "DAILY_CIRCUIT":
 		return roomType == "SINGLE"
@@ -206,6 +215,44 @@ func parsePartyCommand(payload any) (partyCommand, error) {
 	}
 	return cmd, nil
 }
+
+// Bounded per-player token buckets protect expensive personalized snapshots
+// and replay verification from valid-action floods and reconnect spam.
+// Called only while holding the room mutex. Names are bounded by memberships.
+type partyActionBucket struct {
+	Tokens float64
+	Last   time.Time
+}
+
+func (r *Room) allowArcadeActionLocked(player string, now time.Time) bool {
+	if _, arcade := newModeCapacity[r.GameState.GameMode]; !arcade {
+		return true
+	}
+	capacity, rate := 8.0, 5.0
+	if r.GameState.GameMode == "CLOUDHOP_CREW" {
+		capacity, rate = 2, 1
+	}
+	if r.partyActionLimits == nil {
+		r.partyActionLimits = map[string]partyActionBucket{}
+	}
+	b, ok := r.partyActionLimits[player]
+	if !ok {
+		b = partyActionBucket{Tokens: capacity, Last: now}
+	}
+	elapsed := now.Sub(b.Last).Seconds()
+	if elapsed > 0 {
+		b.Tokens = math.Min(capacity, b.Tokens+elapsed*rate)
+		b.Last = now
+	}
+	if b.Tokens < 1 {
+		r.partyActionLimits[player] = b
+		return false
+	}
+	b.Tokens--
+	r.partyActionLimits[player] = b
+	return true
+}
+
 func (r *Room) HandlePartyAction(c *Client, payload any) {
 	cmd, err := parsePartyCommand(payload)
 	if err != nil {
@@ -216,6 +263,11 @@ func (r *Room) HandlePartyAction(c *Client, payload any) {
 	if r.partyEngine == nil || !r.Clients[c] || c.IsSpectator || r.GameState.Status != domain.RoomInProgress || !r.GameState.RoundActive || r.roundEpoch != cmd.RoundID || !time.Now().Before(r.partyDeadline) || (!c.ExpiresAt.IsZero() && time.Now().After(c.ExpiresAt)) {
 		r.mu.Unlock()
 		r.SendToClient(c, "party_error", map[string]string{"message": "That round is no longer open."})
+		return
+	}
+	if !r.allowArcadeActionLocked(c.Username, time.Now()) {
+		r.mu.Unlock()
+		r.SendToClient(c, "party_error", map[string]string{"message": "You're sending actions too quickly. Wait a moment."})
 		return
 	}
 	err = r.partyEngine.Act(c.Username, cmd.Action)
@@ -258,5 +310,5 @@ func CanInviteToRoom(roomCode, senderID string) (string, bool) {
 			}
 		}
 	}
-	return r.GameState.GameMode, ownerOK && count < 6 && IsSupportedMode(r.GameState.GameMode, "PRIVATE")
+	return r.GameState.GameMode, ownerOK && count < getMaxPlayersForMode(r.GameState.GameMode) && IsSupportedMode(r.GameState.GameMode, "PRIVATE")
 }

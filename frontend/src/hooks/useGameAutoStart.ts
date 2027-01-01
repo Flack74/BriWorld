@@ -14,7 +14,7 @@ interface UseGameAutoStartProps {
 
 const autoStartModes = new Set([
   "FLAG", "SILHOUETTE", "BORDER_LOGIC", "ATLAS_DISPATCH",
-  "SIGNAL_GARDEN", "PASSPORT_MARKET", "CASEBOOK", "DAILY_CIRCUIT",
+  "SIGNAL_GARDEN", "PASSPORT_MARKET", "CASEBOOK", "DAILY_CIRCUIT","CRITTER_COUTURE","TUMBLEWOOD","CLOUDHOP_CREW",
 ]);
 
 export const useGameAutoStart = ({

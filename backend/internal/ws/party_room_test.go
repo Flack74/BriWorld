@@ -55,9 +55,11 @@ func TestAllPartyModesStartAndComplete(t *testing.T) {
 			r.GameState.RoomType = "SINGLE"
 			a := fixtureMember(r, "A")
 			r.Owner = "A"
-			if mode == "SPLIT_DECISION" {
+			if !IsSupportedMode(mode, "SINGLE") {
 				r.GameState.RoomType = "PRIVATE"
-				fixtureMember(r, "B")
+				for i := 1; i < minPlayersForMode(mode, "PRIVATE"); i++ {
+					fixtureMember(r, string(rune('A'+i)))
+				}
 			}
 			r.startParty()
 			state, epoch := receiveParty(t, a)
@@ -65,7 +67,7 @@ func TestAllPartyModesStartAndComplete(t *testing.T) {
 				t.Fatalf("invalid initial phase: %+v", state)
 			}
 			// Simulate timeout/epoch transitions, not a long wall clock wait.
-			for i := 0; i < 40; i++ {
+			for i := 0; i < 100; i++ {
 				r.advanceParty(epoch)
 				r.mu.RLock()
 				status := r.GameState.Status

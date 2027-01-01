@@ -1,0 +1,41 @@
+import "@testing-library/jest-dom";
+import {fireEvent,render,screen} from "@testing-library/react";
+import CourtOfNonsense from "./CourtOfNonsense";
+import type {PartySnapshot} from "./types";
+const initial=():PartySnapshot=>({
+ round:1,total:3,phase:"playing",title:"Court of Nonsense",instruction:"",scores:{Ada:0,Ben:0,Cal:0},locked:[],
+ data:{stage:"argument",players:["Ada","Ben","Cal"],advocates:["Ada","Ben"],case_title:"Moon biscuit",brief:"A cookie disappeared.",sides:["Gravity guilty","Rabbit ate it"],role:"A",evidence:["Floating spoon","Cloud of crumbs","Moon"],framing:["Gravity did it","Physics is serious","Defend cookies"]},
+});
+test("advocate requires both evidence and closing argument before submitting",()=>{
+  const send=jest.fn();render(<CourtOfNonsense state={initial()} username="Ada" timeRemaining={20} onAction={send}/>);
+  const submit=screen.getByRole("button",{name:/Submit argument/});
+  expect(submit).toBeDisabled();fireEvent.click(screen.getByRole("button",{name:"Floating spoon"}));
+  expect(submit).toBeDisabled();fireEvent.click(screen.getByRole("button",{name:/Physics is serious/}));
+  expect(submit).toBeEnabled();fireEvent.click(submit);
+  expect(send).toHaveBeenCalledWith({kind:"argue",choices:["Floating spoon","Physics is serious"]});
+});
+test("juror cannot argue and secret ballot requires a reason",()=>{
+  const state=initial();state.data.role="jury";state.data.stage="vote";state.data.reasons=["Best evidence","Biggest laugh","Clearest logic"];state.data.arguments=[{player:"Ada",side:"A",evidence:"Floating spoon",framing:"Gravity did it"},{player:"Ben",side:"B",evidence:"Crumbs",framing:"Rabbit ate it"}];
+  const send=jest.fn();render(<CourtOfNonsense state={state} username="Cal" timeRemaining={20} onAction={send}/>);
+  expect(screen.queryByRole("button",{name:/Submit argument/})).not.toBeInTheDocument();
+  const submit=screen.getByRole("button",{name:/Lock verdict/});expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByRole("button",{name:/Vote A/}));expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByRole("button",{name:"Best evidence"}));fireEvent.click(submit);
+  expect(send).toHaveBeenCalledWith({kind:"vote",choice:"A",number:0});
+});
+test("spectator has no private argument controls",()=>{
+  const state=initial();delete state.data.role;delete state.data.evidence;delete state.data.framing;
+  render(<CourtOfNonsense state={state} username="Spectator" timeRemaining={20} onAction={jest.fn()}/>);
+  expect(screen.queryByRole("button",{name:/Submit argument/})).not.toBeInTheDocument();
+  expect(screen.getByText(/Private evidence is sealed/)).toBeInTheDocument();
+});
+
+test("optional original line is included in the private argument action",()=>{
+ const send=jest.fn();
+ render(<CourtOfNonsense state={initial()} username="Ada" timeRemaining={20} onAction={send}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Floating spoon"}));
+ fireEvent.click(screen.getByRole("button",{name:/Physics is serious/}));
+ fireEvent.change(screen.getByRole("textbox",{name:"Your own closing line"}),{target:{value:"The cookie demands justice!"}});
+ fireEvent.click(screen.getByRole("button",{name:/Submit argument/}));
+ expect(send).toHaveBeenCalledWith({kind:"argue",choices:["Floating spoon","Physics is serious"],text:"The cookie demands justice!"});
+});

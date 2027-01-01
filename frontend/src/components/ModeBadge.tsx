@@ -11,6 +11,15 @@ const modeVisuals = {
   CASEBOOK: { hue: "265", label: "Deduction" },
   SPLIT_DECISION: { hue: "310", label: "Social" },
   DAILY_CIRCUIT: { hue: "48", label: "Daily challenge" },
+  SKETCH_RELAY: { hue:"310", label:"Creative" },
+  ROOM_SERVICE: { hue:"28", label:"Co-op" },
+  SNAPSHOT_SWITCH: { hue:"185", label:"Observation" },
+  COURT_OF_NONSENSE: { hue:"38", label:"Comedy" },
+  MIDNIGHT_MUSEUM: { hue:"270", label:"Deduction" },
+  GHOSTLIGHT_HOTEL: { hue:"280", label:"Social deduction" },
+  CRITTER_COUTURE: { hue:"335", label:"Creative" },
+  TUMBLEWOOD: { hue:"150", label:"Cozy building" },
+  CLOUDHOP_CREW: { hue:"203", label:"Platform racing" },
 } as const;
 type ModeKey = keyof typeof modeVisuals;
 function modeKey(mode:string):ModeKey {
@@ -34,6 +43,15 @@ function Mark({mode}:{mode:ModeKey}) {
     case "CASEBOOK": body=<><path d="M4 8h12l3 4h11v17H4Z" fill="currentColor" fillOpacity=".12"/><path d="M9 18h8m-8 5h6"/><circle cx="23" cy="18" r="5" fill="none"/><path d="m26.5 21.5 4 4"/></>;break;
     case "SPLIT_DECISION": body=<><path d="M17 5v24M4 10h9v12H4zm17 0h9v12h-9z" strokeWidth="1.5"/><path d="m6.5 15.5 2 2 3-4m12.5 3h4" strokeWidth="1.8"/><circle cx="17" cy="5" r="2" fill="currentColor"/></>;break;
     case "DAILY_CIRCUIT": body=<><rect x="5" y="6" width="24" height="23" rx="3"/><path d="M5 12h24M11 3v6m12-6v6"/><circle cx="11" cy="19" r="2" fill="currentColor"/><circle cx="17" cy="19" r="2"/><circle cx="23" cy="19" r="2"/><path d="M11 25h12"/></>;break;
+    case "SKETCH_RELAY": body=<><path d="m6 26 4-10 14-12 6 6-14 14-10 4Z"/><path d="m21 7 6 6M6 26l5 1"/></>;break;
+    case "ROOM_SERVICE": body=<><path d="M5 25h24M7 23a10 10 0 0 1 20 0m-10-13V7m-3 0h6"/><path d="M8 29h18"/></>;break;
+    case "SNAPSHOT_SWITCH": body=<><rect x="4" y="7" width="26" height="20" rx="3"/><path d="m4 22 8-7 6 5 4-3 8 5"/><circle cx="23" cy="12" r="2"/></>;break;
+    case "COURT_OF_NONSENSE": body=<><path d="M17 4v25M5 8h24M9 8 3 20h12L9 8Zm16 0-6 12h12L25 8ZM10 29h14"/></>;break;
+    case "MIDNIGHT_MUSEUM": body=<><path d="m4 11 13-8 13 8ZM7 13v13m7-13v13m6-13v13m7-13v13M4 28h26"/><circle cx="17" cy="9" r="2"/></>;break;
+    case "GHOSTLIGHT_HOTEL": body=<><path d="M7 26V13a10 10 0 0 1 20 0v13l-5-3-5 3-5-3Z"/><circle cx="13" cy="14" r="1.6" fill="currentColor"/><circle cx="21" cy="14" r="1.6" fill="currentColor"/></>;break;
+    case "CRITTER_COUTURE": body=<><path d="m5 10 7-5 5 5 5-5 7 5-4 7-3-3v16H12V14l-3 3Z"/><path d="M17 16v8m-3-4h6"/></>;break;
+    case "TUMBLEWOOD": body=<><path d="M17 29V15m-6 14h12"/><path d="M17 4c-9 0-10 13-3 15 3 4 13 0 13-6C27 8 22 4 17 4Z" fill="currentColor" fillOpacity=".18"/><path d="M4 29h26"/></>;break;
+    case "CLOUDHOP_CREW": body=<><path d="M5 21a6 6 0 0 1 8-6 7 7 0 0 1 13 2 5 5 0 0 1 0 10H9a5 5 0 0 1-4-6Z"/><path d="m13 10 4-6 4 6M17 4v14"/></>;break;
   }
   return <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{body}</svg>
 }
