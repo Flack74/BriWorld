@@ -35,7 +35,7 @@ func TestRecoveryCanonicalHost(t *testing.T) {
 }
 func TestRecoveryRequestGeneric(t *testing.T) {
 	// No real DB or email; saturate slots to verify response independent of username.
-	h := NewPasswordResetHandler()
+	h := NewPasswordResetHandler(&fixtureRecoveryMailer{enabled: true})
 	for i := 0; i < cap(h.slots); i++ {
 		h.slots <- struct{}{}
 	}
@@ -48,5 +48,33 @@ func TestRecoveryRequestGeneric(t *testing.T) {
 		if err != nil || res.StatusCode != 200 {
 			t.Fatal("account existence leaked")
 		}
+	}
+}
+
+type fixtureRecoveryMailer struct {
+	enabled            bool
+	err                error
+	calls              int
+	to, username, link string
+}
+
+func (m *fixtureRecoveryMailer) Enabled() bool { return m.enabled }
+func (m *fixtureRecoveryMailer) SendPasswordReset(to, username, link string) error {
+	m.calls++
+	m.to, m.username, m.link = to, username, link
+	return m.err
+}
+func TestRecoveryUnconfiguredReturnsGenericUnavailable(t *testing.T) {
+	h := NewPasswordResetHandler(&fixtureRecoveryMailer{})
+	app := fiber.New()
+	app.Post("/", h.RequestPasswordReset)
+	for _, email := range []string{"a@example.invalid", "bad", "known@example.invalid"} {
+		req := httptest.NewRequest("POST", "/", strings.NewReader(`{"email":"`+email+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := app.Test(req)
+		if err != nil || res.StatusCode != 503 {
+			t.Fatal("unconfigured recovery implied success")
+		}
+		res.Body.Close()
 	}
 }

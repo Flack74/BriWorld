@@ -127,12 +127,10 @@ REDIS_PASSWORD=
 REDIS_DB=0
 REDIS_TLS=false  # Use 'true' for Upstash
 
-# SMTP
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=your-email@gmail.com
-SMTP_PASSWORD=your-app-password
-SMTP_FROM=your-email@gmail.com
+# Brevo transactional email over HTTPS
+BREVO_API_KEY=your-brevo-api-key
+MAIL_FROM=verified-sender@example.com
+FRONTEND_URL=https://bri-world.vercel.app
 ```
 
 ---

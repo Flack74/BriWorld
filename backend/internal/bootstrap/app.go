@@ -14,8 +14,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -74,21 +72,12 @@ func New() (*App, error) {
 		log.Println("✅ Redis connected")
 	}
 
-	// Mailer (Brevo SMTP) - non-blocking initialization
-	smtpPort, _ := strconv.Atoi(os.Getenv("SMTP_PORT"))
-	if smtpPort == 0 {
-		smtpPort = 587
-	}
-	m := mailer.New(
-		os.Getenv("SMTP_HOST"),
-		smtpPort,
-		os.Getenv("SMTP_USERNAME"),
-		os.Getenv("SMTP_PASSWORD"),
-	)
-	if os.Getenv("SMTP_HOST") != "" {
-		log.Println("✓ Mailer initialized")
+	// Brevo HTTPS does not rely on Render's blocked SMTP ports.
+	m := mailer.New(cfg.Mail.APIKey, cfg.Mail.From)
+	if m.Enabled() {
+		log.Println("Brevo HTTPS mailer configured")
 	} else {
-		log.Println("⚠️  SMTP not configured, email features disabled")
+		log.Println("Brevo email disabled: set BREVO_API_KEY and a verified MAIL_FROM")
 	}
 
 	// Game data

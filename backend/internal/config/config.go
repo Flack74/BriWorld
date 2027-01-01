@@ -13,7 +13,7 @@ type Config struct {
 	DB    DBConfig
 	JWT   JWTConfig
 	Game  GameConfig
-	SMTP  SMTPConfig
+	Mail  MailConfig
 	Redis RedisConfig
 	Port  string
 	Env   string
@@ -40,12 +40,9 @@ type GameConfig struct {
 	RoundsPerGame        int
 }
 
-type SMTPConfig struct {
-	Host     string
-	Port     int
-	Username string
-	Password string
-	From     string
+type MailConfig struct {
+	APIKey string
+	From   string
 }
 
 type RedisConfig struct {
@@ -81,12 +78,9 @@ func Load() *Config {
 			RoundDurationSeconds: getEnvInt("ROUND_DURATION_SECONDS", 15),
 			RoundsPerGame:        getEnvInt("ROUNDS_PER_GAME", 10),
 		},
-		SMTP: SMTPConfig{
-			Host:     getEnv("SMTP_HOST", "smtp.gmail.com"),
-			Port:     getEnvInt("SMTP_PORT", 587),
-			Username: getEnv("SMTP_USERNAME", ""),
-			Password: getEnv("SMTP_PASSWORD", ""),
-			From:     getEnv("SMTP_FROM", "noreply@briworld.com"),
+		Mail: MailConfig{
+			APIKey: getEnv("BREVO_API_KEY", ""),
+			From:   getEnv("MAIL_FROM", ""),
 		},
 		Redis: RedisConfig{
 			Addr:     getRedisAddr(),
