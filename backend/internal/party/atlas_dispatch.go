@@ -129,6 +129,57 @@ func dispatchRouteResult(m dispatchMission, r dispatchRoute) (bool, []string) {
 	return len(problems) == 0, problems
 }
 
+// Create seeded mission variants from the already validated land graph.
+// A candidate must leave one or two valid routes, and both the checkpoint and
+// closure must rule out routes independently. This avoids memorizing a fixed
+// route letter or a single solution for a particular start/destination.
+func varyDispatchMission(original dispatchMission, rng *rand.Rand) dispatchMission {
+	checkpoints := []string{}
+	closedEdges := [][2]string{}
+	for _, route := range original.routes {
+		for i, country := range route.Countries {
+			if i > 0 && i < len(route.Countries)-1 {
+				checkpoints = append(checkpoints, country)
+			}
+			if i > 0 {
+				closedEdges = append(closedEdges, [2]string{route.Countries[i-1], country})
+			}
+		}
+	}
+	if len(checkpoints) == 0 || len(closedEdges) == 0 {
+		return original
+	}
+	for attempt := 0; attempt < 80; attempt++ {
+		v := original
+		v.checkpoint = checkpoints[rng.Intn(len(checkpoints))]
+		v.closed = closedEdges[rng.Intn(len(closedEdges))]
+		v.costs = map[string]int{}
+		for _, r := range v.routes {
+			v.costs[r.ID] = len(r.Countries) - 1 + rng.Intn(4) + 1
+		}
+		v.budget = 3 + rng.Intn(8)
+		valid, missed, closed := 0, 0, 0
+		for _, r := range v.routes {
+			ok, problems := dispatchRouteResult(v, r)
+			if ok {
+				valid++
+			}
+			for _, problem := range problems {
+				if strings.HasPrefix(problem, "Missed checkpoint:") {
+					missed++
+				}
+				if strings.HasPrefix(problem, "Closed route:") {
+					closed++
+				}
+			}
+		}
+		if valid >= 1 && valid <= 2 && missed > 0 && closed > 0 {
+			return v
+		}
+	}
+	return original
+}
+
 type dispatchBrief struct {
 	Role  string   `json:"role"`
 	Clues []string `json:"clues"`
@@ -192,6 +243,7 @@ func NewAtlasDispatch(players []string, seed int64) (Engine, error) {
 	rng.Shuffle(len(missions), func(i, j int) { missions[i], missions[j] = missions[j], missions[i] })
 	missions = missions[:atlasMissionCount]
 	for i := range missions {
+		missions[i] = varyDispatchMission(missions[i], rng)
 		// Randomize option labels so no letter is always optimal. Preserve costs.
 		routes := missions[i].routes
 		rng.Shuffle(len(routes), func(a, b int) { routes[a], routes[b] = routes[b], routes[a] })

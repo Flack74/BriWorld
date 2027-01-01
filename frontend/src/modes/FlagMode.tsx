@@ -21,12 +21,12 @@ export function FlagMode({gameState,username,onSubmitAnswer}:FlagModeProps){
   if(!gameState.question)return <div className="text-center p-6 text-muted-foreground" role="status">Preparing your flag…</div>;
   const roundKey=gameState.round_id??gameState.current_round;
   const image=flagImage(gameState.question);
-  return <article className="mx-auto w-full max-w-xl min-w-0 space-y-3">
-    <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+  return <article className="bw-classic-stage" data-classic="flag">
+    <section className="bw-classic-prompt">
       <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><Flag className="h-4 w-4" aria-hidden="true"/>Flag challenge</div>
       <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight">Which country uses this flag?</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Identify the flag before the clock runs out.</p>
-      <div className="mt-4 flex h-[clamp(110px,27dvh,250px)] items-center justify-center rounded-xl bg-muted/40 p-3">
+      <p className="mt-1 text-sm text-muted-foreground">Identify the flag before time runs out. Everyone can score; faster correct answers earn a small bonus.</p>
+      <div className="bw-prompt-art">
         <FlagPrompt key={image??roundKey} image={image}/>
       </div>
     </section>

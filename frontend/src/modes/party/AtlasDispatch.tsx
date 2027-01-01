@@ -48,7 +48,7 @@ export function AtlasDispatch({ state, username, onAction, timeRemaining }: Part
   const result = data.result;
 
   return (
-    <section className="mx-auto w-full max-w-5xl min-w-0 space-y-4 px-1 pb-5 sm:px-3" aria-label="Atlas Dispatch">
+    <section className="bw-party-stage mx-auto w-full max-w-5xl min-w-0 space-y-4 px-1 pb-5 sm:px-3" aria-label="Atlas Dispatch" data-party="dispatch">
       <div className="rounded-2xl border border-border bg-card p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -57,14 +57,8 @@ export function AtlasDispatch({ state, username, onAction, timeRemaining }: Part
             </p>
             <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Atlas Dispatch</h2>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              Coordinate clues and agree on a route before the deadline. Your team needs {data.missionsRequired} successful missions to complete the expedition.
+              Solve {data.missionsRequired} missions by finding routes that fit the clues.
             </p>
-          </div>
-          <div className="shrink-0 rounded-xl border border-border bg-muted/40 px-3 py-2 text-right">
-            <span className="block text-xs text-muted-foreground">{playing ? 'Time left' : 'Missions solved'}</span>
-            <strong className="text-xl tabular-nums">
-              {playing ? `${Math.max(0, Math.ceil(timeRemaining))}s` : `${data.missionsSucceeded}/${state.total}`}
-            </strong>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-2 text-lg font-semibold sm:text-xl">
@@ -87,22 +81,22 @@ export function AtlasDispatch({ state, username, onAction, timeRemaining }: Part
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)]">
           <aside className="min-w-0 space-y-3">
             {member ? (
-              <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+              <div className="bw-dispatch-brief rounded-2xl border border-border bg-card p-4 sm:p-5">
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary">Private mission brief</p>
                 <h3 className="mt-1 text-lg font-semibold">{data.brief?.role}</h3>
                 <ul className="mt-3 space-y-2 text-sm leading-relaxed">
                   {data.brief?.clues.map((clue, i) => <li key={i} className="rounded-lg bg-muted/50 p-3">{clue}</li>)}
                 </ul>
-                <button type="button" disabled={data.briefShared} onClick={() => onAction({ kind: 'share' })}
+                {Object.keys(state.scores).length>1&&<><button type="button" disabled={data.briefShared} onClick={() => onAction({ kind: 'share' })}
                   className="mt-3 min-h-11 w-full rounded-lg border border-border px-3 py-2 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
                   {data.briefShared ? 'Brief shared' : 'Share brief with crew'}
                 </button>
-                <p className="mt-2 text-xs text-muted-foreground">Your clues remain private until you choose to share them.</p>
+                <p className="mt-2 text-xs text-muted-foreground">Your clues remain private until you choose to share them.</p></>}
               </div>
             ) : (
               <div className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">Watching the expedition. Private briefs are visible only to participating crew members.</div>
             )}
-            <div className="rounded-2xl border border-border bg-card p-4">
+            {Object.keys(state.scores).length>1&&<div className="bw-crew-intel rounded-2xl border border-border bg-card p-4">
               <h3 className="text-sm font-semibold">Crew intel</h3>
               {Object.keys(data.sharedBriefs ?? {}).length === 0 ? (
                 <p className="mt-2 text-sm text-muted-foreground">No clues shared yet.</p>
@@ -116,7 +110,7 @@ export function AtlasDispatch({ state, username, onAction, timeRemaining }: Part
                   ))}
                 </ul>
               )}
-            </div>
+            </div>}
           </aside>
           <div className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -141,7 +135,7 @@ export function AtlasDispatch({ state, username, onAction, timeRemaining }: Part
                 {locked ? `Route ${data.yourChoice ?? ''} locked` : 'Lock route'}
               </button>
             )}
-            <p className="mt-3 text-xs text-muted-foreground">Most votes win. {data.captain} is the captain for this mission and breaks ties if they voted.</p>
+            <p className="mt-3 text-xs text-muted-foreground">{Object.keys(state.scores).length>1?`Most votes win. ${data.captain} breaks ties as captain.`:"Pick a route that fits every clue. Lower fuel costs earn more points."}</p>
           </div>
         </div>
       )}

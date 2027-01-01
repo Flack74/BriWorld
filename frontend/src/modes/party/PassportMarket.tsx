@@ -71,6 +71,17 @@ export function PassportMarket({ state, username, onAction, timeRemaining }: Par
   const canReserve = editable && !!primary && primary.cost + priority <= budget;
   const inventory = data.collections[username] ?? [];
   const goals = data.contract?.goals ?? [];
+  const regions = new Set(inventory.map(c=>c.region));
+  const contractCounts=data.contract?[inventory.filter(c=>c.region===data.contract?.region).length,inventory.filter(c=>c.coastal===data.contract?.coastal).length,regions.size]:[];
+  const goalTargets=[2,2,3];
+  function matchingGoals(card:Country):string[] {
+    if(!data.contract)return [];
+    const out:string[]=[];
+    if(contractCounts[0]<2&&card.region===data.contract.region)out.push("Region goal");
+    if(contractCounts[1]<2&&card.coastal===data.contract.coastal)out.push("Terrain goal");
+    if(contractCounts[2]<3&&!regions.has(card.region))out.push("New region");
+    return out;
+  }
 
   const select = (card: Country) => {
     if (!editable || card.cost > budget) return;
@@ -78,33 +89,32 @@ export function PassportMarket({ state, username, onAction, timeRemaining }: Par
   };
 
   return (
-    <section className="mx-auto w-full min-w-0 max-w-5xl space-y-4 px-1 pb-5 sm:px-3" aria-label="Passport Market">
-      <header className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <section className="bw-party-stage mx-auto w-full min-w-0 max-w-5xl space-y-4 px-1 pb-5 sm:px-3" aria-label="Passport Market" data-party="market">
+      <header className="bw-market-header rounded-2xl border border-border bg-card p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Station · Round {state.round} / {state.total}</p>
             <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Passport Market</h2>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-              Choose destinations that fulfil your secret contract without running out of travel points. {data.solo ? `Aim for ${data.soloTarget} points.` : 'Predict friends’ choices and reserve strategically.'}
+              Reserve countries that match your contract. {data.solo ? `Aim for ${data.soloTarget} points.` : 'Predict friends’ choices and reserve strategically.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {member && <div className="rounded-xl border border-border bg-muted/40 px-3 py-2"><span className="block text-xs text-muted-foreground">Travel points</span><strong className="text-xl tabular-nums">{budget}</strong></div>}
-            {playing && <div className="rounded-xl border border-border bg-muted/40 px-3 py-2"><span className="block text-xs text-muted-foreground">Time left</span><strong className="text-xl tabular-nums">{Math.max(0, Math.ceil(timeRemaining))}s</strong></div>}
           </div>
         </div>
       </header>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
-        <aside className="min-w-0 space-y-3">
+        <aside className="bw-market-inventory min-w-0 space-y-3">
           {member && (
-            <div className="rounded-2xl border border-border bg-card p-4">
+            <div className="bw-market-contract rounded-2xl border border-border bg-card p-4">
               <p className="text-xs font-semibold uppercase tracking-wider text-primary">Your secret contract</p>
               <ul className="mt-3 space-y-2">
                 {goals.map((goal, i) => (
                   <li key={i} className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-sm leading-relaxed">
                     <span aria-hidden="true" className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-xs font-bold ${data.progress?.[i] ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground'}`}>{data.progress?.[i] ? '✓' : '○'}</span>
-                    <span>{goal} <span className="text-xs text-muted-foreground">· +3 pts</span>{data.progress?.[i] && <span className="sr-only">completed</span>}</span>
+                    <span>{goal} <span className="text-xs text-muted-foreground">· {Math.min(contractCounts[i]??0,goalTargets[i])}/{goalTargets[i]} · +3 pts</span>{data.progress?.[i] && <span className="sr-only">completed</span>}</span>
                   </li>
                 ))}
               </ul>
@@ -149,8 +159,7 @@ export function PassportMarket({ state, username, onAction, timeRemaining }: Par
                       <span className="shrink-0 font-semibold tabular-nums">{card.cost} pts</span>
                     </span>
                     <strong className="mt-2 block break-words text-sm sm:text-base">{card.name}</strong>
-                    <span className="mt-1 block text-xs leading-snug text-muted-foreground">{card.region}</span>
-                    <span className="mt-2 inline-block rounded-md bg-muted px-1.5 py-0.5 text-[11px]">{card.coastal ? 'Coastal' : 'Landlocked'}</span>
+                    <span className="mt-1 block text-xs leading-snug text-muted-foreground">{card.region} · {card.coastal ? 'Coastal' : 'Landlocked'}</span>{member&&matchingGoals(card).length>0&&<span className="bw-market-match">{matchingGoals(card).join(' · ')}</span>}
                   </button>
                 ))}
               </div>
@@ -206,7 +215,7 @@ export function PassportMarket({ state, username, onAction, timeRemaining }: Par
                       <span className="break-words font-medium">{award.player}</span>
                       <span className="text-xs text-muted-foreground">{award.spent} points spent</span>
                     </div>
-                    <p className="mt-1 text-sm text-muted-foreground">{award.country? `${award.country.name} · ${award.method} reservation`:award.method==='timeout'?'No reservation before deadline':award.method==='pass'?'Passed':'No affordable country available'}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{award.country? `${award.country.name} · ${award.method} reservation`:award.method==='timeout'?'No reservation before deadline':award.method==='pass'?'Passed':'No affordable country available'}</p>{award.player===username&&award.country&&award.primary&&award.country.id!==award.primary&&<p className="mt-1 text-xs text-muted-foreground">Your first choice was taken by a higher-priority or earlier tie-break reservation.</p>}
                   </li>
                 ))}
               </ul>

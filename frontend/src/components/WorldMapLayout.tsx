@@ -26,8 +26,9 @@ interface WorldMapLayoutProps {
 export function WorldMapLayout({roomCode,roomType,totalCountriesFound,timeRemaining,guessedCountries,userColor,paintedCountries,playerColors,players,chatMessages,lastPaintEvent,onLeave,onSubmitAnswer,onSendMessage}:WorldMapLayoutProps) {
   const [banner,setBanner]=useState<{player:string;country:string}|null>(null);
   const displayedCountriesFound=totalCountriesFound;
+  const checkpoint=[10,25,50,100,150,197].find(n=>n>displayedCountriesFound);
   useEffect(()=>{
-    if(lastPaintEvent&&roomType!=="SINGLE"){
+    if(lastPaintEvent){
       setBanner(lastPaintEvent);
       const timeout=setTimeout(()=>setBanner(null),2500);
       return ()=>clearTimeout(timeout);
@@ -35,10 +36,10 @@ export function WorldMapLayout({roomCode,roomType,totalCountriesFound,timeRemain
   },[lastPaintEvent,roomType]);
   return <BriArenaShell title={roomType==="SINGLE"?"World Map":"Territory race"} roomCode={roomCode} roomType={roomType} onLeave={onLeave} players={players} chatMessages={chatMessages} onSendMessage={onSendMessage} showPlayerColors isMap headerContent={<><div className="bw-arena-map-count"><Globe2 size={17}/><div><small>Countries</small><strong>{displayedCountriesFound}<span> / 197</span></strong></div></div>{roomType!=="SINGLE"&&timeRemaining!==undefined&&<div className={"bw-arena-timer"+(timeRemaining<=5?" is-urgent":"")}><Clock3 size={17}/><strong>{Math.floor(timeRemaining/60)}:{String(timeRemaining%60).padStart(2,"0")}</strong></div>}</>}>
     <div className="bw-map-play">
-      <div className="bw-map-topline"><span>{roomType==="SINGLE"?"Explore the map":"Claim countries before time runs out"}</span><span><i style={{backgroundColor:userColor||"hsl(var(--primary))"}}/>Your color</span></div>
+      <div className="bw-map-topline"><span>{roomType==="SINGLE"?(checkpoint?`Next milestone: ${checkpoint} countries`:"Atlas complete!"):"Claim countries before time runs out"}</span><span><i style={{backgroundColor:userColor||"hsl(var(--primary))"}}/>Your color</span></div>
       <div className="bw-map-body">
         <WorldMap countriesFound={displayedCountriesFound} recentGuesses={[]} foundCountryCodes={guessedCountries} currentCountry={undefined} userColor={userColor} paintedCountries={paintedCountries} playerColors={playerColors}/>
-        {banner&&<div className="bw-map-flash" role="status"><MapPin size={17}/><span>{banner.player} painted <strong>{banner.country}</strong></span></div>}
+        {banner&&<div className="bw-map-flash" role="status"><MapPin size={17}/><span>{roomType==="SINGLE"?"Discovered":`${banner.player} claimed`} <strong>{banner.country}</strong></span></div>}
       </div>
       <div className="bw-map-entry"><label htmlFor="bw-country-entry" className="sr-only">Country name</label><CountryInput onSubmit={onSubmitAnswer}/></div>
     </div>

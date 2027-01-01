@@ -6,8 +6,8 @@ interface Props{gameState:GameState;username:string;onSubmitAnswer:(answer:strin
 export function BorderLogicMode({gameState,username,onSubmitAnswer}:Props){
   if(!gameState.question)return <div className="text-center p-6 text-muted-foreground" role="status">Preparing the deduction puzzle…</div>;
   const neighbors=gameState.question.neighbors??[];
-  return <article className="mx-auto w-full max-w-xl min-w-0 space-y-3">
-    <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+  return <article className="bw-classic-stage" data-classic="borderlogic">
+    <section className="bw-classic-prompt">
       <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><Network className="h-4 w-4" aria-hidden="true"/>Border deduction</div>
       <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight">Which country shares these borders?</h2>
       <p className="mt-1 text-sm text-muted-foreground">The list gives every land neighbor in this puzzle. Find the one country that fits all clues.</p>

@@ -5,9 +5,10 @@ import { ModeCarousel } from "./ModeCarousel";
 import { RoomCodeInput } from "./RoomCodeInput";
 import { RoundsModal } from "@/components/RoundsModal";
 import { LobbyState, RoomType } from "../../types/lobby";
-import { MODE_VISIBILITY, GAME_MODES } from "../../constants/gameModes";
+import { MODE_VISIBILITY, GAME_MODES, MODE_GUIDES } from "../../constants/gameModes";
 import { ArrowRight, Edit2, UsersRound, Play, RefreshCw, Settings2, Eye, Compass, Check } from "lucide-react";
 import { getOrCreateGuestUsername } from "@/lib/guestUsername";
+import { ModeBadge } from "@/components/ModeBadge";
 import { api } from "@/lib/api";
 
 interface PublicRoom { id: string; host: string; players: number; maxPlayers: number; mode: string; status?: string; }
@@ -21,7 +22,7 @@ export const GameLobby: React.FC = () => {
   const [editingUsername, setEditingUsername] = useState(false);
   const [tempUsername, setTempUsername] = useState(username);
   const [state, setState] = useState<LobbyState>(() => {
-    const requestedMode = (location.state as {preferredMode?: string} | null)?.preferredMode;
+    const requestedMode = (location.state as {preferredMode?: string} | null)?.preferredMode ?? new URLSearchParams(location.search).get("mode");
     const requested = modeById(requestedMode);
     const supportsSolo = requested && MODE_VISIBILITY.single.some(id => GAME_MODES[id]?.id === requested.id);
     const supportsPrivate = requested && MODE_VISIBILITY.private.some(id => GAME_MODES[id]?.id === requested.id);
@@ -92,7 +93,7 @@ export const GameLobby: React.FC = () => {
   return (
     <div className="bw-lobby">
       <div className="bw-lobby-title">
-        <div><span className="bw-eyebrow"><Compass size={15}/> PLAY YOUR WAY</span><h1>Let's play.</h1><p>Pick a game, choose your company, and jump in.</p></div>
+        <div><h1>Let's play.</h1><p>Solo, private or public. You choose.</p></div>
         {!isLoggedIn && <div className="bw-guest">
           <span className="bw-guest-avatar">{username.charAt(0).toUpperCase()}</span>
           {editingUsername ? <form className="bw-guest-edit" onSubmit={event=>{event.preventDefault();handleSaveUsername();}}>
@@ -119,10 +120,11 @@ export const GameLobby: React.FC = () => {
         <aside className="bw-lobby-setup" data-has-selection={!!selectedMode} aria-label="Game setup">
           <div className="bw-setup-details">
             <div className="bw-eyebrow">YOUR SELECTION</div>
-            <div className="bw-setup-title">{selectedMode ? <><span className="bw-setup-symbol">{selectedMode.icon}</span><strong>{selectedMode.title}</strong></> : <strong>Choose a game</strong>}</div>
+            <div className="bw-setup-title">{selectedMode ? <><ModeBadge mode={selectedMode.id} size="small"/><strong>{selectedMode.title}</strong></> : <strong>Choose a game</strong>}</div>
             <p>{selectedMode?.description || "Pick a game from the collection to get started."}</p>
             <div className="bw-setup-meta"><span>{state.roomType === "single" ? "Solo play" : state.roomType === "private" ? "Private room" : "Public room"}</span>{state.roomCode && <span>Code · {state.roomCode}</span>}</div>
           </div>
+          {selectedMode&&<details className="bw-mode-guide" key={selectedMode.id}><summary>How to play <span aria-hidden="true">+</span></summary><ol>{(MODE_GUIDES[selectedMode.id]??MODE_GUIDES.FLAG).map((rule,index)=><li key={rule}><span>{index+1}</span><p>{rule}</p></li>)}</ol></details>}
           {selectedMode && ["FLAG","FLAG_QUIZ"].includes(selectedMode.id) && !joining && <button type="button" className="bw-round-control" onClick={()=>setShowRoundsModal(true)}><Settings2 size={17}/><span>{selectedRounds} rounds · {selectedTimeout}s</span><span>Change</span></button>}
           <button className="bw-primary bw-setup-cta" type="button" onClick={()=>handleStart()} disabled={!selectedMode}><span>{getCtaLabel()}</span><ArrowRight size={18}/></button>
           <small className="bw-setup-hint">{selectedMode ? state.roomType === "private" && !state.roomCode ? "Share your room code with friends before starting." : state.roomType === "public" ? "Other players can join your room." : "Play at your own pace." : "Choose a game to unlock play."}</small>

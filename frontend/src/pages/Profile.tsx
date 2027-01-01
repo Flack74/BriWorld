@@ -12,7 +12,7 @@ import {
   ImagePlus,
   Sparkles,
   Crown,
-  UserRound, UsersRound, Settings2, Shield, CalendarDays, ChevronRight,
+  UserRound, UsersRound, Settings2, Shield, CalendarDays, ChevronRight, Globe2,
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "@/lib/api";
@@ -66,6 +66,7 @@ export default function Profile() {
   const [bannerEditorOpen, setBannerEditorOpen] = useState(false);
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [savingDecorationPreset, setSavingDecorationPreset] = useState<string | null>(null);
+  const [presetFilter, setPresetFilter] = useState("all");
   const [mediaVersion, setMediaVersion] = useState(0);
   const [tab, setTab] = useState<"overview" | "appearance">("overview");
 
@@ -342,15 +343,14 @@ export default function Profile() {
     { icon: Zap, label: "Wins", value: profile.total_wins || 0 },
     { icon: Target, label: "Games played", value: profile.total_games || 0 },
     { icon: Flame, label: "Current streak", value: profile.win_streak || 0 },
-    { icon: Flame, label: "Best streak", value: profile.longest_win_streak || 0 },
-    { icon: Sparkles, label: "Countries mastered", value: profile.countries_mastered || 0 },
+
   ];
 
   return (
     <div className="bw-app bw-profile-page">
       <BriWorldNav loggedIn username={profile.username}/>
       <main className="bw-container bw-profile-main">
-        <div className="bw-page-heading"><div><span className="bw-eyebrow"><UserRound size={16}/> YOUR PLAYER IDENTITY</span><h1>Your profile.</h1><p>Make it yours, and see how far you've come.</p></div><button type="button" className="bw-secondary" onClick={() => navigate("/lobby")}><ChevronLeft size={17}/>Back to games</button></div>
+        <div className="bw-page-heading"><div><h1>Your profile.</h1><p>Your passport to BriWorld.</p></div><button type="button" className="bw-secondary" onClick={() => navigate("/lobby")}><ChevronLeft size={17}/>Back to games</button></div>
         {error && <div className="bw-flash bw-flash-error" role="alert">{error}</div>}
         {success && <div className="bw-flash" role="status">{success}</div>}
         <section className="bw-profile-identity" aria-label="Profile preview">
@@ -358,14 +358,14 @@ export default function Profile() {
             {profile.banner_url ? profile.banner_type === "lottie" ?
               <div className="absolute inset-0" style={{transform:bannerTransform,transformOrigin:"center"}}><LottieRenderer src={profile.banner_url} className="h-full w-full"/></div> :
               <img src={withVersion(profile.banner_url)} alt="" key={withVersion(profile.banner_url)} className="absolute inset-0 h-full w-full object-cover" style={{transform:bannerTransform,transformOrigin:"center"}}/> :
-              <div className="bw-profile-fallback-banner"><span>BRIWORLD PLAYER</span><Crown size={35} strokeWidth={1.25}/></div>}
+              <div className="bw-profile-fallback-banner"><span>BRIWORLD / PLAYER PASSPORT</span><Globe2 size={35} strokeWidth={1.25}/></div>}
             {bannerDecorations.map(item=>renderDecorationAsset(item,"h-40 w-72 sm:h-48 sm:w-96"))}
           </div>
           <div className="bw-profile-id-body">
             <div className="bw-profile-avatar-wrap">
               <ProfileAvatar key={withVersion(profile.avatar_url)} avatarUrl={withVersion(profile.avatar_url)} avatarAlt="Your avatar" avatarSize={112} presetId={profile.avatar_decoration_preset} customDecorationUrl={withVersion(profile.avatar_decoration_url)} decorations={avatarDecorations.map(item=>({...item,asset_url:withVersion(item.asset_url)}))} fallback={<div className="flex h-full w-full items-center justify-center text-4xl font-bold text-white">{profile.username.charAt(0).toUpperCase()}</div>}/>
             </div>
-            <div className="bw-profile-id-name"><h2>{profile.username}</h2><div><CalendarDays size={15}/><span>Member since {memberSince}</span></div></div>
+            <div className="bw-profile-id-name"><h2>{profile.username}</h2><div className="bw-passport-rank">{profile.rank&&<RankBadge rank={profile.rank} tier={Number(profile.rank_tier)||1} size="sm"/>}</div><div><CalendarDays size={15}/><span>Member since {memberSince}</span></div></div>
             <button type="button" className="bw-primary bw-edit-profile" onClick={()=>setTab(tab==="appearance"?"overview":"appearance")}>{tab==="appearance"?<UserRound size={18}/>:<Edit2 size={17}/>} {tab==="appearance"?"View profile":"Edit profile"}</button>
           </div>
           <div className="bw-profile-tabs" role="group" aria-label="Profile section">
@@ -377,17 +377,18 @@ export default function Profile() {
         {tab==="overview" ? <>
           <div className="bw-profile-overview">
             <section className="bw-profile-stats bw-panel">
-              <div className="bw-section-head"><div><span className="bw-eyebrow">YOUR JOURNEY</span><h2>Game statistics</h2></div><Trophy size={22} className="text-primary"/></div>
+              <div className="bw-section-head"><div><h2>Match record</h2><p className="text-xs text-muted-foreground mt-1">Points, wins and streaks across games.</p></div><Trophy size={22} className="text-primary"/></div>
               <div className="bw-stats-grid">
-                {stats.map(({icon:Icon,label,value})=><div className="bw-stat" key={label}><Icon size={18}/><small>{label}</small><strong>{value.toLocaleString()}</strong></div>)}
+                {stats.map(({icon:Icon,label,value})=><div className="bw-stat" key={label}><Icon size={18}/><small>{label}</small><strong>{value.toLocaleString()}</strong>{label==="Current streak"&&<span className="text-xs text-muted-foreground">Best: {profile.longest_win_streak||0}</span>}</div>)}
               </div>
               <div className="bw-win-rate"><div><strong>Win rate</strong><span>{winRate.toFixed(1)}%</span></div><div className="bw-progress-track" role="progressbar" aria-label="Win rate" aria-valuenow={Math.round(winRate)} aria-valuemin={0} aria-valuemax={100}><div style={{width:`${Math.max(0,Math.min(100,winRate))}%`}}/></div><small>{profile.total_wins || 0} wins in {profile.total_games || 0} games</small></div>
+              <div className="bw-exploration-progress"><div><Globe2 size={22}/><div><strong>Countries mastered</strong><small>Keep exploring the atlas.</small></div><b>{profile.countries_mastered||0}</b></div><div className="bw-progress-track" role="progressbar" aria-label="Countries mastered" aria-valuemin={0} aria-valuemax={197} aria-valuenow={Math.max(0,Math.min(197,profile.countries_mastered||0))}><div style={{width:`${Math.max(0,Math.min(100,(profile.countries_mastered||0)/197*100))}%`}}/></div></div>
             </section>
             <aside className="bw-rank-panel bw-panel">
               <span className="bw-eyebrow">COMPETITIVE PLAY</span><h2>Player rank</h2>
               <div className="bw-rank-medal"><Trophy size={32} strokeWidth={1.6}/></div>
               {profile.rating != null ? <><strong className="bw-rank-value">{profile.rating.toLocaleString()}<small> rating</small></strong><div>{profile.rank ? <RankBadge rank={profile.rank} tier={Number(profile.rank_tier)||1} size="md"/> : <span className="text-muted-foreground">Unranked</span>}</div>{!profile.is_placement_complete && <p className="text-sm text-muted-foreground mt-2">Placement {profile.placement_matches || 0}/5 matches</p>}</> : <p className="text-muted-foreground mt-3">Play rated matches to earn a rank.</p>}
-              <div className="bw-legacy-rank"><span>{rankInfo.icon}</span><div><small>Exploration level</small><strong>{rankInfo.rank}</strong></div></div>
+              <div className="bw-legacy-rank"><span><Globe2 size={25} strokeWidth={1.6}/></span><div><small>Exploration level</small><strong>{rankInfo.rank}</strong></div></div>
               <button type="button" className="bw-secondary w-full justify-between" onClick={()=>navigate("/leaderboard")}>View leaderboard <ChevronRight size={16}/></button>
               <button type="button" className="bw-secondary w-full justify-between mt-2" onClick={()=>navigate("/friends")}><span className="inline-flex items-center gap-2"><UsersRound size={16}/>Friends</span><ChevronRight size={16}/></button>
             </aside>
@@ -414,10 +415,11 @@ export default function Profile() {
           </section>
           <section className="bw-panel">
             <div className="bw-section-head"><div><span className="bw-eyebrow">MAKE IT YOURS</span><h2>Avatar decorations</h2><p className="text-sm text-muted-foreground mt-1">Choose a preset. Your profile preview updates when it's saved.</p></div><Sparkles size={21} className="text-primary"/></div>
+            <div className="bw-preset-filter"><label htmlFor="preset-theme">Filter by theme</label><select id="preset-theme" value={presetFilter} onChange={event=>setPresetFilter(event.target.value)}><option value="all">All decorations</option>{[...new Set(AVATAR_DECORATION_PRESETS.map(preset=>preset.vibe))].sort().map(vibe=><option key={vibe} value={vibe}>{vibe[0].toUpperCase()+vibe.slice(1)}</option>)}</select></div>
             <div className="bw-preset-grid">
-              {AVATAR_DECORATION_PRESETS.map(preset=>{
+              {AVATAR_DECORATION_PRESETS.filter(preset=>presetFilter==="all"||preset.vibe===presetFilter).map(preset=>{
                 const selected=profile.avatar_decoration_preset===preset.id&&!profile.avatar_decoration_url;
-                return <button key={preset.id} type="button" aria-pressed={selected} className={"bw-preset"+(selected?" is-selected":"")} disabled={savingDecorationPreset===preset.id} onClick={()=>void handleDecorationPresetSelect(preset.id)}><span className={`bw-preset-art bg-gradient-to-br ${preset.accent}`}>{preset.emoji}</span><strong>{preset.name}</strong><small>{preset.vibe}</small>{selected&&<span className="bw-preset-selected">Selected</span>}</button>;
+                return <button key={preset.id} type="button" aria-pressed={selected} className={"bw-preset"+(selected?" is-selected":"")} disabled={savingDecorationPreset===preset.id} onClick={()=>void handleDecorationPresetSelect(preset.id)}><span className="bw-preset-art"><span>{preset.emoji}</span></span><strong>{preset.name}</strong><small>{preset.vibe}</small>{selected&&<span className="bw-preset-selected">Selected</span>}</button>;
               })}
             </div>
           </section>

@@ -12,6 +12,18 @@ type splitPrompt struct {
 }
 
 var splitPrompts = []splitPrompt{
+	{"You can summon one animal to help you with chores.", "A very organized octopus", "A suspiciously strong hamster"},
+	{"For the next week, your life has one sound effect.", "Every door plays a fanfare", "Every sneeze sounds like a tiny trumpet"},
+	{"Your group is trapped in an empty theme park for an hour.", "Explore the roller coasters", "Raid the snack stands"},
+	{"Would you rather have an inconvenient superpower?", "Fly only two feet above ground", "Turn invisible only when nobody looks"},
+	{"A mysterious wizard offers you one strange pet.", "A dragon the size of a cat", "A cat the size of a dragon"},
+	{"One item can talk, but never stops.", "Your backpack", "Your fridge"},
+	{"You must choose your team's mascot.", "A duck in a helmet", "A raccoon with a clipboard"},
+	{"Which epic contest would your team win?", "Building a terrible blanket fort", "Making the funniest fake commercial"},
+	{"Choose a lifetime supply of one impossible snack.", "Popcorn that never gets stale", "Ice cream that never melts"},
+	{"Your GPS gets a personality.", "An overly dramatic narrator", "A brutally honest best friend"},
+	{"The group gets one silly rule for game night.", "Celebrate every wrong answer", "Everyone must invent a team handshake"},
+	{"A magical elevator takes you anywhere, but only to one type of place.", "Every rooftop in the world", "Every secret underground room"},
 	{"You have one extra holiday day. What would you do?", "Explore the city", "Relax on a beach"},
 	{"Which superpower would you pick for a day?", "Teleport anywhere", "Understand any language"},
 	{"A friend plans your dinner. Which sounds better?", "A surprise meal", "Your favourite meal"},
@@ -218,7 +230,7 @@ func (s *splitDecision) Duration() time.Duration {
 	case "playing":
 		return 30 * time.Second
 	case "reveal":
-		return 8 * time.Second
+		return 10 * time.Second
 	default:
 		return 0
 	}

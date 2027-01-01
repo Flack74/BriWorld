@@ -47,7 +47,6 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 		}
 		isCorrect = utils.FuzzyMatch(answer, correctAnswer, distance)
 	}
-	gameMode := r.GameState.GameMode
 	epoch := r.roundEpoch
 	if !isCorrect {
 		r.mu.Unlock()
@@ -55,20 +54,15 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 		return
 	}
 	r.GameState.Answered[client.Username] = true
-	points := 25 + r.GameState.TimeRemaining*5
-	if points > 100 {
-		points = 100
-	}
-	if points < 25 {
-		points = 25
-	}
+	points := quizCorrectPoints(r.GameState.TimeRemaining, r.GameState.RoundTimeLimit)
 	r.GameState.Scores[client.Username] += points
 	score := r.GameState.Scores[client.Username]
 	scores := cloneStringIntMap(r.GameState.Scores)
-	// Flag is first-answer wins: stop exactly once under lock.
-	end := gameMode == "FLAG" || gameMode == "FLAG_QUIZ" || r.allActiveDecidedLocked()
-	// Mark first-answer winner immediately. End-round checks the epoch and still
-	// transitions the round exactly once using a separate closed marker.
+	// Each active player is entitled to answer, even if another player was
+	// faster. The small normalized speed bonus rewards speed without making
+	// keyboard and network latency the deciding factor.
+	end := r.allActiveDecidedLocked()
+	// End-round checks the epoch and transitions exactly once.
 	if end {
 		r.roundEnding = true
 	}
@@ -79,6 +73,20 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 	if end {
 		go r.endRoundEpoch(epoch)
 	}
+}
+
+// Correct answers are worth 70 points, with at most 30 extra for speed.
+func quizCorrectPoints(remaining, limit int) int {
+	if limit < 1 {
+		limit = 15
+	}
+	if remaining < 0 {
+		remaining = 0
+	}
+	if remaining > limit {
+		remaining = limit
+	}
+	return 70 + 30*remaining/limit
 }
 func (r *Room) allActiveDecidedLocked() bool {
 	count := 0

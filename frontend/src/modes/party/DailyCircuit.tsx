@@ -123,7 +123,7 @@ function DailyRound({ state, username, timeRemaining, onAction }: PartyModeProps
   const result = data.results?.[state.round - 1];
   const icon = data.kind === "flag" ? Flag : data.kind === "map" ? MapPin : Search;
   const StageIcon = icon;
-  const shareText = `Atlas Daily Circuit · ${data.challenge_id}\n${(data.results ?? []).map(r => r.timed_out ? "⬜" : r.correct ? "🟩" : "🟥").join("")} ${score}/300 points\nSame three challenges for everyone.\nBriWorld`;
+  const shareText = `Atlas Daily Circuit · ${data.challenge_id}\n${(data.results ?? []).map(r => r.timed_out ? "⬜" : r.correct ? "🟩" : "🟥").join("")} ${score}/300 points\nSame three challenges for everyone.\nPlay: ${window.location.origin}/lobby?mode=DAILY_CIRCUIT`;
   async function share() {
     try {
       if (navigator.share) {
@@ -144,18 +144,17 @@ function DailyRound({ state, username, timeRemaining, onAction }: PartyModeProps
   }
 
   return (
-    <section className="mx-auto w-full max-w-2xl space-y-4 px-3 pb-3 text-foreground sm:px-5" aria-label="Atlas Daily Circuit">
+    <section className="bw-party-stage mx-auto w-full max-w-2xl space-y-4 px-3 pb-3 text-foreground sm:px-5" aria-label="Atlas Daily Circuit" data-party="daily">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarDays aria-hidden className="size-6" /></div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Daily challenge · {data.challenge_id}</p>
-            <h2 className="text-xl font-bold sm:text-2xl">{state.title}</h2>
+            <h2 className="text-xl font-bold sm:text-2xl">Today’s circuit</h2>
           </div>
         </div>
         <div className="flex items-center gap-2 text-xs font-semibold sm:text-sm">
           <span className="rounded-full border bg-card px-3 py-1.5 tabular-nums">{score}/300 pts</span>
-          {playing && <span className="flex items-center gap-1 rounded-full bg-muted px-3 py-1.5 tabular-nums"><Clock3 aria-hidden className="size-3.5" />{Math.max(0, timeRemaining)}s</span>}
         </div>
       </header>
 

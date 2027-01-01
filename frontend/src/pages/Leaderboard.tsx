@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/apiBase";
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { LeaderboardEntry } from "@/types/ranking";
@@ -21,7 +22,7 @@ export default function Leaderboard() {
     setRefreshing(true);
     try{
       const token=localStorage.getItem('token');
-      const res=await fetch('/api/v2/leaderboard?limit=100',{headers:token?{Authorization:`Bearer ${token}`}:{}});
+      const res=await fetch(`${API_BASE}/leaderboard?limit=100`,{headers:token?{Authorization:`Bearer ${token}`}:{}});
       if(!res.ok) throw new Error("Leaderboard unavailable");
       const data=await res.json();
       setLeaderboard(Array.isArray(data.leaderboard)?data.leaderboard:[]);

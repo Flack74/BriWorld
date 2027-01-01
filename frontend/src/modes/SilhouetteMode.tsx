@@ -19,12 +19,12 @@ function normalizedPath(raw:string|undefined){
 export function SilhouetteMode({gameState,username,onSubmitAnswer}:Props){
   const path=useMemo(()=>normalizedPath(gameState.question?.silhouette),[gameState.question?.silhouette]);
   if(!gameState.question)return <div className="text-center p-6 text-muted-foreground" role="status">Preparing the outline…</div>;
-  return <article className="mx-auto w-full max-w-xl min-w-0 space-y-3">
-    <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+  return <article className="bw-classic-stage" data-classic="silhouette">
+    <section className="bw-classic-prompt">
       <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><Map className="h-4 w-4" aria-hidden="true"/>Silhouette challenge</div>
       <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight">Recognize the country’s outline</h2>
       <p className="mt-1 text-sm text-muted-foreground">Look at the shape and coastline, not its scale.</p>
-      <div className="mt-4 flex h-[clamp(110px,27dvh,250px)] items-center justify-center rounded-xl bg-muted/40 p-3">
+      <div className="bw-prompt-art">
         {path?<svg role="img" aria-label="Unknown country silhouette" viewBox="0 0 200 180" className="max-h-full max-w-full w-full h-full"><path d={path} fill="currentColor" className="text-primary" stroke="currentColor" strokeWidth=".5" fillRule="evenodd" clipRule="evenodd"/></svg>:<p role="status" className="text-sm text-muted-foreground">Outline unavailable. Waiting for the next round.</p>}
       </div>
     </section>

@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/apiBase";
 import { useEffect, useState } from 'react';
 import { DailyChallenge } from '@/types/meta';
 
@@ -5,7 +6,7 @@ export function DailyChallengeCard() {
   const [challenge, setChallenge] = useState<DailyChallenge | null>(null);
 
   useEffect(() => {
-    fetch('/api/v2/daily-challenge')
+    fetch(`${API_BASE}/daily-challenge`)
       .then(res => res.json())
       .then(data => setChallenge(data))
       .catch(() => {});

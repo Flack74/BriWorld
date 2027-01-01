@@ -31,9 +31,9 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
     onSubmitAnswer(answer.trim());setAnswer("");
   };
   if(answered){
-    return <div role="status" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-3 font-semibold text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5" aria-hidden="true"/> Correct! Get ready for the next round.</div>;
+    return <div role="status" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-3 font-semibold text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5" aria-hidden="true"/> Correct! Waiting for the round to finish.</div>;
   }
-  return <section className="space-y-3" aria-label="Submit your answer">
+  return <section className="bw-classic-answer space-y-3" aria-label="Submit your answer">
     {solo&&(region||(allowChoices&&options.length>1))&&<div className="flex flex-wrap items-center justify-between gap-2">
       {region&&<Button type="button" variant="ghost" className="min-h-11 gap-2 px-2" aria-expanded={showHint} onClick={()=>setShowHint(!showHint)} disabled={disabled}><CircleHelp className="w-4 h-4" aria-hidden="true"/>{showHint?"Hide region hint":"Show region hint"}</Button>}
       {allowChoices&&options.length>1&&<Button type="button" variant="outline" aria-pressed={assist} className="min-h-11 ml-auto gap-2" onClick={()=>setAssist(!assist)} disabled={disabled}>{assist?"Type answer":"Choose an answer"}<ChevronDown className="w-4 h-4" aria-hidden="true"/></Button>}
@@ -48,7 +48,7 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
       <form onSubmit={submit} className="flex flex-col sm:flex-row gap-2">
         <label className="sr-only" htmlFor={inputId}>Country name</label>
         <Input id={inputId} value={answer} onChange={e=>setAnswer(e.target.value)} placeholder="Type a country name…" maxLength={100} autoComplete="off" spellCheck={false} disabled={disabled} className="h-12 min-w-0 flex-1 text-base" />
-        <Button type="submit" className="h-12 sm:min-w-[112px]" disabled={disabled||!answer.trim()}>Submit</Button>
+        <Button type="submit" className="h-12 sm:min-w-[112px] bw-game-submit" disabled={disabled||!answer.trim()}>Submit</Button>
       </form>
     }
     {disabled&&<p className="text-xs text-center text-muted-foreground" role="status">Waiting for the next round…</p>}

@@ -22,14 +22,14 @@ export function BriWorldNav({ loggedIn, username, onLogout }: { loggedIn: boolea
     ...(loggedIn ? [{ to: "/friends", label: "Friends", Icon: UsersRound }, { to: "/profile", label: "Profile", Icon: UserRound }] : []),
   ];
   return (
-    <header className="bw-nav">
+    <header className="bw-nav" data-signed-in={loggedIn}>
       <div className="bw-nav-inner">
         <Link className="bw-brand" to="/" aria-label="BriWorld home">
           <span className="bw-brand-icon"><Globe2 aria-hidden="true" size={23}/></span>
           <span>Bri<span>World</span><small>PLAY THE WORLD</small></span>
         </Link>
         <nav className="bw-nav-links" aria-label="Main navigation">
-          {links.map(({to,label,Icon}) => <Link key={to} to={to} aria-label={to==="/friends"&&pending>0?`Friends, ${pending} new requests or invitations`:label} aria-current={pathname === to ? "page" : undefined} className={pathname === to ? "is-active" : ""}><Icon size={17} aria-hidden="true"/><span>{label}</span>{to==="/friends"&&pending>0&&<small className="rounded-full px-1.5 bg-primary text-primary-foreground text-[10px] font-bold">{Math.min(pending,99)}</small>}</Link>)}
+          {links.map(({to,label,Icon}) => <Link key={to} to={to} data-nav={to.slice(1)} aria-label={to==="/friends"&&pending>0?`Friends, ${pending} new requests or invitations`:label} aria-current={pathname === to ? "page" : undefined} className={pathname === to ? "is-active" : ""}><Icon size={17} aria-hidden="true"/><span>{label}</span>{to==="/friends"&&pending>0&&<small className="rounded-full px-1.5 bg-primary text-primary-foreground text-[10px] font-bold">{Math.min(pending,99)}</small>}</Link>)}
         </nav>
         <div className="bw-nav-end">
           <button className="bw-icon-button" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} onClick={toggleTheme} title={theme === "dark" ? "Light theme" : "Dark theme"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>

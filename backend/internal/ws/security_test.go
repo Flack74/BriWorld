@@ -73,7 +73,7 @@ func TestRoundSnapshotDoesNotExposeAnswer(t *testing.T) {
 		t.Fatal("missing opaque flag prompt")
 	}
 }
-func TestCompetingAnswersAndReplayAwardOnlyOnce(t *testing.T) {
+func TestCompetingAnswersAwardOncePerPlayer(t *testing.T) {
 	r := secureRoom(t)
 	a := fixtureMember(r, "alice")
 	b := fixtureMember(r, "bob")
@@ -93,8 +93,8 @@ func TestCompetingAnswersAndReplayAwardOnlyOnce(t *testing.T) {
 	r.mu.RLock()
 	total := r.GameState.Scores["alice"] + r.GameState.Scores["bob"]
 	r.mu.RUnlock()
-	if total != 100 {
-		t.Fatalf("wanted one award, got %d", total)
+	if total != 200 {
+		t.Fatalf("wanted one award per player, got %d", total)
 	}
 }
 func TestSpectatorCannotScoreAndWrongAnswerDoesNotAward(t *testing.T) {

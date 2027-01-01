@@ -50,7 +50,7 @@ function SplitRound({ state, username, onAction, timeRemaining }: PartyModeProps
   const canSubmit = !!mine && !locked && playing && selectedChoice !== null && selectedPrediction !== null;
 
   return (
-    <section className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-3 text-foreground sm:px-5" aria-label="Split Decision game">
+    <section className="bw-party-stage mx-auto w-full max-w-3xl space-y-4 px-3 pb-3 text-foreground sm:px-5" aria-label="Split Decision game" data-party="split">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-3">
           <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
@@ -58,19 +58,18 @@ function SplitRound({ state, username, onAction, timeRemaining }: PartyModeProps
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Social prediction</p>
-            <h2 className="text-xl font-bold sm:text-2xl">{state.title}</h2>
+            <h2 className="text-xl font-bold sm:text-2xl">Predict the room</h2>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs font-semibold sm:text-sm">
-          <span className="rounded-full border bg-card px-3 py-1.5">Round {state.round}/{state.total}</span>
-          {playing && <span className="flex items-center gap-1 rounded-full bg-muted px-3 py-1.5 tabular-nums"><Clock3 aria-hidden className="size-3.5" />{Math.max(0, timeRemaining)}s</span>}
+          <span className="text-muted-foreground">Choose, then predict</span>
         </div>
       </header>
 
       <div className="rounded-2xl border bg-card p-4 shadow-sm sm:p-6">
         <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           {reveal ? <Target aria-hidden className="size-4" /> : <Users aria-hidden className="size-4" />}
-          {reveal ? "The room has spoken" : "The dilemma"}
+          {reveal ? "The room has spoken · explain your choice" : "The dilemma"}
         </div>
         <h3 className="mb-5 text-xl font-bold leading-snug tracking-tight sm:text-2xl">{data.prompt}</h3>
         <div className="grid gap-3 sm:grid-cols-2" role={playing ? "group" : undefined} aria-label="Vote choices">

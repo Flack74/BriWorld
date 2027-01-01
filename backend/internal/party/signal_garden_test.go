@@ -110,3 +110,90 @@ func TestSignalGardenDeterminismSoloAndValidation(t *testing.T) {
 		t.Fatal("solo didn't complete with a score")
 	}
 }
+
+func TestSignalGardenSoloFeaturedReward(t *testing.T) {
+	e, _ := NewSignalGarden([]string{"Solo"}, 1)
+	g := e.(*signalGarden)
+	for i := range g.board {
+		if (i+i/gardenSize)%2 == 0 {
+			g.board[i] = "star"
+		} else {
+			g.board[i] = "moon"
+		}
+	}
+	// Four suns are the biggest group, two leaves win the featured reward.
+	g.board[0], g.board[1], g.board[6], g.board[7] = "sun", "sun", "sun", "sun"
+	g.board[4], g.board[5] = "leaf", "leaf"
+	g.chooseFeatured()
+	if g.featured != "leaf" || g.Snapshot("Solo").Data["featured_bonus"] != gardenSoloBonus {
+		t.Fatalf("expected eligible challenger, featured=%q", g.featured)
+	}
+	if err := g.Act("Solo", Action{Kind: "claim", Choice: "5"}); err != nil {
+		t.Fatal(err)
+	}
+	g.Advance()
+	if g.scores["Solo"] != 45 || g.reveals[0].Bonus != 25 || g.reveals[0].Points != 45 {
+		t.Fatalf("incorrect bonus or scoring: %+v", g.reveals)
+	}
+	g.Advance()
+	found := false
+	for i, symbol := range g.board {
+		if symbol == g.featured && len(g.cluster(i)) >= 2 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("featured symbol missing a valid move after refill")
+	}
+}
+
+func TestSignalGardenSoloNoRewardForOtherClaimsOrTimeout(t *testing.T) {
+	garden, _ := NewSignalGarden([]string{"Solo"}, 12)
+	g := garden.(*signalGarden)
+	g.featured = "leaf"
+	g.board[0], g.board[1] = "sun", "sun"
+	n := len(g.cluster(0))
+	if err := g.Act("Solo", Action{Kind: "claim", Choice: "0"}); err != nil {
+		t.Fatal(err)
+	}
+	g.Advance()
+	if g.scores["Solo"] != n*10 || g.reveals[0].Bonus != 0 {
+		t.Fatal("nonfeatured claim got bonus")
+	}
+	g.Advance()
+	g.Advance()
+	if g.reveals[0].Bonus != 0 || g.reveals[0].Points != 0 {
+		t.Fatal("timeout got a reward")
+	}
+	multi, _ := NewSignalGarden([]string{"A", "B"}, 12)
+	if _, exists := multi.Snapshot("A").Data["featured_symbol"]; exists {
+		t.Fatal("multiplayer has solo reward")
+	}
+}
+
+func TestSignalGardenFeaturedAlwaysSolvable(t *testing.T) {
+	for seed := int64(0); seed < 100; seed++ {
+		e, _ := NewSignalGarden([]string{"Solo"}, seed)
+		g := e.(*signalGarden)
+		for round := 1; round <= gardenRounds; round++ {
+			move := -1
+			for i, symbol := range g.board {
+				if symbol == g.featured && len(g.cluster(i)) >= 2 {
+					move = i
+					break
+				}
+			}
+			if move < 0 {
+				t.Fatalf("unsolvable seed %d round %d", seed, round)
+			}
+			if err := g.Act("Solo", Action{Kind: "claim", Choice: strconv.Itoa(move)}); err != nil {
+				t.Fatal(err)
+			}
+			g.Advance()
+			if g.reveals[0].Bonus != gardenSoloBonus {
+				t.Fatal("missing bonus")
+			}
+			g.Advance()
+		}
+	}
+}

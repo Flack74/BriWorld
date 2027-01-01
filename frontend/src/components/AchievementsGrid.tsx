@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/apiBase";
 import { useEffect, useState } from 'react';
 import { Achievement } from '@/types/meta';
 
@@ -5,7 +6,7 @@ export function AchievementsGrid() {
   const [achievements, setAchievements] = useState<Achievement[]>([]);
 
   useEffect(() => {
-    fetch('/api/v2/achievements', {
+    fetch(`${API_BASE}/achievements`, {
       headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
     })
       .then(res => res.json())

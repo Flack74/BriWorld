@@ -8,6 +8,7 @@ import (
 
 func TestAtlasDispatchSeedAndSolvability(t *testing.T) {
 	optimalLabels := map[string]bool{}
+	variants := map[string]bool{}
 	for seed := int64(0); seed < 50; seed++ {
 		first, err := NewAtlasDispatch([]string{"solo"}, seed)
 		if err != nil {
@@ -22,6 +23,7 @@ func TestAtlasDispatchSeedAndSolvability(t *testing.T) {
 		}
 		e := first.(*atlasDispatch)
 		for _, m := range e.missions {
+			variants[m.start+"|"+m.destination+"|"+m.checkpoint+"|"+m.closed[0]+"|"+m.closed[1]] = true
 			bestFuel := 1 << 30
 			var best string
 			for _, r := range m.routes {
@@ -35,6 +37,9 @@ func TestAtlasDispatchSeedAndSolvability(t *testing.T) {
 			}
 			optimalLabels[best] = true
 		}
+	}
+	if len(variants) < 12 {
+		t.Fatalf("too few diverse missions: %d", len(variants))
 	}
 	if len(optimalLabels) < 3 {
 		t.Fatalf("predictable label: %v", optimalLabels)

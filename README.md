@@ -6,11 +6,11 @@ BriWorld is a geography-first browser party arcade. Play solo, create a private 
 | Game | Format | What you do |
 |---|---|---|
 | World Map | Solo / 2–6 | Untimed solo exploration or a three-minute multiplayer territory race. |
-| Flag Quiz | Solo / 2–6 | Identify flags; optional solo practice clues and choices. |
+| Flag Quiz | Solo / 2–6 | Identify flags; all players can answer, with a bounded speed bonus. Solo practice clues and choices. |
 | Silhouette | Solo / 2–6 | Identify a country from its outline. |
 | Border Logic | Solo / 2–6 | Deduce a country from an unambiguous neighbor set. |
-| Atlas Dispatch | Solo / 2–6 | Share private route information, vote on viable delivery routes and manage mission constraints. |
-| Signal Garden | Solo / 2–6 | Lock connected matching tiles in a changing 6×6 board; collisions split points. |
+| Atlas Dispatch | Solo / 2–6 | Share private route information, vote on viable routes and solve seeded mission variations. |
+| Signal Garden | Solo / 2–6 | Lock connected matching tiles in a changing 6×6 board; collisions split points. Solo rounds feature a bonus symbol. |
 | Passport Market | Solo / 2–6 | Reserve country cards to fulfill a secret travel contract within a limited budget. |
 | The Casebook | Solo / 2–6 | Inspect private evidence and resolve a uniquely solvable logic puzzle. |
 | Split Decision | 2–6 | Vote privately and predict the other players' distribution; reveal together. |
