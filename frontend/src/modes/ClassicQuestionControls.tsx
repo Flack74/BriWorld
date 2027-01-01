@@ -36,6 +36,7 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
   const disabled=submitted || pending || gameState.status!=="in_progress" || roundActive===false || gameState.time_remaining<=0;
   const options=gameState.question?.options??[];
   const region=gameState.question?.hints?.region;
+  const hasChoices=allowChoices&&options.length>1;
   const commit=(value:string)=>{
     if(disabled||inFlight.current||!value.trim())return;
     inFlight.current=true;setPending(true);onSubmitAnswer(value.trim());
@@ -55,15 +56,15 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
     return <div role="status" className="flex min-h-12 items-center justify-center rounded-xl border border-border bg-card px-3 py-3 text-sm font-semibold">Answer locked. Waiting for the round to finish.</div>;
   }
   return <section className="bw-classic-answer space-y-3" aria-label="Submit your answer">
-    {solo&&(region||(allowChoices&&options.length>1))&&<div className="flex flex-wrap items-center justify-between gap-2">
-      {region&&<Button type="button" variant="ghost" className="min-h-11 gap-2 px-2" aria-expanded={showHint} onClick={()=>setShowHint(!showHint)} disabled={disabled}><CircleHelp className="w-4 h-4" aria-hidden="true"/>{showHint?"Hide region hint":"Show region hint"}</Button>}
-      {allowChoices&&options.length>1&&<Button type="button" variant="outline" aria-pressed={assist} className="min-h-11 ml-auto gap-2" onClick={()=>setAssist(!assist)} disabled={disabled}>{assist?"Type answer":"Choose an answer"}<ChevronDown className="w-4 h-4" aria-hidden="true"/></Button>}
+    {((solo&&region)||hasChoices)&&<div className="flex flex-wrap items-center justify-between gap-2">
+      {solo&&region&&<Button type="button" variant="ghost" className="min-h-11 gap-2 px-2" aria-expanded={showHint} onClick={()=>setShowHint(!showHint)} disabled={disabled}><CircleHelp className="w-4 h-4" aria-hidden="true"/>{showHint?"Hide region hint":"Show region hint"}</Button>}
+      {hasChoices&&<Button type="button" variant="outline" aria-pressed={assist} className="min-h-11 ml-auto gap-2" onClick={()=>setAssist(!assist)} disabled={disabled}>{assist?"Type answer":"Choose an answer"}<ChevronDown className="w-4 h-4" aria-hidden="true"/></Button>}
     </div>}
     {solo&&showHint&&region&&<div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"><span className="font-medium">Region:</span> {region}</div>}
-    {solo&&assist&&allowChoices&&options.length>1?
-      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2" role="group" aria-label="Country choices">
-        {options.map((option,index)=><Button key={option} type="button" variant="outline" disabled={disabled} onClick={()=>commit(option)} className="min-h-12 h-auto justify-start gap-3 px-3 py-3 text-left whitespace-normal">
-          <span className="w-7 h-7 shrink-0 grid place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground" aria-hidden="true">{String.fromCharCode(65+index)}</span><span>{option}</span>
+    {assist&&hasChoices?
+      <div className="bw-classic-choices grid grid-cols-1 min-[360px]:grid-cols-2 gap-2" role="group" aria-label="Country choices">
+        {options.map((option,index)=><Button key={option} type="button" variant="outline" disabled={disabled} onClick={()=>commit(option)} className="min-h-12 min-w-0 h-auto justify-start gap-2 px-3 py-3 text-left whitespace-normal">
+          <span className="w-7 h-7 shrink-0 grid place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground" aria-hidden="true">{String.fromCharCode(65+index)}</span><span className="min-w-0 break-words">{option}</span>
         </Button>)}
       </div>:
       <form onSubmit={submit} className="flex flex-col sm:flex-row gap-2">

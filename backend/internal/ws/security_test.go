@@ -176,3 +176,62 @@ func TestMapClaimRejectsStaleEpochBeforeLookup(t *testing.T) {
 		t.Fatal("stale claim reached validation or state")
 	}
 }
+
+func TestSharedClassicChoicesDoNotExposeCorrectAnswer(t *testing.T) {
+	for _, roomType := range []string{"SINGLE", "PRIVATE", "PUBLIC"} {
+		for _, mode := range []string{"FLAG", "SILHOUETTE"} {
+			t.Run(roomType+"/"+mode, func(t *testing.T) {
+				r := secureRoom(t)
+				r.GameState.RoomType = roomType
+				r.GameState.GameMode = mode
+				q := r.GameState.Question
+				q.Options = []string{"Japan", "France", "India", "Brazil"}
+				if mode == "SILHOUETTE" {
+					q.Type = "silhouette"
+					q.FlagCode = ""
+					q.Silhouette = "M10 20L30 40Z"
+				}
+				a := r.BuildStatePayload()["question"].(*game.Question)
+				b := r.BuildStatePayload()["question"].(*game.Question)
+				if len(a.Options) != 4 || len(b.Options) != 4 {
+					t.Fatal("choices absent")
+				}
+				for i, option := range a.Options {
+					if option != b.Options[i] || option != q.Options[i] {
+						t.Fatal("choices reordered across snapshots")
+					}
+				}
+				if a.CountryName != "" || a.CountryCode != "" || a.FlagCode != "" {
+					t.Fatal("authoritative answer leaked")
+				}
+				if mode == "FLAG" && a.FlagURL != "/api/v2/ws/flag/SEC_TEST/3" {
+					t.Fatal("flag identifier not opaque")
+				}
+				a.Options[0] = "modified"
+				if q.Options[0] != "Japan" || b.Options[0] != "Japan" {
+					t.Fatal("snapshot modified shared choices")
+				}
+			})
+		}
+	}
+}
+
+func TestMultiplayerChoiceLocksWrongFirstGuess(t *testing.T) {
+	for _, roomType := range []string{"PRIVATE", "PUBLIC"} {
+		t.Run(roomType, func(t *testing.T) {
+			r := secureRoom(t)
+			r.GameState.RoomType = roomType
+			r.GameState.Question.Options = []string{"Japan", "France", "India", "Brazil"}
+			a := fixtureMember(r, "alice")
+			b := fixtureMember(r, "bob")
+			r.HandleAnswer(a, map[string]interface{}{"answer": "Japan", "round_id": 3})
+			r.HandleAnswer(a, map[string]interface{}{"answer": "France", "round_id": 3})
+			r.HandleAnswer(b, map[string]interface{}{"answer": "France", "round_id": 3})
+			r.mu.RLock()
+			defer r.mu.RUnlock()
+			if !r.GameState.Submitted["alice"] || r.GameState.Answered["alice"] || r.GameState.Scores["alice"] != 0 || r.GameState.Scores["bob"] <= 0 {
+				t.Fatal("shared choices changed per-round single-answer scoring")
+			}
+		})
+	}
+}

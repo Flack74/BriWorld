@@ -352,3 +352,25 @@
 @media(max-width:350px){.bw-mode-card .bw-lobby-art{width:60px}.bw-mode-card-top{min-height:36px}}
 .bw-profile-fallback-banner{background:linear-gradient(90deg,#202319 10%,#26321b44 80%),url('/art/world-hero.svg') right 42%/cover;color:#d7ed9c}
 @media(max-width:740px){.bw-rank-panel>p{grid-column:1/-1;margin:0}}
+
+/* Waiting-room chrome is independent of the centered room card. */
+.bw-waiting-shell{min-height:100dvh}
+.bw-waiting-nav{display:flex;align-items:center;flex:none;min-height:66px;padding-block:10px;border-bottom:1px solid var(--bw-line)}
+.bw-waiting-back{min-height:44px;padding:8px 12px;gap:5px}
+.bw-waiting-main{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;padding:clamp(16px,3vw,32px) 14px}
+.bw-waiting-card{width:min(100%,672px);margin-block:auto;padding:clamp(17px,3vw,28px);border-radius:8px}
+.bw-waiting-title{font-family:"Space Grotesk",ui-sans-serif,sans-serif;font-size:clamp(25px,3vw,33px);line-height:1.1;letter-spacing:-.04em;font-weight:700;margin-bottom:6px;overflow-wrap:anywhere}
+.bw-waiting-player{border:1px solid var(--bw-line);border-radius:6px}
+.bw-waiting-player-row{min-width:0;background:var(--bw-subtle);color:var(--bw-ink)}
+.bw-waiting-player-row.has-banner{color:#f8fafc}
+.bw-waiting-player-status{color:var(--bw-muted)}
+.bw-waiting-player-row.has-banner .bw-waiting-player-status{color:#e1e6ed}
+.bw-waiting-avatar{flex:none;border:1px solid var(--bw-line)}
+.bw-waiting-avatar-fallback{background:var(--bw-accent-soft);color:var(--bw-accent)}
+.bw-waiting-player-row.has-banner .bw-waiting-avatar{border-color:#ffffff9c}
+.bw-waiting-crown{color:#a77820}.dark .bw-waiting-crown,.bw-waiting-player-row.has-banner .bw-waiting-crown{color:#f7d67e}
+@media(max-width:740px),(max-height:550px){.bw-waiting-nav{min-height:58px}.bw-waiting-main{padding-top:16px}.bw-waiting-card{margin-block:0 auto}}
+/* Multiple-choice mode gives the four answers breathing room on phones
+   without opening the keyboard or hiding the question. */
+@media(max-width:740px){.bw-classic-stage:has(.bw-classic-choices) .bw-prompt-art{height:clamp(100px,22dvh,190px)}}
+@media(max-height:500px){.bw-classic-stage:has(.bw-classic-choices) .bw-prompt-art{height:clamp(80px,23dvh,120px)}}
