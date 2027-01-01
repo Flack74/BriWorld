@@ -127,3 +127,95 @@ func TestSpectatorPromotionRestoresPlayableOwner(t *testing.T) {
 		t.Fatal("last player could leave lobby with spectator-only owner")
 	}
 }
+
+func TestLeavingMatchCannotEraseScoreOrMapClaims(t *testing.T) {
+	for _, status := range []domain.RoomStatus{domain.RoomInProgress, domain.RoomCompleted} {
+		t.Run(string(status), func(t *testing.T) {
+			r := NewRoom("RESULT")
+			defer r.cancel()
+			r.GameState.RoomType = "PRIVATE"
+			r.GameState.GameMode = "WORLD_MAP"
+			r.GameState.Status = status
+			a, b := fixtureMember(r, "alice"), fixtureMember(r, "bob")
+			r.Owner = b.Username
+			r.GameState.Scores[a.Username] = 20
+			r.GameState.Scores[b.Username] = 10
+			r.GameState.PaintedCountries["IN"] = a.Username
+			r.GameState.PaintedCountries["FR"] = a.Username
+			r.GameState.PlayerColors[a.Username] = "#123456"
+			r.GameState.Submitted[a.Username] = true
+			r.authenticatedUsers[a.Username] = "alice-id"
+			a.PermanentLeave = true
+			r.RemoveClient(a)
+			if r.GameState.Scores[a.Username] != 20 || r.GameState.PaintedCountries["IN"] != a.Username || r.GameState.PlayerColors[a.Username] != "#123456" || !r.GameState.Submitted[a.Username] || r.authenticatedUsers[a.Username] != "alice-id" {
+				t.Fatal("leaving changed an admitted match result")
+			}
+			r.GameState.Status = domain.RoomCompleted
+			r.RestartGame(b.Username)
+			if _, exists := r.GameState.Scores[a.Username]; exists || len(r.GameState.PaintedCountries) != 0 || r.memberships[a.Username] != "" || r.authenticatedUsers[a.Username] != "" {
+				t.Fatal("rematch carried stale participants")
+			}
+		})
+	}
+}
+
+func TestPartyRosterSurvivesLobbyToArenaDisconnect(t *testing.T) {
+	r := NewRoom("ROSTER")
+	defer r.cancel()
+	r.GameState.RoomType = "PRIVATE"
+	r.GameState.GameMode = "SPLIT_DECISION"
+	r.GameState.Status = domain.RoomInProgress
+	a, b := fixtureMember(r, "alice"), fixtureMember(r, "bob")
+	r.Owner = a.Username
+	r.RemoveClient(b)
+	r.startParty()
+	if r.partyEngine == nil || r.GameState.Status != domain.RoomInProgress || !hasScore(r.GameState.Scores, b.Username) {
+		t.Fatal("disconnect between start and engine creation changed the match roster")
+	}
+}
+
+func TestCompletedRoomReconnectionRespectsParticipantIdentity(t *testing.T) {
+	h := NewHub()
+	if !h.ReserveRoom("RETURN", "FLAG", "PRIVATE") {
+		t.Fatal("reservation failed")
+	}
+	r := h.AdmitRoom("RETURN", "FLAG", "PRIVATE", false)
+	defer r.cancel()
+	r.mu.Lock()
+	r.GameState.Status = domain.RoomCompleted
+	r.GameState.Scores["alice"] = 100
+	r.memberships["alice"] = "guest:alice"
+	r.Owner = "alice"
+	r.mu.Unlock()
+	if h.AdmitRoom("RETURN", "FLAG", "PRIVATE", true) != r {
+		t.Fatal("finished match cannot recover after network drop")
+	}
+	if r.AddClient(&Client{Username: "bob", Principal: "guest:bob", Send: make(chan []byte, 32)}) {
+		t.Fatal("stranger recovered empty completed room")
+	}
+	if !r.AddClient(&Client{Username: "alice", Principal: "guest:alice", Send: make(chan []byte, 32)}) {
+		t.Fatal("original player cannot recover result")
+	}
+}
+
+func TestFinalResultPublishedBeforeRematch(t *testing.T) {
+	r := NewRoom("FINAL")
+	defer r.cancel()
+	a := fixtureMember(r, "alice")
+	r.Owner = a.Username
+	r.GameState.RoomType = "PRIVATE"
+	r.GameState.Status = domain.RoomInProgress
+	r.GameState.Scores[a.Username] = 100
+	r.EndGame()
+	r.RestartGame(a.Username)
+	var msg struct {
+		Type    string
+		Payload struct {
+			Status string
+			Scores map[string]int
+		}
+	}
+	if err := json.Unmarshal(<-r.Broadcast, &msg); err != nil || msg.Type != "game_completed" || msg.Payload.Status != "completed" || msg.Payload.Scores[a.Username] != 100 {
+		t.Fatalf("final result overwritten by rematch: %+v", msg)
+	}
+}

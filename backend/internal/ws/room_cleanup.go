@@ -24,8 +24,22 @@ func (r *Room) RestartGame(username string) {
 	}
 
 	// Reset game state but keep players and settings
-	for player := range r.GameState.Scores {
-		r.GameState.Scores[player] = 0
+	// Only connected admitted players belong to the next lobby. The old
+	// match was already captured for scoring; discard departed identities now.
+	connected := make(map[string]bool, len(r.Clients))
+	r.GameState.Scores = make(map[string]int)
+	for c := range r.Clients {
+		connected[c.Username] = true
+		if !c.IsSpectator {
+			r.GameState.Scores[c.Username] = 0
+		}
+	}
+	for name := range r.memberships {
+		if !connected[name] {
+			delete(r.memberships, name)
+			delete(r.authenticatedUsers, name)
+			delete(r.GameState.PlayerColors, name)
+		}
 	}
 	r.GameState.CurrentRound = 0
 	r.GameState.CompletedRounds = 0

@@ -16,7 +16,7 @@ export const useColorManagement = ({
   const hasJoined = !!roomUpdate?.players?.includes(username);
   const serverColor = roomUpdate?.player_colors?.[username] || '';
   const [showColorModal, setShowColorModal] = useState(false);
-  const activeMapPlayer = isConnected && gameMode === 'WORLD_MAP' && hasJoined;
+  const activeMapPlayer = isConnected && gameMode === 'WORLD_MAP' && hasJoined && roomUpdate?.status !== 'completed';
   useEffect(() => {
     // Wait for roster confirmation. Spectators are excluded by the server
     // and cannot choose a color; presenting a mandatory picker traps them.

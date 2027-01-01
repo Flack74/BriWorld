@@ -132,6 +132,12 @@ func (r *Room) HandleMapPaint(client *Client, payload interface{}) {
 		return
 	}
 
+	if client.Principal != "" && r.GameState.PlayerColors[client.Username] == "" {
+		r.mu.Unlock()
+		r.SendToClient(client, "paint_rejected", map[string]interface{}{"error": "Choose your map color first"})
+		return
+	}
+
 	input := strings.TrimSpace(paintData.CountryCode)
 	if input == "" || len(input) > 128 {
 		r.mu.Unlock()

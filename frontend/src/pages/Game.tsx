@@ -359,7 +359,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
   }, [ws]);
 
   // Handle play again
-  const canPlayAgain=config.roomType==="SINGLE"||roomUpdate?.owner===config.username;
+  const canPlayAgain=Boolean(gameState?.scores && Object.prototype.hasOwnProperty.call(gameState.scores,config.username)) && (config.roomType==="SINGLE"||roomUpdate?.owner===config.username);
   const handlePlayAgain = () => {
     if (!canPlayAgain) return;
     if (ws?.readyState===WebSocket.OPEN) {

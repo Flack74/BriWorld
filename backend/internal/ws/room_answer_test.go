@@ -158,6 +158,10 @@ func TestBroadcastRoomUpdate(t *testing.T) {
 		if decoded.Type != "room_update" {
 			t.Errorf("Message type = %s, want room_update", decoded.Type)
 		}
+		payload, ok := decoded.Payload.(map[string]interface{})
+		if !ok || payload["snapshot_version"].(float64) <= 0 || payload["owner"] != "alice" || payload["scores"] == nil {
+			t.Fatalf("room update lacks versioned state: %+v", decoded.Payload)
+		}
 	case <-time.After(100 * time.Millisecond):
 		t.Error("Room update not broadcast")
 	}

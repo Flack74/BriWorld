@@ -18,6 +18,14 @@ func (r *Room) AddClient(client *Client) bool {
 		client.closeSend()
 		return false
 	}
+	// A finished room can survive a transient disconnect during the cleanup
+	// grace period, but only its existing participants can recover it.
+	if r.GameState.Status == domain.RoomCompleted && len(r.Clients) == 0 && !hasScore(r.GameState.Scores, client.Username) {
+		r.mu.Unlock()
+		r.SendToClient(client, "room_expired", map[string]interface{}{"message": "This match has finished"})
+		client.closeSend()
+		return false
+	}
 	if client.WatchOnly && (r.GameState.RoomType != "PUBLIC" || r.GameState.Status != domain.RoomInProgress || r.Owner == "") {
 		r.mu.Unlock()
 		r.SendToClient(client, "room_expired", map[string]interface{}{"message": "That public match is no longer live"})
@@ -234,7 +242,11 @@ func (r *Room) RemoveClient(client *Client) {
 	log.Printf("Player %s left room %s (remaining: %d players)",
 		client.Username, r.ID, len(r.Clients))
 
-	if client.PermanentLeave && !(r.partyEngine != nil && r.GameState.Status == domain.RoomInProgress) {
+	// A match result belongs to the whole room, not to a player's socket.
+	// Keep the admitted identity, score, lock and map claims until rematch.
+	// Otherwise leaving removes a rival's result and can change the winner.
+	keepMatchResult := (r.GameState.Status == domain.RoomInProgress || r.GameState.Status == domain.RoomCompleted) && hasScore(r.GameState.Scores, client.Username)
+	if client.PermanentLeave && !keepMatchResult {
 		delete(r.memberships, client.Username)
 		delete(r.authenticatedUsers, client.Username)
 		delete(r.GameState.Scores, client.Username)
@@ -272,9 +284,9 @@ func (r *Room) RemoveClient(client *Client) {
 	}
 
 	// Promote first spectator to player if a player left
-	if !client.IsSpectator {
+	if !client.IsSpectator && r.GameState.Status == domain.RoomWaiting {
 		for c := range r.Clients {
-			if c.IsSpectator {
+			if c.IsSpectator && !c.WatchOnly {
 				// Send promotion offer to spectator
 				r.SendToClient(c, "promotion_offer", map[string]interface{}{
 					"message": "A player slot is available. Join as a player?",
@@ -314,7 +326,7 @@ func (r *Room) RemoveClient(client *Client) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		redisClient.RemovePlayer(ctx, r.ID, client.Username)
-		if client.PermanentLeave {
+		if client.PermanentLeave && !keepMatchResult {
 			redisClient.RemovePlayerColor(ctx, r.ID, client.Username)
 		}
 	}
@@ -327,6 +339,7 @@ func (r *Room) RemoveClient(client *Client) {
 		}
 	} else if !isEmpty {
 		r.BroadcastRoomUpdate()
+		r.BroadcastStateSnapshot()
 	}
 }
 
