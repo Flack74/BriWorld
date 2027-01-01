@@ -190,7 +190,7 @@ export const WorldMap = ({
       {/* Countries Found Counter - moved to top bar */}
 
       {/* Map Container */}
-      <div className="relative flex-1 bg-game-ocean/10 rounded-2xl overflow-hidden border border-border/50">
+      <div className="relative flex-1 min-h-0 bg-game-ocean/10 rounded-2xl overflow-hidden border border-border/50">
         {/* Recent Guesses Dropdown */}
         {recentGuesses.length > 0 && (
           <div className="absolute top-4 left-4 z-10">
@@ -223,7 +223,7 @@ export const WorldMap = ({
         )}
 
         {/* Zoom Controls */}
-        <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
+        <div className="bw-map-zoom absolute top-4 right-4 z-10 flex flex-col gap-2">
           <button
             aria-label="Zoom map in" onClick={() => setZoom(prev => Math.min(prev + 0.2, 3))}
             className="glass-card-strong p-2 rounded-xl hover:bg-card/100 transition-all"

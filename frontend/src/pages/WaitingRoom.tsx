@@ -47,6 +47,7 @@ const WaitingRoom = () => {
   const [roomCode, setRoomCode] = useState<string>("");
   const [mapInitialized, setMapInitialized] = useState(false);
   const [showLeaveDialog, setShowLeaveDialog] = useState(false);
+  const [creationError,setCreationError]=useState(false);
 
   // Redirect if config missing (NEVER early return before hooks)
   useEffect(() => {
@@ -89,12 +90,14 @@ const WaitingRoom = () => {
         return;
       }
 
-      // Request room code from backend
+      // Ignore late responses after leaving the lobby.
+      let cancelled=false;
       api.createRoom({
         game_mode: config.gameMode,
         room_type: config.roomType,
       })
         .then((data: { room_code: string }) => {
+          if(cancelled)return;
           const newCode = data.room_code;
           if (!newCode) {
             throw new Error("Missing room code in create-room response");
@@ -104,10 +107,9 @@ const WaitingRoom = () => {
           setRoomCode(newCode);
         })
         .catch((err) => {
-          console.error("Failed to create room:", err);
-          navigate("/lobby");
+          if(!cancelled)setCreationError(true);
         });
-      return;
+      return ()=>{cancelled=true;};
     }
 
     // No room needed for other types.
@@ -124,6 +126,7 @@ const WaitingRoom = () => {
       roomType: config.roomType,
       rounds: config.rounds,
       timeout: config.timeout,
+      joinExisting:Boolean(config.roomCode),
     };
   }, [
     config?.gameMode,
@@ -131,6 +134,7 @@ const WaitingRoom = () => {
     config?.rounds,
     config?.timeout,
     config?.username,
+    config?.roomCode,
     roomCode,
   ]);
 
@@ -149,7 +153,7 @@ const WaitingRoom = () => {
   useEffect(() => {
     if (!config || !roomCode) return;
 
-    if (gameState?.status === "in_progress") {
+    if (gameState?.status === "in_progress" || gameState?.status === "completed") {
       navigate("/game", { state: { ...config, roomCode } });
     }
   }, [gameState?.status, config, roomCode, navigate]);
@@ -193,6 +197,7 @@ const WaitingRoom = () => {
     navigate("/lobby");
   };
 
+  if(creationError)return <main className="min-h-screen grid place-items-center p-4"><div className="rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not create room</h1><p>Try again from the lobby.</p><Button onClick={()=>navigate("/lobby",{replace:true})}>Return to lobby</Button></div></main>;
   if(connectionError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not join room</h1><p>{connectionError}</p><button className="rounded-md bg-primary text-primary-foreground px-4 py-2" onClick={()=>{sessionStorage.removeItem("currentRoomCode");navigate("/lobby");}}>Return to lobby</button></div></main>;
   // ---- SAFE UI GUARDS (after all hooks) ----
   if (!config) return null;

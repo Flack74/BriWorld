@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useRef, useEffect } from 'react';
 import AudioManager from '@/lib/audioManager';
 import { ChatMessage, GameChatMessage, GameState, RoomUpdate } from '@/types/game';
 
@@ -17,23 +17,24 @@ export const useChatMessages = ({
   roomUpdate,
   playerAvatars,
 }: UseChatMessagesProps) => {
-  const [notifiedMessages, setNotifiedMessages] = useState<Set<string>>(new Set());
+  const notifiedMessages=useRef(new Set<string>());
 
-  // Check for new @mentions and play notification
+  // Only notify for complete mentions, once per message, while keeping the
+  // notification ledger bounded to the server/client chat history.
   useEffect(() => {
-    if (!messages) return;
-    
-    messages.forEach(msg => {
-      if (
-        !notifiedMessages.has(msg.id) &&
-        msg.content.includes(`@${username}`) &&
-        msg.sender !== username
-      ) {
-        AudioManager.getInstance().playNotification();
-        setNotifiedMessages(prev => new Set(prev).add(msg.id));
+    if(!username)return;
+    const currentIds=new Set(messages.map(msg=>msg.id));
+    for(const id of notifiedMessages.current){if(!currentIds.has(id))notifiedMessages.current.delete(id);}
+    const escaped=username.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    const mention=new RegExp(`(?:^|\\s)@${escaped}(?=$|[\\s.,!?;:])`,"iu");
+    let notify=false;
+    for(const msg of messages){
+      if(!notifiedMessages.current.has(msg.id)&&msg.sender!==username&&mention.test(msg.content)){
+        notifiedMessages.current.add(msg.id);notify=true;
       }
-    });
-  }, [messages, username, notifiedMessages]);
+    }
+    if(notify)AudioManager.getInstance().playNotification();
+  }, [messages, username]);
 
   // Transform messages for GameChat
   const chatMessages = useMemo<GameChatMessage[]>(() => {

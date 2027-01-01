@@ -4,6 +4,7 @@ import (
 	"briworld/internal/domain"
 
 	"encoding/json"
+	"github.com/google/uuid"
 	"log"
 	"regexp"
 	"strings"
@@ -95,7 +96,16 @@ func (r *Room) BroadcastChatMessage(username string, payload interface{}) {
 
 	// Regular chat message
 	timestamp := time.Now().UnixMilli()
+	messageID := uuid.NewString()
+	r.mu.Lock()
+	r.recentChatIDs = append(r.recentChatIDs, messageID)
+	if len(r.recentChatIDs) > 200 {
+		delete(r.GameState.MessageReactions, r.recentChatIDs[0])
+		r.recentChatIDs = r.recentChatIDs[1:]
+	}
+	r.mu.Unlock()
 	r.BroadcastMessage("chat_message", map[string]interface{}{
+		"id":          messageID,
 		"player_name": username,
 		"message":     chat.Message,
 		"timestamp":   timestamp,
@@ -123,6 +133,17 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	// Ignore reactions to nonexistent or expired messages so forged IDs cannot exhaust the cap.
+	valid := false
+	for _, id := range r.recentChatIDs {
+		if id == messageID {
+			valid = true
+			break
+		}
+	}
+	if !valid {
+		return
+	}
 	// Initialize reactions map
 	if r.GameState.MessageReactions == nil {
 		r.GameState.MessageReactions = make(map[string]map[string][]string)

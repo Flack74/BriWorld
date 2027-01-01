@@ -15,6 +15,7 @@ type State struct {
 	GameMode          string                         `json:"game_mode"`
 	RoomType          string                         `json:"room_type"`
 	MapMode           string                         `json:"map_mode"`
+	Submitted         map[string]bool                `json:"submitted"`
 	Answered          map[string]bool                `json:"answered"`
 	RoundActive       bool                           `json:"round_active"`
 	UsedCountries     map[string]bool                `json:"-"`
@@ -49,6 +50,7 @@ func NewState() *State {
 		RoundTimeLimit:    15,
 		Scores:            make(map[string]int),
 		CorrectRounds:     make(map[string]int),
+		Submitted:         make(map[string]bool),
 		Answered:          make(map[string]bool),
 		UsedCountries:     make(map[string]bool),
 		PaintedCountries:  make(map[string]string),

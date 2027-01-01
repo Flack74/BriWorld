@@ -44,3 +44,18 @@ it("does not offer answer controls to a spectator",()=>{
  expect(screen.queryByRole("textbox")).toBeNull();
  expect(screen.getByText("You are watching this round as a spectator.")).toBeTruthy();
 });
+
+it("locks a choice immediately and prevents switching to text for a second try",()=>{
+ const submit=jest.fn();
+ const {rerender}=render(<ClassicQuestionControls gameState={fixture} username="alice" onSubmitAnswer={submit} allowChoices/>);
+ fireEvent.click(screen.getByRole("button",{name:"Choose an answer"}));
+ fireEvent.click(screen.getByRole("button",{name:"Japan"}));
+ fireEvent.click(screen.getByRole("button",{name:"India"}));
+ fireEvent.click(screen.getByRole("button",{name:"Type answer"}));
+ expect(submit).toHaveBeenCalledTimes(1);
+ expect(submit).toHaveBeenCalledWith("Japan");
+ rerender(<ClassicQuestionControls gameState={{...fixture,submitted:{alice:true},answered:{alice:false}}} username="alice" onSubmitAnswer={submit} allowChoices/>);
+ expect(screen.getByText("Answer locked. Waiting for the round to finish.")).toBeTruthy();
+ expect(screen.queryByRole("textbox")).toBeNull();
+ expect(screen.queryByRole("button",{name:"India"})).toBeNull();
+});

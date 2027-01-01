@@ -71,6 +71,7 @@ export interface GameState {
   combo_multiplier?: Record<string, number>;
   penalties?: Record<string, number>;
   answered?: Record<string, boolean>;
+  submitted?: Record<string, boolean>;
   eliminated_players?: Record<string, boolean>;
   active_players?: number;
   hints_revealed?: number;
@@ -158,6 +159,7 @@ export interface LeaderboardPlayer {
   score: number;
   isYou: boolean;
   isLeader: boolean;
+  isHost?: boolean;
   color: "correct" | "opponent";
   avatar: string;
   avatarUrl?: string;
@@ -244,11 +246,13 @@ export interface GameStateSnapshot extends GameState {
 
 export type WebSocketMessage =
  | { type:"start_game_error";payload:{error:string} }
+ | { type:"paint_rejected"|"color_rejected"|"promotion_rejected";payload:{error?:string} }
+ | { type:"room_expired"|"room_closed";payload:{message?:string} }
  | { type:"connected";payload?:unknown }
  | { type:"timer_update";payload:{round_id?:number;time_remaining:number;deadline?:number} }
  | { type:"country_painted";payload:{painted_countries:Record<string,string>;player_colors:Record<string,string>;scores:Record<string,number>} }
  | { type:"game_completed";payload:GameState }
- | { type:"chat_message";payload:{player_name:string;message:string;timestamp?:number|string} }
+ | { type:"chat_message";payload:{id?:string;player_name:string;message:string;timestamp?:number|string} }
  | { type:"message_reaction";payload:{message_id:string;reactions:Record<string,string[]>;username:string} }
  | { type:"session_invalid"|"room_full"|"room_type_mismatch"|"game_mode_mismatch"|"unsupported_game_mode"|"session_collision"|"redirect_spectator";payload:{message?:string;[key:string]:unknown} }
 
@@ -302,5 +306,6 @@ export interface GameConfig {
   rounds: number;
   roomType: RoomType;
   roomCode?: string;
+  watchOnly?: boolean;
   timeout?: number;
 }

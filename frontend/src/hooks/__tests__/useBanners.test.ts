@@ -65,3 +65,17 @@ describe('round feedback', () => {
     expect(result.current.showTimeoutBanner).toBe(false);
   });
 });
+
+it('shows an incorrect answer with the revealed country instead of a timeout',()=>{
+ const {ws,send}=socket();
+ const {result}=renderHook(()=>useBanners({ws,username:'Alice'}));
+ act(()=>{
+  send('round_started',{round_id:1});
+  send('answer_submitted',{round_id:1,player:'Alice',is_correct:false});
+  send('state_snapshot',{round_id:1,round_active:false,submitted:{Alice:true}});
+  send('round_ended',{round_id:1,correct_answer:'Japan',submitted:{Alice:true},answered:{}});
+ });
+ expect(result.current.showErrorBanner).toBe(true);
+ expect(result.current.errorCountry).toBe('Japan');
+ expect(result.current.showTimeoutBanner).toBe(false);
+});

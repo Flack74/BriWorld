@@ -2,6 +2,7 @@ package ws
 
 import (
 	"briworld/internal/domain"
+	"fmt"
 	"testing"
 )
 
@@ -453,5 +454,22 @@ func BenchmarkHubGetPublicRooms(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		hub.GetPublicRooms("")
+	}
+}
+
+func TestFullLiveRoomStillAppearsForSpectators(t *testing.T) {
+	h := NewHub()
+	r := h.GetOrCreateRoom("watch-room")
+	defer r.cancel()
+	r.mu.Lock()
+	r.GameState.RoomType = "PUBLIC"
+	r.GameState.GameMode = "FLAG"
+	r.GameState.Status = domain.RoomInProgress
+	for i := 0; i < 6; i++ {
+		r.Clients[&Client{Username: fmt.Sprintf("player%d", i)}] = true
+	}
+	r.mu.Unlock()
+	if len(h.GetPublicRooms("FLAG")) != 1 {
+		t.Fatal("full live room hidden from spectators")
 	}
 }

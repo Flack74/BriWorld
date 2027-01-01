@@ -35,6 +35,7 @@ func (r *Room) RestartGame(username string) {
 	r.roundEpoch++
 	r.GameState.Question = nil
 	r.GameState.Answered = make(map[string]bool)
+	r.GameState.Submitted = make(map[string]bool)
 	r.GameState.RoundActive = false
 	r.roundEnding = false
 	r.GameState.UsedCountries = make(map[string]bool)

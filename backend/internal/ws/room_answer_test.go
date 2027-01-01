@@ -216,6 +216,7 @@ func BenchmarkHandleAnswer(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		room.GameState.Answered = make(map[string]bool)
+		room.GameState.Submitted = make(map[string]bool)
 		room.HandleAnswer(client, payload)
 	}
 }
@@ -225,5 +226,54 @@ func TestQuizSpeedBonusBounded(t *testing.T) {
 		if got := quizCorrectPoints(tc.remaining, tc.limit); got != tc.want {
 			t.Fatalf("points(%d,%d)=%d want %d", tc.remaining, tc.limit, got, tc.want)
 		}
+	}
+}
+
+func TestClassicWrongGuessLocksRoundButOtherPlayersCanAnswer(t *testing.T) {
+	r := NewRoom("quiz-lock")
+	defer r.cancel()
+	alice := &Client{Username: "alice", Principal: "guest:alice", Send: make(chan []byte, 20)}
+	bob := &Client{Username: "bob", Principal: "guest:bob", Send: make(chan []byte, 20)}
+	r.Clients[alice] = true
+	r.Clients[bob] = true
+	r.GameState.Scores = map[string]int{"alice": 0, "bob": 0}
+	r.GameState.Status = domain.RoomInProgress
+	r.GameState.RoomType = "PRIVATE"
+	r.GameState.GameMode = "FLAG"
+	r.GameState.RoundActive = true
+	r.GameState.Question = &game.Question{CountryName: "France", CountryCode: "FR"}
+	r.GameState.CurrentRound = 1
+	r.GameState.TotalRounds = 1
+	r.roundEpoch = 7
+	r.HandleAnswer(alice, map[string]any{"answer": "Brazil", "round_id": 7})
+	if !r.GameState.Submitted["alice"] || r.GameState.Answered["alice"] || r.roundEnding {
+		t.Fatal("wrong guess should lock just Alice")
+	}
+	select {
+	case raw := <-alice.Send:
+		var event struct {
+			Payload map[string]any `json:"payload"`
+		}
+		if err := json.Unmarshal(raw, &event); err != nil {
+			t.Fatal(err)
+		}
+		if _, leaked := event.Payload["country_name"]; leaked {
+			t.Fatal("wrong answer revealed the solution while opponent was deciding")
+		}
+	default:
+		t.Fatal("wrong answer not acknowledged")
+	}
+	r.HandleAnswer(alice, map[string]any{"answer": "France", "round_id": 7})
+	if r.GameState.Scores["alice"] != 0 || r.GameState.Answered["alice"] {
+		t.Fatal("retry gained points")
+	}
+	if r.BuildStatePayload()["submitted"].(map[string]bool)["alice"] != true {
+		t.Fatal("reconnect snapshot lost locked answer")
+	}
+	r.HandleAnswer(bob, map[string]any{"answer": "France", "round_id": 7})
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if !r.GameState.Submitted["bob"] || !r.GameState.Answered["bob"] || r.GameState.Scores["bob"] <= 0 || r.GameState.Scores["alice"] != 0 {
+		t.Fatal("wrong submission prevented independent player from scoring")
 	}
 }

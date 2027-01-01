@@ -97,5 +97,6 @@ func (sb *SnapshotBuilder) Build(r *Room, client *Client) map[string]interface{}
 		"current_count":        len(r.Clients),
 		"time_remaining":       r.GameState.TimeRemaining,
 		"answered":             cloneStringBoolMap(r.GameState.Answered),
+		"submitted":            cloneStringBoolMap(r.GameState.Submitted),
 	}
 }

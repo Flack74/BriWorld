@@ -208,6 +208,7 @@ func cloneGameState(src *game.State) *game.State {
 	dst.Scores = cloneStringIntMap(src.Scores)
 	dst.CorrectRounds = cloneStringIntMap(src.CorrectRounds)
 	dst.Answered = cloneStringBoolMap(src.Answered)
+	dst.Submitted = cloneStringBoolMap(src.Submitted)
 	dst.UsedCountries = cloneStringBoolMap(src.UsedCountries)
 	dst.PaintedCountries = cloneStringStringMap(src.PaintedCountries)
 	dst.PlayerColors = cloneStringStringMap(src.PlayerColors)

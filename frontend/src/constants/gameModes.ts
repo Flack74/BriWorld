@@ -23,10 +23,10 @@ export const isRoundBasedMode=(mode:string)=>definitions.some(m=>m.id===mode&&mo
 // Read before playing, not a mandatory tutorial. The server remains the
 // authority for validation and scoring; these are concise player instructions.
 export const MODE_GUIDES: Record<string, string[]> = {
- FLAG:["Recognize the flag and type the country. Solo games also offer answer choices.","Every correct answer earns 70 points, plus up to 30 for speed. Every player can answer before time expires."],
+ FLAG:["Recognize the flag and type the country. Solo games also offer answer choices.","Every correct answer earns 70 points, plus up to 30 for speed. Each player has one answer per round."],
  WORLD_MAP:["Name any unclaimed country to color it on the map.","Solo: explore at your own pace. Multiplayer: claim as many countries as possible in three minutes."],
- SILHOUETTE:["Identify the outline, not its size or orientation.","Correct answers score 70–100 points. Solo players can use region hints and answer choices."],
- BORDER_LOGIC:["The list contains every land neighbor of one country.","Name the country that matches all borders."],
+ SILHOUETTE:["Identify the outline, not its size or orientation.","Correct answers score 70–100 points. Solo players can use region hints and answer choices; each round locks your first answer."],
+ BORDER_LOGIC:["The list contains every land neighbor of one country.","Name the country that matches all borders. You get one answer."],
  ATLAS_DISPATCH:["Read your mission brief: checkpoint, closed connection and abstract fuel budget.","Share private clues with your crew, then vote for the best route. The captain breaks tied votes."],
  SIGNAL_GARDEN:["Select a connected group of at least two matching symbols. Your preview shows its points.","Solo: featured signals earn a bonus. With friends: choosing the same cluster splits its points."],
  PASSPORT_MARKET:["Collect countries that satisfy your secret contract while spending travel points wisely.","With friends, use reservation priority or choose a backup when your first card is contested."],
