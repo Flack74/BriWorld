@@ -5,6 +5,8 @@ import "briworld/internal/domain"
 type State struct {
 	Status            domain.RoomStatus              `json:"status"`
 	CurrentRound      int                            `json:"current_round"`
+	CompletedRounds   int                            `json:"completed_rounds"`
+	CorrectRounds     map[string]int                 `json:"correct_rounds"`
 	TotalRounds       int                            `json:"total_rounds"`
 	RoundTimeLimit    int                            `json:"round_time_limit"`
 	Question          *Question                      `json:"question"`
@@ -46,6 +48,7 @@ func NewState() *State {
 		TotalRounds:       10,
 		RoundTimeLimit:    15,
 		Scores:            make(map[string]int),
+		CorrectRounds:     make(map[string]int),
 		Answered:          make(map[string]bool),
 		UsedCountries:     make(map[string]bool),
 		PaintedCountries:  make(map[string]string),

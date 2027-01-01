@@ -43,6 +43,16 @@ func (r *Room) StartGame(username string) {
 		return
 	}
 
+	// Start with the currently admitted roster; disconnected waiting-room
+	// members cannot become phantom zero-point players in a fresh game.
+	r.GameState.Scores = make(map[string]int)
+	for c := range r.Clients {
+		if !c.IsSpectator {
+			r.GameState.Scores[c.Username] = 0
+		}
+	}
+	r.GameState.CompletedRounds = 0
+	r.GameState.CorrectRounds = make(map[string]int)
 	r.GameState.Status = domain.RoomInProgress
 	r.GameState.CurrentRound = 0
 
@@ -209,6 +219,7 @@ func (r *Room) endRoundEpoch(epoch uint64) {
 
 	r.GameState.RoundActive = false
 	r.roundEnding = false
+	r.recordQuizRoundLocked()
 	correctAnswer := ""
 	if r.GameState.Question != nil {
 		correctAnswer = r.GameState.Question.CountryName
@@ -216,6 +227,7 @@ func (r *Room) endRoundEpoch(epoch uint64) {
 	currentRound := r.GameState.CurrentRound
 	totalRounds := r.GameState.TotalRounds
 	scores := cloneStringIntMap(r.GameState.Scores)
+	answered := cloneStringBoolMap(r.GameState.Answered)
 
 	r.mu.Unlock()
 
@@ -232,6 +244,8 @@ func (r *Room) endRoundEpoch(epoch uint64) {
 	r.BroadcastMessage("round_ended", map[string]interface{}{
 		"correct_answer": correctAnswer,
 		"scores":         scores,
+		"round_id":       epoch,
+		"answered":       answered,
 	})
 	r.BroadcastStateSnapshot()
 
@@ -246,6 +260,23 @@ func (r *Room) endRoundEpoch(epoch uint64) {
 		time.Sleep(2 * time.Second)
 		if r.sameEpoch(epoch) {
 			r.StartRound()
+		}
+	}
+}
+
+// Record one resolved question per round, regardless of incorrect attempts.
+func (r *Room) recordQuizRoundLocked() {
+	g := r.GameState
+	if IsPartyMode(g.GameMode) || g.GameMode == "WORLD_MAP" || g.Question == nil || g.CurrentRound <= g.CompletedRounds || g.CurrentRound > g.TotalRounds {
+		return
+	}
+	g.CompletedRounds = g.CurrentRound
+	if g.CorrectRounds == nil {
+		g.CorrectRounds = make(map[string]int)
+	}
+	for name, answered := range g.Answered {
+		if answered {
+			g.CorrectRounds[name]++
 		}
 	}
 }
@@ -265,10 +296,9 @@ func (r *Room) EndGame() {
 	mode := r.GameState.GameMode
 	roomType := r.GameState.RoomType
 	// Calculate final scores
-	scores := make(map[string]int)
-	for username, score := range r.GameState.Scores {
-		scores[username] = score
-	}
+	scores := cloneStringIntMap(r.GameState.Scores)
+	// Capture identities with the match, before anyone can leave or rematch.
+	participants := cloneStringStringMap(r.authenticatedUsers)
 
 	r.mu.Unlock()
 
@@ -276,7 +306,7 @@ func (r *Room) EndGame() {
 
 	// Update player stats in database
 	if !IsPartyMode(mode) && roomType != "SINGLE" {
-		go r.UpdatePlayerStats(scores)
+		go r.UpdatePlayerStats(scores, participants)
 	}
 
 	// Broadcast game completion

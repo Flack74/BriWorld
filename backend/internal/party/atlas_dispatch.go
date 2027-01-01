@@ -369,6 +369,9 @@ func (e *atlasDispatch) Act(player string, action Action) error {
 	if e.phase != "playing" {
 		return fmt.Errorf("mission is not accepting actions")
 	}
+	if action.Number != 0 || len(action.Choices) != 0 || action.Text != "" || (action.Kind == "share" && action.Choice != "") {
+		return fmt.Errorf("invalid Atlas Dispatch action payload")
+	}
 	switch action.Kind {
 	case "share":
 		if e.shared[player] {

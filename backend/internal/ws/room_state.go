@@ -51,14 +51,15 @@ func (rsm *RoomStateManager) SaveRoomState(room *Room) {
 	}
 
 	// Deep copy game state
-	gameStateCopy := *room.GameState
+	gameStateCopy := cloneGameState(room.GameState)
+	owner := room.Owner
 	room.mu.RUnlock()
 
 	snapshot := &RoomStateSnapshot{
 		RoomCode:      room.ID,
-		GameState:     &gameStateCopy,
+		GameState:     gameStateCopy,
 		Players:       players,
-		Owner:         room.Owner,
+		Owner:         owner,
 		SessionToUser: sessionToUser,
 		CreatedAt:     time.Now(),
 		LastActivity:  time.Now(),
@@ -82,7 +83,7 @@ func (rsm *RoomStateManager) GetRoomState(roomCode string) *RoomStateSnapshot {
 		return nil
 	}
 
-	return snapshot
+	return cloneRoomSnapshot(snapshot)
 }
 
 // UpdateActivity updates the last activity time
@@ -165,7 +166,7 @@ func (r *Room) RestoreFromSnapshot(snapshot *RoomStateSnapshot) {
 
 	// Restore game state
 	if snapshot.GameState != nil {
-		r.GameState = snapshot.GameState
+		r.GameState = cloneGameState(snapshot.GameState)
 	}
 
 	// Restore owner
@@ -195,4 +196,47 @@ func (rsm *RoomStateManager) StartCleanup() {
 			rsm.CleanupExpiredStates()
 		}
 	}()
+}
+
+// Keep snapshots independent of the mutable room, including nested question and
+// reaction data. New counters must not be shared across saved/live state.
+func cloneGameState(src *game.State) *game.State {
+	if src == nil {
+		return nil
+	}
+	dst := *src
+	dst.Scores = cloneStringIntMap(src.Scores)
+	dst.CorrectRounds = cloneStringIntMap(src.CorrectRounds)
+	dst.Answered = cloneStringBoolMap(src.Answered)
+	dst.UsedCountries = cloneStringBoolMap(src.UsedCountries)
+	dst.PaintedCountries = cloneStringStringMap(src.PaintedCountries)
+	dst.PlayerColors = cloneStringStringMap(src.PlayerColors)
+	dst.Teams = cloneStringStringMap(src.Teams)
+	dst.EliminatedPlayers = cloneStringBoolMap(src.EliminatedPlayers)
+	dst.MessageReactions = make(map[string]map[string][]string, len(src.MessageReactions))
+	for id, reactions := range src.MessageReactions {
+		dst.MessageReactions[id] = make(map[string][]string, len(reactions))
+		for emoji, players := range reactions {
+			dst.MessageReactions[id][emoji] = append([]string(nil), players...)
+		}
+	}
+	if src.Question != nil {
+		q := *src.Question
+		q.Neighbors = append([]string(nil), q.Neighbors...)
+		q.Options = append([]string(nil), q.Options...)
+		if q.Hints != nil {
+			hints := *q.Hints
+			q.Hints = &hints
+		}
+		dst.Question = &q
+	}
+	return &dst
+}
+
+func cloneRoomSnapshot(src *RoomStateSnapshot) *RoomStateSnapshot {
+	dst := *src
+	dst.GameState = cloneGameState(src.GameState)
+	dst.Players = append([]string(nil), src.Players...)
+	dst.SessionToUser = cloneStringStringMap(src.SessionToUser)
+	return &dst
 }

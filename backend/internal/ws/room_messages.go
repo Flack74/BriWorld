@@ -8,7 +8,7 @@ import (
 // HandleMessage routes incoming WebSocket messages to appropriate handlers.
 func (r *Room) HandleMessage(client *Client, msg *Message) {
 	r.mu.RLock()
-	active := r.Clients[client]
+	active := r.Clients[client] && !client.PermanentLeave
 	spectator := client.IsSpectator
 	owner := r.Owner == client.Username
 	r.mu.RUnlock()

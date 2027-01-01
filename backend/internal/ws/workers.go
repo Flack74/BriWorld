@@ -44,30 +44,7 @@ func (p *GameStartWorkerPool) worker() {
 
 // processGameStart handles the actual game start logic
 func (p *GameStartWorkerPool) processGameStart(job *GameStartJob) {
-	r := job.room
-	username := job.username
-
-	r.mu.Lock()
-
-	if r.Owner != username {
-		r.mu.Unlock()
-		return
-	}
-
-	if r.GameState.Status != "waiting" {
-		r.mu.Unlock()
-		return
-	}
-
-	r.GameState.Status = "in_progress"
-	r.GameState.CurrentRound = 0
-
-	r.mu.Unlock()
-
-	// Send game_started immediately in background
-	r.BroadcastMessage("game_started", r.BuildStatePayload())
-	// Start first round in background
-	go r.StartRound()
+	job.room.StartGame(job.username)
 }
 
 // Submit adds a game start job to the queue

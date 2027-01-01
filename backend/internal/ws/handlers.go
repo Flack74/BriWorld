@@ -151,13 +151,14 @@ func HandleWebSocket(c *websocket.Conn) {
 		room.GameState.GameMode = gameMode
 	} else if room.GameState.GameMode != gameMode {
 		// Double-check: game mode was set by another user after our first check
+		existingMode := room.GameState.GameMode
 		room.mu.Unlock()
-		log.Printf("Game mode mismatch (race condition): room is %s but user tried to join with %s", room.GameState.GameMode, gameMode)
+		log.Printf("Game mode mismatch (race condition): room is %s but user tried to join with %s", existingMode, gameMode)
 		msg := map[string]any{
 			"type": "game_mode_mismatch",
 			"payload": map[string]any{
-				"message":   fmt.Sprintf("This room is for %s mode, but you selected %s mode", room.GameState.GameMode, gameMode),
-				"room_mode": room.GameState.GameMode,
+				"message":   fmt.Sprintf("This room is for %s mode, but you selected %s mode", existingMode, gameMode),
+				"room_mode": existingMode,
 				"your_mode": gameMode,
 			},
 		}
@@ -186,6 +187,7 @@ func HandleWebSocket(c *websocket.Conn) {
 		RoomID:         roomCode,
 		Conn:           c,
 		Send:           make(chan []byte, 96),
+		admission:      make(chan bool, 1),
 		RoundsCount:    roundsCount,
 		GameMode:       gameMode,
 		RoomType:       roomType,
@@ -204,10 +206,24 @@ func HandleWebSocket(c *websocket.Conn) {
 	// Register the client with timeout to prevent blocking
 	select {
 	case room.Register <- client:
-		// Successfully registered
+		// Await admission by the room loop before processing any incoming actions.
+	case <-room.ctx.Done():
+		client.closeSend()
+		return
 	case <-time.After(5 * time.Second):
 		log.Printf("Registration timeout for %s in room %s", username, roomCode)
+		client.closeSend()
 		c.Close()
+		return
+	}
+
+	select {
+	case accepted := <-client.admission:
+		if !accepted {
+			return
+		}
+	case <-room.ctx.Done():
+		client.closeSend()
 		return
 	}
 

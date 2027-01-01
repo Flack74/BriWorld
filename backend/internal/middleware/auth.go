@@ -29,7 +29,7 @@ func AuthMiddleware(secret string) fiber.Handler {
 			return c.SendStatus(503)
 		}
 		var user models.User
-		if db.DB.Select("id", "username", "email", "is_active").Where("id = ? AND is_active = ?", id, true).First(&user).Error != nil || !user.IsActive || !strings.EqualFold(user.Email, claims.Email) {
+		if db.DB.Select("id", "username", "email", "is_active", "session_id").Where("id = ? AND is_active = ?", id, true).First(&user).Error != nil || !user.IsActive || !strings.EqualFold(user.Email, claims.Email) || !utils.AccountSessionMatches(claims, user.SessionID) {
 			return reject()
 		}
 		c.Locals("user_id", user.ID)

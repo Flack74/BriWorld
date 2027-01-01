@@ -300,6 +300,9 @@ func (e *passportMarket) Act(player string, a Action) error {
 	if _, ok := e.choices[player]; ok {
 		return fmt.Errorf("choice already locked")
 	}
+	if a.Text != "" {
+		return fmt.Errorf("invalid market action payload")
+	}
 	if a.Kind == "pass" {
 		if a.Choice != "" || a.Number != 0 || len(a.Choices) > 0 {
 			return fmt.Errorf("invalid pass")

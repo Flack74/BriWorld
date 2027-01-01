@@ -339,9 +339,27 @@ func BenchmarkGenerateJWT(b *testing.B) {
 // BenchmarkValidateJWT benchmarks JWT validation performance
 func BenchmarkValidateJWT(b *testing.B) {
 	token, _ := GenerateJWT("user123", "testuser", "test@example.com", testSecret, 3600)
-	
+
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		ValidateJWT(token, testSecret)
+	}
+}
+
+func TestPasswordResetInvalidatesPriorTokens(t *testing.T) {
+	secret := "fixture-key"
+	old, _ := GenerateJWT("id", "user", "test@example.invalid", secret, 60)
+	oldClaims, err := ValidateJWT(old, secret)
+	if err != nil || !AccountSessionMatches(oldClaims, "legacy-id") {
+		t.Fatal("legacy compatibility broken")
+	}
+	version := "reset:fixture"
+	if AccountSessionMatches(oldClaims, version) {
+		t.Fatal("old token valid after password reset")
+	}
+	fresh, _ := GenerateJWT("id", "user", "test@example.invalid", secret, 60, version)
+	newClaims, err := ValidateJWT(fresh, secret)
+	if err != nil || !AccountSessionMatches(newClaims, version) || AccountSessionMatches(newClaims, "reset:later") {
+		t.Fatal("session version not verified")
 	}
 }

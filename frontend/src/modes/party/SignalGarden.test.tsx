@@ -57,3 +57,30 @@ test('solo featured cluster previews exact bonus and reveals awarded points', ()
   expect(screen.getByText('2 tiles · +25 featured bonus')).toBeInTheDocument();
   expect(screen.getByText('+45')).toBeInTheDocument();
 });
+
+test('arrow navigation skips unplayable tiles and does not wrap to a new row', () => {
+  const state = garden();
+  const tiles = state.data.tiles as string[];
+  tiles[3] = tiles[4] = tiles[5] = 'drop';
+  tiles[6] = tiles[7] = 'sun';
+  render(<SignalGarden state={state} username="Alice" onAction={jest.fn()} timeRemaining={30}/>);
+  const start = screen.getByRole('button', { name: /Leaf, row 1, column 2/ });
+  const next = screen.getByRole('button', { name: /Drop, row 1, column 4/ });
+  const end = screen.getByRole('button', { name: /Drop, row 1, column 6/ });
+  start.focus();
+  fireEvent.keyDown(start, { key: 'ArrowRight' });
+  expect(next).toHaveFocus();
+  end.focus();
+  fireEvent.keyDown(end, { key: 'ArrowRight' });
+  expect(end).toHaveFocus();
+});
+
+test('timed-out player has no claim at reveal or match completion', () => {
+  const state=garden(); state.phase='reveal'; state.data.reveals=[{player:'Alice',cells:null,points:0,claimants:0},{player:'Bob',cells:null,points:0,claimants:0}];
+  const {rerender}=render(<SignalGarden state={state} username="Alice" onAction={jest.fn()} timeRemaining={7}/>);
+  expect(screen.getAllByText('No claim')).toHaveLength(2);
+  state.phase='done';
+  rerender(<SignalGarden state={state} username="Alice" onAction={jest.fn()} timeRemaining={0}/>);
+  expect(screen.getByText('Garden complete')).toBeInTheDocument();
+  expect(screen.getAllByText('No claim')).toHaveLength(2);
+});

@@ -326,3 +326,76 @@ func TestAutoCleanupWithPlayers(t *testing.T) {
 		t.Error("Room cleaned up despite having players")
 	}
 }
+
+func TestQuizRoundResultsAreAuthoritativeAndIdempotent(t *testing.T) {
+	r := NewRoom("RESULTS")
+	defer r.cancel()
+	g := r.GameState
+	g.GameMode = "FLAG"
+	g.TotalRounds = 5
+	g.Scores["alice"] = 0
+	g.Scores["bob"] = 0
+	g.Question = &game.Question{CountryName: "France", CountryCode: "FR"}
+	for n := 1; n <= 5; n++ {
+		r.mu.Lock()
+		g.CurrentRound = n
+		g.RoundActive = true
+		g.Answered = map[string]bool{"alice": n != 5, "bob": n <= 2}
+		r.recordQuizRoundLocked()
+		// A retransmission or double round end cannot award an additional result.
+		r.recordQuizRoundLocked()
+		r.mu.Unlock()
+	}
+	payload := r.BuildStatePayload()
+	if payload["completed_rounds"] != 5 {
+		t.Fatalf("completed_rounds=%v", payload["completed_rounds"])
+	}
+	scores := payload["correct_rounds"].(map[string]int)
+	if scores["alice"] != 4 || scores["bob"] != 2 {
+		t.Fatalf("incorrect tally: %#v", scores)
+	}
+	scores["alice"] = 100
+	if g.CorrectRounds["alice"] != 4 {
+		t.Fatal("snapshot mutated authoritative state")
+	}
+}
+func TestQuizResultIgnoresUnresolvedAndNonQuizRound(t *testing.T) {
+	r := NewRoom("UNRESOLVED")
+	defer r.cancel()
+	g := r.GameState
+	g.GameMode = "FLAG"
+	g.CurrentRound = 1
+	g.TotalRounds = 5
+	r.recordQuizRoundLocked()
+	if g.CompletedRounds != 0 {
+		t.Fatal("unresolved question counted")
+	}
+	g.Question = &game.Question{CountryName: "France", CountryCode: "FR"}
+	g.GameMode = "WORLD_MAP"
+	r.recordQuizRoundLocked()
+	if g.CompletedRounds != 0 {
+		t.Fatal("map counted as quiz")
+	}
+	g.GameMode = "SIGNAL_GARDEN"
+	r.recordQuizRoundLocked()
+	if g.CompletedRounds != 0 {
+		t.Fatal("party round counted as quiz")
+	}
+}
+
+func TestSnapshotVersionIncreasesAndCopiesResults(t *testing.T) {
+	r := NewRoom("snapshot-version")
+	defer r.cancel()
+	first := r.BuildStatePayload()
+	r.mu.Lock()
+	r.GameState.CompletedRounds = 5
+	r.GameState.CorrectRounds["Alice"] = 4
+	r.mu.Unlock()
+	second := r.BuildStatePayload()
+	if first["snapshot_version"].(uint64) >= second["snapshot_version"].(uint64) {
+		t.Fatal("snapshot not monotonic")
+	}
+	if first["completed_rounds"].(int) != 0 || second["completed_rounds"].(int) != 5 || second["correct_rounds"].(map[string]int)["Alice"] != 4 {
+		t.Fatal("snapshot results changed or missing")
+	}
+}

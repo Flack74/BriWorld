@@ -3,10 +3,9 @@ package handlers
 import (
 	"briworld/internal/database"
 	"briworld/internal/models"
+	"briworld/internal/utils"
 	"encoding/json"
 	"log"
-	"net/url"
-	"path"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -223,25 +222,7 @@ func cleanBannerLayout(raw string) (string, error) {
 
 // Old advanced/raw assets may exist. Only the service's stored image URL forms
 // are returned; arbitrary external or executable content is never rendered.
-func safeProfileImageURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return ""
-	}
-	ext := strings.ToLower(path.Ext(u.Path))
-	switch ext {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif":
-	default:
-		return ""
-	}
-	if u.Scheme == "" && u.Host == "" && strings.HasPrefix(u.Path, "/uploads/briworld/") && path.Clean(u.Path) == u.Path {
-		return raw
-	}
-	if u.Scheme == "https" && u.Host == "res.cloudinary.com" && strings.Contains(u.Path, "/image/upload/") {
-		return raw
-	}
-	return ""
-}
+func safeProfileImageURL(raw string) string { return utils.SafeProfileImageURL(raw) }
 
 func validPreset(id string) bool {
 	switch id {

@@ -54,3 +54,14 @@ test("spectator cannot participate and reveal presents score and distribution", 
   expect(screen.getByText("You called it!")).toBeInTheDocument();
   expect(screen.getByRole("progressbar", { name: "Option A share" })).toHaveAttribute("aria-valuenow", "50");
 });
+
+test("unlocked draft is not represented as a committed vote after timeout", () => {
+  const state = playing();
+  const { rerender } = render(<SplitDecision state={state} username="Alice" timeRemaining={1} onAction={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /Beach/ }));
+  fireEvent.click(screen.getByRole("button", { name: "0" }));
+  const reveal = {...state, phase:"reveal" as const, data:{...state.data, count_a:0,count_b:1,abstained:1,results:[{player:"Alice",abstained:true,points:0},{player:"Bob",choice:"B",prediction:0,actual:0,points:100,abstained:false}]}};
+  rerender(<SplitDecision state={reveal} username="Alice" timeRemaining={10} onAction={jest.fn()} />);
+  expect(screen.queryByText(/Your choice/)).not.toBeInTheDocument();
+  expect(screen.getByText("No vote")).toBeInTheDocument();
+});

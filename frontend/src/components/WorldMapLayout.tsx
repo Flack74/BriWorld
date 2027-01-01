@@ -11,6 +11,7 @@ interface WorldMapLayoutProps {
   gameStats: { correct: number; incorrect: number };
   totalCountriesFound: number;
   timeRemaining?: number;
+  canSubmit?: boolean;
   guessedCountries: string[];
   userColor: string;
   paintedCountries: Record<string, string>;
@@ -23,7 +24,7 @@ interface WorldMapLayoutProps {
   onSendMessage: (message: string) => void;
 }
 
-export function WorldMapLayout({roomCode,roomType,totalCountriesFound,timeRemaining,guessedCountries,userColor,paintedCountries,playerColors,players,chatMessages,lastPaintEvent,onLeave,onSubmitAnswer,onSendMessage}:WorldMapLayoutProps) {
+export function WorldMapLayout({roomCode,roomType,totalCountriesFound,timeRemaining,canSubmit=true,guessedCountries,userColor,paintedCountries,playerColors,players,chatMessages,lastPaintEvent,onLeave,onSubmitAnswer,onSendMessage}:WorldMapLayoutProps) {
   const [banner,setBanner]=useState<{player:string;country:string}|null>(null);
   const displayedCountriesFound=totalCountriesFound;
   const checkpoint=[10,25,50,100,150,197].find(n=>n>displayedCountriesFound);
@@ -41,7 +42,7 @@ export function WorldMapLayout({roomCode,roomType,totalCountriesFound,timeRemain
         <WorldMap countriesFound={displayedCountriesFound} recentGuesses={[]} foundCountryCodes={guessedCountries} currentCountry={undefined} userColor={userColor} paintedCountries={paintedCountries} playerColors={playerColors}/>
         {banner&&<div className="bw-map-flash" role="status"><MapPin size={17}/><span>{roomType==="SINGLE"?"Discovered":`${banner.player} claimed`} <strong>{banner.country}</strong></span></div>}
       </div>
-      <div className="bw-map-entry"><label htmlFor="bw-country-entry" className="sr-only">Country name</label><CountryInput onSubmit={onSubmitAnswer}/></div>
+      <div className="bw-map-entry">{canSubmit ? <><label htmlFor="bw-country-entry" className="sr-only">Country name</label><CountryInput onSubmit={onSubmitAnswer}/></> : <p role="status" className="px-3 py-3 text-center text-sm text-muted-foreground">You are watching this map as a spectator.</p>}</div>
     </div>
   </BriArenaShell>;
 }

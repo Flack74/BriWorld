@@ -21,6 +21,7 @@ type Client struct {
 	RoomID              string
 	Conn                *websocket.Conn
 	Send                chan []byte
+	admission           chan bool
 	Room                *Room
 	RoundsCount         int
 	GameMode            string

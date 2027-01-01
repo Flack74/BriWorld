@@ -5,29 +5,15 @@ import { GameState } from '@/types/game';
 interface UseGameModalsProps {
   ws: WebSocket | null;
   gameState: GameState | null;
-  isActualReconnect: boolean;
+  isConnected?: boolean;
   gameStats: { correct: number; incorrect: number };
 }
 
-export const useGameModals = ({ ws, gameState, isActualReconnect, gameStats }: UseGameModalsProps) => {
+export const useGameModals = ({ ws, gameState, isConnected = false, gameStats }: UseGameModalsProps) => {
   const [showGameOver, setShowGameOver] = useState(false);
   const [showCongratsModal, setShowCongratsModal] = useState(false);
-  const [isReconnecting, setIsReconnecting] = useState(false);
+  const isReconnecting = !!gameState && gameState.status === "in_progress" && !isConnected;
   const [wasReconnected, setWasReconnected] = useState(false);
-
-  // Handle reconnection
-  useEffect(() => {
-    if (!gameState) return;
-    
-    if (!wasReconnected && isActualReconnect && gameState.status === 'in_progress') {
-      setIsReconnecting(true);
-      const timer=setTimeout(() => {
-        setIsReconnecting(false);
-        setWasReconnected(true);
-      }, 500);
-      return ()=>clearTimeout(timer);
-    }
-  }, [gameState?.status, wasReconnected, isActualReconnect]);
 
   // Handle game completion
   useEffect(() => {
@@ -39,7 +25,7 @@ export const useGameModals = ({ ws, gameState, isActualReconnect, gameStats }: U
 
         if (message.type === 'game_completed') {
           AudioManager.getInstance().playGameComplete();
-          setTimeout(() => setShowGameOver(true), 100);
+
         }
       } catch (error) {
         // Ignore
@@ -49,6 +35,11 @@ export const useGameModals = ({ ws, gameState, isActualReconnect, gameStats }: U
     ws.addEventListener('message', handleMessage);
     return () => ws.removeEventListener('message', handleMessage);
   }, [ws]);
+
+  // A reconnect can receive a completed snapshot without a completion event.
+  useEffect(() => {
+    setShowGameOver(gameState?.status === 'completed');
+  }, [gameState?.status]);
 
   // Check for all countries found (197)
   useEffect(() => {

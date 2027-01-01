@@ -62,18 +62,22 @@ const getStoredConfig = (): GameConfig | null => {
 const Game = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { toast } = useToast();
   const config=useMemo(()=> (location.state as GameConfig|null)||getStoredConfig(),[location.state]);
 
   useEffect(() => {
     if (!config) {
-      sessionStorage.clear();
-      navigate("/lobby");
+      ["currentRoomCode","gameMode","roomType","rounds","timeout","mapMode"].forEach(key=>sessionStorage.removeItem(key));
+      navigate("/lobby",{replace:true});
     }
   }, [config, navigate]);
 
+  return config?<GameSession config={config}/>:null;
+};
+
+const GameSession = ({config}:{config:GameConfig}) => {
+  const navigate=useNavigate();
+  const {toast}=useToast();
   useEffect(() => {
-    if (!config) return;
     sessionStorage.setItem("username", config.username);
     sessionStorage.setItem("gameMode", config.gameMode);
     sessionStorage.setItem("roomType", config.roomType);
@@ -84,61 +88,8 @@ const Game = () => {
   // Initialize audio manager
   useAudioManager();
 
-  // Generate room code first - fetch from backend for single player
-  // const [roomCode] = useState(() => {
-  //   const savedRoomCode = sessionStorage.getItem("currentRoomCode");
-  //   if (config.roomCode || savedRoomCode) {
-  //     const code = config.roomCode || savedRoomCode;
-  //     sessionStorage.setItem("currentRoomCode", code);
-  //     return code;
-  //   }
-  //   // For single player, request from backend
-  //   fetch("/api/v2/rooms", {
-  //     method: "POST",
-  //     headers: { "Content-Type": "application/json" },
-  //     body: JSON.stringify({
-  //       game_mode: config.gameMode,
-  //       room_type: config.roomType,
-  //     }),
-  //   })
-  //     .then((res) => res.json())
-  //     .then((data) => {
-  //       sessionStorage.setItem("currentRoomCode", data.room_code);
-  //     });
-  //   return ""; // Will be set async
-  // });
-
-  // const [roomCode, setRoomCode] = useState<string | null>(null);
-
-  // useEffect(() => {
-  //   const savedRoomCode = sessionStorage.getItem("currentRoomCode");
-
-  //   if (config?.roomCode || savedRoomCode) {
-  //     const code = config?.roomCode || savedRoomCode;
-  //     sessionStorage.setItem("currentRoomCode", code);
-  //     setRoomCode(code);
-  //     return;
-  //   }
-
-  //   // create room for single player
-  //   if (config?.roomType === "SINGLE") {
-  //     fetch("/api/v2/rooms", {
-  //       method: "POST",
-  //       headers: { "Content-Type": "application/json" },
-  //       body: JSON.stringify({
-  //         game_mode: config.gameMode,
-  //         room_type: config.roomType,
-  //       }),
-  //     })
-  //       .then((res) => res.json())
-  //       .then((data) => {
-  //         sessionStorage.setItem("currentRoomCode", data.room_code);
-  //         setRoomCode(data.room_code);
-  //       });
-  //   }
-  // }, [config]);
-
   const [roomCode, setRoomCode] = useState<string | null>(null);
+  const [creationError,setCreationError]=useState(false);
 
   useEffect(() => {
     if (!config) return;
@@ -155,10 +106,12 @@ const Game = () => {
 
     // create new room for single player
     if (config.roomType === "SINGLE") {
+      const abort=new AbortController();
       const createRoom = async () => {
         try {
           const res = await fetch(`${API_BASE}/rooms`, {
             method: "POST",
+            signal:abort.signal,
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               game_mode: config.gameMode,
@@ -173,21 +126,19 @@ const Game = () => {
 
           const data = await res.json();
 
+          if(abort.signal.aborted)return;
+          if(typeof data.room_code!=="string"||!data.room_code)throw new Error("Invalid room response");
           sessionStorage.setItem("currentRoomCode", data.room_code);
           setRoomCode(data.room_code);
         } catch (err) {
-          console.error("Room creation failed:", err);
+          if(!abort.signal.aborted)setCreationError(true);
         }
       };
 
       createRoom();
+      return ()=>abort.abort();
     }
   }, [config]);
-
-  const [isActualReconnect] = useState(() => {
-    const savedRoomCode = sessionStorage.getItem("currentRoomCode");
-    return !!savedRoomCode && savedRoomCode === config.roomCode;
-  });
 
   // WebSocket connection
   const {
@@ -304,7 +255,7 @@ const Game = () => {
     isReconnecting,
     wasReconnected,
     setWasReconnected,
-  } = useGameModals({ ws, gameState, isActualReconnect, gameStats });
+  } = useGameModals({ ws, gameState, isConnected, gameStats });
 
   // Color management (World Map mode)
   const {
@@ -395,6 +346,7 @@ const Game = () => {
 
   // Handle answer submission
   const handleSubmitAnswer = (answer: string) => {
+    if (!isConnected || !gameState?.scores || !Object.prototype.hasOwnProperty.call(gameState.scores, config.username)) return;
     if (actualGameMode === "WORLD_MAP") {
       sendPaintCountry(answer);
     } else if (startTime) {
@@ -434,10 +386,12 @@ const Game = () => {
   }, [ws]);
 
   // Handle play again
+  const canPlayAgain=config.roomType==="SINGLE"||roomUpdate?.owner===config.username;
   const handlePlayAgain = () => {
-    if (ws) {
+    if (!canPlayAgain) return;
+    if (ws?.readyState===WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "restart_game" }));
-    }
+    } else { toast({title:"Reconnecting",description:"Wait until the connection returns and try again."}); return; }
     setShowGameOver(false);
     setShowWorldMapCompletionModal(false);
   };
@@ -465,6 +419,7 @@ const Game = () => {
     return () => clearTimeout(timer);
   }, [gameState, roomUpdate, isConnected, toast, navigate]);
 
+  if(creationError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not create room</h1><p>The game server could not create a room. Please try again.</p><Button onClick={()=>navigate("/lobby",{replace:true})}>Return to lobby</Button></div></main>;
   if(connectionError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not join room</h1><p>{connectionError}</p><button className="rounded-md bg-primary text-primary-foreground px-4 py-2" onClick={()=>{sessionStorage.removeItem("currentRoomCode");navigate("/lobby");}}>Return to lobby</button></div></main>;
   // return guard AFTER hooks
   if (!config) {
@@ -481,7 +436,7 @@ const Game = () => {
   }
 
   // Show loading until we get server's game mode confirmation
-  if (!gameState && !roomUpdate) {
+  if (!gameState) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="text-center">
@@ -524,6 +479,7 @@ const Game = () => {
           chatMessages={chatMessages}
           lastPaintEvent={lastPaintEvent}
           onLeave={() => setShowLeaveDialog(true)}
+          canSubmit={Boolean(gameState?.scores && Object.prototype.hasOwnProperty.call(gameState.scores, config.username))}
           onSubmitAnswer={handleSubmitAnswer}
           onSendMessage={sendChatMessage}
         /></Suspense>
@@ -551,9 +507,13 @@ const Game = () => {
           onCancel={() => setShowLeaveDialog(false)}
         />
         <GameOverModal
-          show={showGameOver}
+          show={showGameOver && totalCountriesFound < 197}
           gameStats={gameStats}
-          totalRounds={config.rounds || 10}
+          totalRounds={197}
+          mapMode
+          spectator={!Object.prototype.hasOwnProperty.call(gameState?.scores??{},config.username)}
+          points={gameState?.scores?.[config.username] ?? 0}
+          canPlayAgain={canPlayAgain}
           onPlayAgain={handlePlayAgain}
           onBackToLobby={handleBackToLobby}
         />
@@ -562,6 +522,7 @@ const Game = () => {
           players={players}
           username={config.username}
           roomType={config.roomType}
+          canPlayAgain={canPlayAgain}
           onPlayAgain={handlePlayAgain}
           onBackToLobby={handleBackToLobby}
         />
@@ -583,21 +544,19 @@ const Game = () => {
         onSubmitAnswer={handleSubmitAnswer}
         onPartyAction={sendPartyAction}
         onSendMessage={sendChatMessage}
+        footer={isPartyMode(actualGameMode)&&gameState?.party?.phase==="done"?<>
+          {!canPlayAgain&&<p className="text-sm text-muted-foreground flex-1 self-center">The host can start another game.</p>}
+          <Button variant="outline" onClick={handleBackToLobby}>Lobby</Button>
+          {canPlayAgain&&<Button onClick={handlePlayAgain}>Play again</Button>}
+        </>:undefined}
       />
-
-      {isPartyMode(actualGameMode) && gameState?.party?.phase === "done" && (
-       <div className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] right-4 z-30 flex gap-2 rounded-xl border bg-background p-2 shadow-lg">
-        <Button variant="outline" onClick={handleBackToLobby}>Lobby</Button>
-        <Button onClick={handlePlayAgain}>Play again</Button>
-       </div>
-      )}
       {/* Banners */}
       <SuccessBanner show={showSuccessBanner} country={lastAnswer?.country} />
       <TimeoutBanner show={showTimeoutBanner} country={timeoutCountry} />
 
       {/* Loading Spinner */}
       <LoadingSpinner
-        show={!(isPartyMode(actualGameMode)?gameState?.party:gameState?.question) && isConnected}
+        show={gameState?.status==="in_progress" && !(isPartyMode(actualGameMode)?gameState?.party:gameState?.question) && isConnected}
         message="Loading next round..."
       />
 
@@ -605,7 +564,11 @@ const Game = () => {
       <GameOverModal
         show={showGameOver && !isPartyMode(actualGameMode)}
         gameStats={gameStats}
-        totalRounds={config.rounds || 10}
+        totalRounds={gameState?.completed_rounds ?? 0}
+        spectator={!Object.prototype.hasOwnProperty.call(gameState?.scores??{},config.username)}
+        resultsAvailable={gameState?.completed_rounds !== undefined && gameState?.correct_rounds !== undefined}
+        points={gameState?.scores?.[config.username] ?? 0}
+        canPlayAgain={canPlayAgain}
         onPlayAgain={handlePlayAgain}
         onBackToLobby={handleBackToLobby}
       />

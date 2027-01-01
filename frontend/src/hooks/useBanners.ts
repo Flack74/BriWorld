@@ -5,62 +5,81 @@ interface UseBannersProps {
   username: string;
 }
 
+type Feedback = { kind: 'success' | 'timeout'; country: string };
+
 export const useBanners = ({ ws, username }: UseBannersProps) => {
-  const [showSuccessBanner, setShowSuccessBanner] = useState(false);
-  const [showTimeoutBanner, setShowTimeoutBanner] = useState(false);
-  const [lastAnswer, setLastAnswer] = useState<{ correct: boolean; country: string } | null>(null);
-  const [timeoutCountry, setTimeoutCountry] = useState<string>('');
-  const [hasAnsweredCorrectlyThisRound, setHasAnsweredCorrectlyThisRound] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
 
   useEffect(() => {
+    setFeedback(null);
     if (!ws) return;
-
+    // WebSocket frames can arrive in a single React batch. Track the answer
+    // synchronously in the event handler, not in a render's state closure.
+    let answered = false;
+    let roundEnded = false;
+    let roundId: number | undefined;
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearFeedback = () => {
+      clearTimeout(hideTimer);
+      setFeedback(null);
+    };
+    const showFeedback = (next: Feedback) => {
+      clearTimeout(hideTimer);
+      setFeedback(next);
+      hideTimer = setTimeout(() => setFeedback(null), 2000);
+    };
     const handleMessage = (event: MessageEvent) => {
       try {
-        const message = JSON.parse(event.data);
-
-        // Reset round state when new round starts
-        if (message.type === 'round_started') {
-          setHasAnsweredCorrectlyThisRound(false);
+        const { type, payload } = JSON.parse(event.data);
+        if (type === 'game_restarted') {
+          answered = roundEnded = false;
+          roundId = undefined;
+          clearFeedback();
+          return;
         }
-
-        // Only show success banner for correct answers
-        if (message.type === 'answer_submitted') {
-          const answerData = message.payload;
-          
-          if (answerData.is_correct && answerData.player === username) {
-            setHasAnsweredCorrectlyThisRound(true);
-            setLastAnswer({
-              correct: true,
-              country: answerData.country_name,
-            });
-            setShowSuccessBanner(true);
-            setTimeout(() => setShowSuccessBanner(false), 2000);
+        // A resumed game may not send another round_started. Its authoritative
+        // snapshot tells us whether the user already got this question right.
+        if (type === 'round_started' || type === 'state_snapshot') {
+          const nextId = payload?.round_id ?? payload?.current_round;
+          if (type === 'round_started' || (nextId !== undefined && nextId !== roundId)) {
+            answered = roundEnded = false;
+            clearFeedback();
           }
+          roundId = nextId;
+          if (payload?.answered?.[username] === true) answered = true;
+          if (payload?.round_active === false) roundEnded = true;
+          return;
         }
-
-        // Show timeout banner only when timer expires AND player hasn't answered correctly
-        if (message.type === 'round_ended') {
-          if (!hasAnsweredCorrectlyThisRound) {
-            setTimeoutCountry(message.payload.correct_answer);
-            setShowTimeoutBanner(true);
-            setTimeout(() => setShowTimeoutBanner(false), 2000);
-          }
-          setLastAnswer(null);
+        // Stale responses from a previous round must not replace the
+        // current banner. Older servers may omit round_id.
+        if ((type === 'answer_submitted' || type === 'round_ended') &&
+            roundId !== undefined && payload?.round_id !== undefined && payload.round_id !== roundId) return;
+        if (type === 'answer_submitted' && payload?.is_correct && payload?.player === username && !answered && !roundEnded) {
+          answered = true;
+          showFeedback({ kind: 'success', country: payload.country_name || '' });
         }
-      } catch (error) {
-        // Ignore
+        if (type === 'round_ended' && !roundEnded) {
+          roundEnded = true;
+          if (payload?.answered?.[username] === true) answered = true;
+          if (!answered) showFeedback({ kind: 'timeout', country: payload?.correct_answer || '' });
+          // Preserve a just-displayed success until its own timer expires.
+        }
+      } catch {
+        // Ignore unrelated or malformed frames.
       }
     };
 
     ws.addEventListener('message', handleMessage);
-    return () => ws.removeEventListener('message', handleMessage);
-  }, [ws, username, hasAnsweredCorrectlyThisRound]);
+    return () => {
+      ws.removeEventListener('message', handleMessage);
+      clearTimeout(hideTimer);
+    };
+  }, [ws, username]);
 
   return {
-    showSuccessBanner,
-    showTimeoutBanner,
-    lastAnswer,
-    timeoutCountry,
+    showSuccessBanner: feedback?.kind === 'success',
+    showTimeoutBanner: feedback?.kind === 'timeout',
+    lastAnswer: feedback?.kind === 'success' ? { correct: true, country: feedback.country } : null,
+    timeoutCountry: feedback?.kind === 'timeout' ? feedback.country : '',
   };
 };

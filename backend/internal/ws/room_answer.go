@@ -50,7 +50,7 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 	epoch := r.roundEpoch
 	if !isCorrect {
 		r.mu.Unlock()
-		r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": false, "player": client.Username})
+		r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": false, "player": client.Username, "round_id": epoch})
 		return
 	}
 	r.GameState.Answered[client.Username] = true
@@ -67,7 +67,7 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 		r.roundEnding = true
 	}
 	r.mu.Unlock()
-	r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": true, "player": client.Username, "country_name": correctAnswer, "country_code": targetCode, "points_earned": points})
+	r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": true, "player": client.Username, "round_id": epoch, "country_name": correctAnswer, "country_code": targetCode, "points_earned": points})
 	r.BroadcastMessage("score_update", map[string]interface{}{"username": client.Username, "score": score, "scores": scores, "round_id": epoch})
 	r.BroadcastStateSnapshot()
 	if end {

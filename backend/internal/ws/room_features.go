@@ -187,7 +187,7 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 // AcceptPromotion promotes a spectator to player.
 func (r *Room) AcceptPromotion(client *Client) {
 	r.mu.Lock()
-	if !r.Clients[client] || !client.IsSpectator || r.GameState.Status != domain.RoomWaiting {
+	if !r.Clients[client] || !client.IsSpectator || r.GameState.RoomType == "SINGLE" || r.GameState.Status != domain.RoomWaiting {
 		r.mu.Unlock()
 		return
 	}
@@ -204,6 +204,18 @@ func (r *Room) AcceptPromotion(client *Client) {
 	}
 	client.IsSpectator = false
 	r.GameState.Scores[client.Username] = 0
+	// If the prior owner left and ownership fell to a spectator, ensure a
+	// promoted player can actually start the next game.
+	hasActiveOwner := false
+	for c := range r.Clients {
+		if !c.IsSpectator && r.Owner == c.Username {
+			hasActiveOwner = true
+			break
+		}
+	}
+	if !hasActiveOwner {
+		r.Owner = client.Username
+	}
 	r.mu.Unlock()
 	r.SendToClient(client, "promotion_accepted", map[string]interface{}{"message": "You are now a player"})
 	r.BroadcastRoomUpdate()
@@ -211,12 +223,26 @@ func (r *Room) AcceptPromotion(client *Client) {
 }
 func (r *Room) ToggleSpectator(client *Client) {
 	r.mu.Lock()
-	if !r.Clients[client] || client.IsSpectator || r.GameState.Status != domain.RoomWaiting {
+	if !r.Clients[client] || client.IsSpectator || r.GameState.RoomType == "SINGLE" || r.GameState.Status != domain.RoomWaiting {
+		r.mu.Unlock()
+		return
+	}
+	// A waiting room must retain a playable owner. Refuse to turn the
+	// last active player into a spectator.
+	hasOtherPlayer := false
+	for c := range r.Clients {
+		if c != client && !c.IsSpectator {
+			hasOtherPlayer = true
+			break
+		}
+	}
+	if !hasOtherPlayer {
 		r.mu.Unlock()
 		return
 	}
 	client.IsSpectator = true
 	delete(r.GameState.Scores, client.Username)
+	delete(r.GameState.CorrectRounds, client.Username)
 	if r.Owner == client.Username {
 		for c := range r.Clients {
 			if !c.IsSpectator {

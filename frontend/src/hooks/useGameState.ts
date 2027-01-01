@@ -11,10 +11,11 @@ interface UseGameStateProps {
 
 export const useGameState = ({ config, gameState, roomUpdate, ws }: UseGameStateProps) => {
   const [startTime, setStartTime] = useState<number>();
-  const [gameStats, setGameStats] = useState({ correct: 0, incorrect: 0 });
-  const [guessedCountries, setGuessedCountries] = useState<string[]>([]);
-  const [hasGuessedThisRound, setHasGuessedThisRound] = useState(false);
-  const [roundHadCorrectAnswer, setRoundHadCorrectAnswer] = useState(false);
+  const guessedCountries = Object.entries(gameState?.painted_countries ?? {}).filter(([,player])=>player===config.username).map(([code])=>code);
+  const hasGuessedThisRound = Boolean(gameState?.answered?.[config.username]);
+  const completed = gameState?.completed_rounds ?? 0;
+  const correct = gameState?.game_mode === 'WORLD_MAP' ? guessedCountries.length : gameState?.correct_rounds?.[config.username] ?? 0;
+  const gameStats = {correct, incorrect: gameState?.game_mode === 'WORLD_MAP' ? 0 : Math.max(0,completed-correct)};
   const [countdownPlayed, setCountdownPlayed] = useState(false);
 
   // Reset round state when new round starts
@@ -28,60 +29,13 @@ export const useGameState = ({ config, gameState, roomUpdate, ws }: UseGameState
         if (message.type === 'round_started') {
           setStartTime(Date.now());
           setCountdownPlayed(false);
-          setHasGuessedThisRound(false);
-          setRoundHadCorrectAnswer(false);
-
-          if (config.roomType !== 'SINGLE') {
-            setGameStats({ correct: 0, incorrect: 0 });
-            setGuessedCountries([]);
-          }
         }
-
-        if (message.type === 'answer_submitted') {
-          const answerData = message.payload;
-
-          if (answerData.is_correct) {
-            setGameStats(prev => ({ ...prev, correct: prev.correct + 1 }));
-            setRoundHadCorrectAnswer(true);
-
-            if (answerData.player === config.username) {
-              AudioManager.getInstance().playCorrectAnswer();
-              AudioManager.getInstance().stopCountdown();
-              setHasGuessedThisRound(true);
-            }
-
-            const countryCode = answerData.country_code || gameState?.question?.flag_code;
-            if (countryCode) {
-              setGuessedCountries(prev => [...prev, countryCode]);
-            }
-          } else if (!answerData.error?.includes('already')) {
-            setGameStats(prev => ({ ...prev, incorrect: prev.incorrect + 1 }));
-          }
+        if (message.type === 'answer_submitted' && message.payload?.player === config.username && message.payload.is_correct) {
+          AudioManager.getInstance().playCorrectAnswer();
+          AudioManager.getInstance().stopCountdown();
         }
-
-        // Handle country painted in map mode
-        if (message.type === 'country_painted') {
-          const paintData = message.payload;
-          
-          // Only increment for current user's paintings
-          if (paintData.player === config.username) {
-            setGameStats(prev => ({ ...prev, correct: prev.correct + 1 }));
-            AudioManager.getInstance().playCorrectAnswer();
-            
-            const countryCode = paintData.country_code;
-            if (countryCode && !guessedCountries.includes(countryCode)) {
-              setGuessedCountries(prev => [...prev, countryCode]);
-            }
-          }
-        }
-
-        if (message.type === 'round_ended' && !roundHadCorrectAnswer) {
-          setGameStats(prev => ({ ...prev, incorrect: prev.incorrect + 1 }));
-        }
-
-        if (message.type === 'restart_game') {
-          setGameStats({ correct: 0, incorrect: 0 });
-          setGuessedCountries([]);
+        if (message.type === 'country_painted' && message.payload?.player === config.username) {
+          AudioManager.getInstance().playCorrectAnswer();
         }
       } catch (error) {
         // Ignore
@@ -90,7 +44,7 @@ export const useGameState = ({ config, gameState, roomUpdate, ws }: UseGameState
 
     ws.addEventListener('message', handleMessage);
     return () => ws.removeEventListener('message', handleMessage);
-  }, [ws, config, gameState, roundHadCorrectAnswer, guessedCountries]);
+  }, [ws, config.username]);
 
   // Countdown sound effect
   useEffect(() => {

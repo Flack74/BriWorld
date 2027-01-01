@@ -17,8 +17,8 @@ interface LeaveRoomDialogProps {
 
 export function LeaveRoomDialog({ open, onConfirm, onCancel }: LeaveRoomDialogProps) {
   return (
-    <AlertDialog open={open}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onCancel(); }}>
+      <AlertDialogContent className="w-[calc(100%-24px)] max-h-[calc(100dvh-24px)] overflow-y-auto rounded-xl p-4 sm:p-6">
         <AlertDialogHeader>
           <AlertDialogTitle>Leave Room?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -30,8 +30,8 @@ export function LeaveRoomDialog({ open, onConfirm, onCancel }: LeaveRoomDialogPr
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel}>Stay</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} className="bg-destructive hover:bg-destructive/90">Leave Permanently</AlertDialogAction>
+          <AlertDialogCancel>Stay</AlertDialogCancel>
+          <AlertDialogAction onClick={(event) => { event.preventDefault(); onConfirm(); }} className="bg-destructive hover:bg-destructive/90">Leave Permanently</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

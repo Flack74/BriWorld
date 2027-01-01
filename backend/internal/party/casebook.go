@@ -293,6 +293,9 @@ func (c *casebook) Act(player string, action Action) error {
 	if _, ok := c.deductions[player]; ok {
 		return fmt.Errorf("deduction already locked")
 	}
+	if action.Number != 0 || action.Text != "" || (action.Kind == "inspect" && len(action.Choices) != 0) || (action.Kind == "deduce" && action.Choice != "") {
+		return fmt.Errorf("invalid casebook action payload")
+	}
 	switch action.Kind {
 	case "inspect":
 		i, err := strconv.Atoi(action.Choice)

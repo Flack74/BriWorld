@@ -114,12 +114,13 @@ function DailyRound({ state, username, timeRemaining, onAction }: PartyModeProps
   const data = state.data as unknown as DailyData;
   const [choice, setChoice] = useState(data.my_answer ?? "");
   const [shareStatus, setShareStatus] = useState("");
-  const selected = data.my_answer ?? choice;
   const playing = state.phase === "playing";
+  // Draft choices are not answers until the server acknowledges the lock.
+  const selected = data.my_answer ?? (playing ? choice : "");
   const done = state.phase === "done";
   const locked = state.locked.includes(username);
   const mine = Object.prototype.hasOwnProperty.call(state.scores, username);
-  const score = state.scores[username] ?? 0;
+  const score = state.scores[username] ?? Object.values(state.scores)[0] ?? 0;
   const result = data.results?.[state.round - 1];
   const icon = data.kind === "flag" ? Flag : data.kind === "map" ? MapPin : Search;
   const StageIcon = icon;

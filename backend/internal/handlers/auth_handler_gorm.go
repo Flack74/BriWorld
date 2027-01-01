@@ -6,7 +6,6 @@ import (
 	"briworld/internal/services"
 	"briworld/internal/utils"
 	"context"
-	"fmt"
 	"github.com/google/uuid"
 	"strings"
 	"time"
@@ -62,12 +61,12 @@ func (h *AuthHandlerGorm) Register(c *fiber.Ctx) error {
 	if !validAccountUsername(req.Username) {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid username"})
 	}
-	if !utils.ValidateEmail(req.Email) {
+	if len(req.Email) > 255 || !utils.ValidateEmail(req.Email) {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid email address"})
 	}
 
-	if !utils.ValidatePasswordStrength(req.Password) {
-		return c.Status(400).JSON(fiber.Map{"error": "Password must be 8+ chars with uppercase, digit, and special char"})
+	if len(req.Password) > 72 || !utils.ValidatePasswordStrength(req.Password) {
+		return c.Status(400).JSON(fiber.Map{"error": "Password must be 8–72 bytes with uppercase, digit, and special char"})
 	}
 
 	passwordHash, err := utils.HashPassword(req.Password)
@@ -80,10 +79,12 @@ func (h *AuthHandlerGorm) Register(c *fiber.Ctx) error {
 		return c.Status(409).JSON(fiber.Map{"error": "User already exists"})
 	}
 
-	go h.mailer.SendWelcome(user.Email, user.Username)
+	if h.mailer != nil {
+		go h.mailer.SendWelcome(user.Email, user.Username)
+	}
 
 	// Generate JWT token - handle errors properly
-	token, err := utils.GenerateJWT(user.ID.String(), user.Username, user.Email, h.jwtSecret, h.jwtExpiry)
+	token, err := utils.GenerateJWT(user.ID.String(), user.Username, user.Email, h.jwtSecret, h.jwtExpiry, user.SessionID)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate authentication token"})
 	}
@@ -112,6 +113,9 @@ func (h *AuthHandlerGorm) Login(c *fiber.Ctx) error {
 	}
 
 	req.Email = utils.SanitizeInput(req.Email)
+	if len(req.Email) > 255 || len(req.Password) > 72 {
+		return c.Status(401).JSON(fiber.Map{"error": "Invalid credentials"})
+	}
 
 	user, err := h.authService.LoginUser(ctx, req.Email, req.Password)
 	if err != nil || !user.IsActive {
@@ -119,7 +123,7 @@ func (h *AuthHandlerGorm) Login(c *fiber.Ctx) error {
 	}
 
 	// Generate JWT token - handle errors properly
-	token, err := utils.GenerateJWT(user.ID.String(), user.Username, user.Email, h.jwtSecret, h.jwtExpiry)
+	token, err := utils.GenerateJWT(user.ID.String(), user.Username, user.Email, h.jwtSecret, h.jwtExpiry, user.SessionID)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate authentication token"})
 	}
@@ -135,38 +139,6 @@ func (h *AuthHandlerGorm) Login(c *fiber.Ctx) error {
 			TotalGames:  user.TotalGames,
 			WinStreak:   user.WinStreak,
 		},
-	})
-}
-
-func (h *AuthHandlerGorm) ForgotPassword(c *fiber.Ctx) error {
-	var req struct {
-		Email string `json:"email"`
-	}
-	if err := c.BodyParser(&req); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "Invalid request"})
-	}
-
-	req.Email = utils.SanitizeInput(req.Email)
-
-	user, err := h.authService.GetUserByEmail(c.Context(), req.Email)
-	if err == nil {
-		// Generate secure reset token
-		token, err := utils.GenerateResetToken()
-		if err != nil {
-			// Log error but don't reveal to user
-			return c.Status(200).JSON(fiber.Map{
-				"message": "If the email exists, a password reset link has been sent",
-			})
-		}
-		expiry := time.Now().Add(1 * time.Hour)
-		h.authService.UpdateResetToken(c.Context(), user.ID, token, expiry)
-
-		resetURL := fmt.Sprintf("https://briworld.onrender.com/reset-password?token=%s", token)
-		go h.mailer.SendPasswordReset(user.Email, token, resetURL)
-	}
-
-	return c.Status(200).JSON(fiber.Map{
-		"message": "If the email exists, a password reset link has been sent",
 	})
 }
 
@@ -189,10 +161,10 @@ func (h *AuthHandlerGorm) RefreshToken(c *fiber.Ctx) error {
 		return c.SendStatus(401)
 	}
 	user, err := h.authService.GetUserByID(c.Context(), id)
-	if err != nil || !user.IsActive || !strings.EqualFold(user.Email, claims.Email) {
+	if err != nil || !user.IsActive || !strings.EqualFold(user.Email, claims.Email) || !utils.AccountSessionMatches(claims, user.SessionID) {
 		return c.SendStatus(401)
 	}
-	newToken, err := utils.GenerateJWT(user.ID.String(), user.Username, user.Email, h.jwtSecret, h.jwtExpiry)
+	newToken, err := utils.GenerateJWT(user.ID.String(), user.Username, user.Email, h.jwtSecret, h.jwtExpiry, user.SessionID)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate new token"})
 	}

@@ -1,84 +1,34 @@
+import { CheckCircle2, CircleX, Clock3, RotateCcw, type LucideIcon } from 'lucide-react';
+
 interface BannerProps {
   show: boolean;
   country?: string;
 }
+type FeedbackTheme = 'correct' | 'wrong' | 'timeout' | 'repeat';
+const styles: Record<FeedbackTheme, string> = {
+  correct: 'text-emerald-700 dark:text-emerald-300 border-emerald-500/40',
+  wrong: 'text-red-700 dark:text-red-300 border-red-500/40',
+  timeout: 'text-amber-700 dark:text-amber-300 border-amber-500/40',
+  repeat: 'text-sky-700 dark:text-sky-300 border-sky-500/40',
+};
 
-export const SuccessBanner = ({ show, country }: BannerProps) => {
+function FeedbackBanner({ show, country, title, theme, Icon }: BannerProps & {
+  title: string; theme: FeedbackTheme; Icon: LucideIcon;
+}) {
   if (!show) return null;
-
   return (
-    <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-50 w-[90%] max-w-sm animate-in slide-in-from-top-5 duration-500">
-      <div className="relative overflow-hidden bg-gradient-to-br from-emerald-500 via-green-500 to-teal-500 text-white px-6 py-4 rounded-2xl shadow-2xl border-2 border-emerald-300/50">
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-shimmer" />
-        <div className="relative flex items-center gap-4 justify-center">
-          <div className="text-3xl animate-bounce">🎉</div>
-          <div className="text-center flex-1">
-            <div className="text-xl font-black tracking-tight">Correct!</div>
-            <div className="text-sm font-medium truncate mt-0.5 opacity-90">{country}</div>
-          </div>
-          <div className="text-3xl animate-spin-slow">✨</div>
+    <div role="status" aria-atomic="true" className="pointer-events-none fixed left-1/2 top-20 z-50 w-[calc(100%-24px)] max-w-sm -translate-x-1/2 motion-safe:animate-in motion-safe:fade-in">
+      <div className={`flex items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-lg ${styles[theme]}`}>
+        <Icon aria-hidden="true" className="size-6 shrink-0"/>
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-semibold leading-tight">{title}</p>
+          {country && <p className="mt-0.5 break-words text-sm text-card-foreground">{country}</p>}
         </div>
       </div>
     </div>
   );
-};
-
-export const ErrorBanner = ({ show, country }: BannerProps) => {
-  if (!show) return null;
-
-  return (
-    <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-50 w-[90%] max-w-sm animate-in slide-in-from-top-5 duration-500">
-      <div className="relative overflow-hidden bg-gradient-to-br from-red-500 via-rose-500 to-pink-500 text-white px-6 py-4 rounded-2xl shadow-2xl border-2 border-red-300/50">
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" />
-        <div className="relative flex items-center gap-4 justify-center">
-          <div className="text-3xl animate-shake">❌</div>
-          <div className="text-center flex-1">
-            <div className="text-xl font-black tracking-tight">Wrong!</div>
-            <div className="text-sm font-medium truncate mt-0.5 opacity-90">It was {country}</div>
-          </div>
-          <div className="text-3xl animate-pulse">😢</div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export const TimeoutBanner = ({ show, country }: BannerProps) => {
-  if (!show) return null;
-
-  return (
-    <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-50 w-[90%] max-w-sm animate-in slide-in-from-top-5 duration-500">
-      <div className="relative overflow-hidden bg-gradient-to-br from-orange-500 via-amber-500 to-yellow-500 text-white px-6 py-4 rounded-2xl shadow-2xl border-2 border-orange-300/50">
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" />
-        <div className="relative flex items-center gap-4 justify-center">
-          <div className="text-3xl animate-bounce">⏰</div>
-          <div className="text-center flex-1">
-            <div className="text-xl font-black tracking-tight">Time's Up!</div>
-            <div className="text-sm font-medium truncate mt-0.5 opacity-90">{country}</div>
-          </div>
-          <div className="text-3xl animate-pulse">⌛</div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export const AlreadyGuessedBanner = ({ show, country }: BannerProps) => {
-  if (!show) return null;
-
-  return (
-    <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-50 w-[90%] max-w-sm animate-in slide-in-from-top-5 duration-500">
-      <div className="relative overflow-hidden bg-gradient-to-br from-blue-500 via-indigo-500 to-purple-500 text-white px-6 py-4 rounded-2xl shadow-2xl border-2 border-blue-300/50">
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer" />
-        <div className="relative flex items-center gap-4 justify-center">
-          <div className="text-3xl animate-bounce">🔄</div>
-          <div className="text-center flex-1">
-            <div className="text-xl font-black tracking-tight">Already Guessed!</div>
-            <div className="text-sm font-medium truncate mt-0.5 opacity-90">{country}</div>
-          </div>
-          <div className="text-3xl animate-pulse">✅</div>
-        </div>
-      </div>
-    </div>
-  );
-};
+}
+export const SuccessBanner = (props: BannerProps) => <FeedbackBanner {...props} title="Correct!" theme="correct" Icon={CheckCircle2}/>;
+export const ErrorBanner = (props: BannerProps) => <FeedbackBanner {...props} country={props.country ? `It was ${props.country}` : undefined} title="Wrong!" theme="wrong" Icon={CircleX}/>;
+export const TimeoutBanner = (props: BannerProps) => <FeedbackBanner {...props} title="Time's Up!" theme="timeout" Icon={Clock3}/>;
+export const AlreadyGuessedBanner = (props: BannerProps) => <FeedbackBanner {...props} title="Already Guessed!" theme="repeat" Icon={RotateCcw}/>;

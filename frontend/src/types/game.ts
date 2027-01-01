@@ -42,10 +42,13 @@ export interface TeamBattleState {
 export interface GameState {
   party?:PartySnapshot;
   round_id?: number;
+  snapshot_version?: number;
   round_active?:boolean;
   status: GameStatus;
   current_round: number;
   total_rounds: number;
+  completed_rounds?: number;
+  correct_rounds?: Record<string, number>;
   question?: Question;
   scores: Record<string, number>;
   time_remaining: number;
@@ -205,6 +208,7 @@ export type RoomUpdatePayload = RoomUpdate;
 export type StateSnapshotPayload = GameState;
 
 export interface AnswerSubmittedPayload {
+  round_id?:number;
   player: string;
   is_correct: boolean;
   country_name?: string;
@@ -254,6 +258,7 @@ export type WebSocketMessage =
   | { type: "room_update"; payload: RoomUpdatePayload }
   | { type: "state_snapshot"; payload: StateSnapshotPayload }
   | { type: "game_started"; payload: StateSnapshotPayload }
+  | { type: "game_restarted"; payload: StateSnapshotPayload }
   | { type: "answer_submitted"; payload: AnswerSubmittedPayload }
   | { type: "score_update"; payload: { scores: Record<string, number>;round_id?:number } }
   | { type: "player_joined"; payload: PlayerEventPayload }

@@ -37,3 +37,10 @@ describe("Classic question controls",()=>{
   expect(screen.queryByRole("textbox")).toBeNull();
  });
 });
+
+it("does not offer answer controls to a spectator",()=>{
+ const submit=jest.fn();
+ render(<ClassicQuestionControls gameState={{...fixture,room_type:"PUBLIC"}} username="watcher" onSubmitAnswer={submit}/>);
+ expect(screen.queryByRole("textbox")).toBeNull();
+ expect(screen.getByText("You are watching this round as a spectator.")).toBeTruthy();
+});
