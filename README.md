@@ -6,7 +6,7 @@ BriWorld is a geography-first browser party arcade. Play solo, create a private 
 | Game | Format | What you do |
 |---|---|---|
 | World Map | Solo / 2–6 | Untimed solo exploration or a three-minute multiplayer territory race. |
-| Flag Quiz | Solo / 2–6 | Identify flags; all players can answer, with a bounded speed bonus. Solo practice clues and choices. |
+| Flag Quiz | Solo / 2–6 | Identify flags; all players can answer, with a bounded speed bonus. Typed or multiple-choice answers in all room types; solo-only practice clues. |
 | Silhouette | Solo / 2–6 | Identify a country from its outline. |
 | Border Logic | Solo / 2–6 | Deduce a country from an unambiguous neighbor set. |
 | Atlas Dispatch | Solo / 2–6 | Share private route information, vote on viable routes and solve seeded mission variations. |
@@ -21,6 +21,8 @@ Friends: registered accounts can look up an exact username, request/accept frien
 Retired games have been removed from the active engine and selection flow; historical account data is retained. Solo and new experimental games are casual and don't increase competitive rating during the initial playtesting period.
 
 ## Architecture
+Read the current [Understanding BriWorld architecture guide](UNDERSTANDING_BRIWORLD.md) for the runtime, protocol, trust boundaries and release checklist.
+
 - Go 1.25 / Fiber / WebSocket, GORM + PostgreSQL, optional Redis runtime support.
 - React + TypeScript + Vite, lazy-loaded page and game components, responsive light/dark arena.
 - `backend/internal/game`: classic geography data and puzzle generation.
@@ -56,7 +58,7 @@ npm run dev
 - Authentication checks active accounts, validates guest JWTs separately and validates actions against room membership and round IDs. Custom uploads restrict type and size. New party choices/briefs are private until the appropriate reveal.
 - A single free Render instance is the current architecture. Six active players per room is the cap until realistic staged load testing establishes headroom; no production stress testing. Room state is in memory; a service restart terminates active matches.
 - Friends schema migration is additive and doesn't reset accounts, ranks or game history.
-- The existing browser auth is stateless; full instant revocation of previously issued access tokens needs a future session migration.
+- Protected account routes verify the stored current session ID. Password reset revokes old sessions and active account socket connections.
 
 ## Verification
 Go tests cover the classic dataset, all six party lifecycles, deterministic solvability and private state, room identity/authorization, duplicate scoring, race conditions, local two-player WebSocket synchronization, and friendship requests/invitations. React tests verify mode interaction, profile/room components and friends flows. Browser tests should cover real mobile widths, landscape, short desktop windows and keyboard-sized viewports. The intended design is lightweight and friendly rather than relying on visual effects to create fun.
