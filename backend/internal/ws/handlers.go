@@ -85,6 +85,16 @@ func HandleWebSocket(c *websocket.Conn) {
 
 	// Check if room exists (O(1) lookup)
 	existingRoom := GlobalHub.GetRoom(roomCode)
+	joinExisting := c.Query("join_existing") == "true"
+	watchOnly := c.Query("watch") == "true"
+	if (joinExisting || watchOnly) && existingRoom == nil {
+		rejectSocket(c, "room_expired", "Room not found or expired. Check the room code.")
+		return
+	}
+	if watchOnly && roomType != "PUBLIC" {
+		rejectSocket(c, "room_type_mismatch", "Watch is for live public matches")
+		return
+	}
 
 	log.Printf("[DEBUG] Room lookup: code=%s, exists=%v, requestedMode=%s", roomCode, existingRoom != nil, gameMode)
 
@@ -125,7 +135,10 @@ func HandleWebSocket(c *websocket.Conn) {
 		}
 	}
 
-	room := GlobalHub.GetOrCreateRoom(roomCode)
+	room := existingRoom
+	if !joinExisting && !watchOnly {
+		room = GlobalHub.GetOrCreateRoom(roomCode)
+	}
 
 	if room == nil {
 		log.Printf("Room %s is closed/expired, rejecting connection", roomCode)
@@ -185,13 +198,14 @@ func HandleWebSocket(c *websocket.Conn) {
 		SessionID: sessionID,
 		Principal: identity.Principal, UserID: identity.UserID, ExpiresAt: identity.Expires,
 		RoomID:         roomCode,
-		Conn:           c,
+		Conn:           c.Conn, // retain the underlying socket, never Fiber’s pooled wrapper
 		Send:           make(chan []byte, 96),
 		admission:      make(chan bool, 1),
 		RoundsCount:    roundsCount,
 		GameMode:       gameMode,
 		RoomType:       roomType,
 		IsGuest:        !isAuthenticated,
+		WatchOnly:      watchOnly,
 		AvatarURL:      identity.Avatar,
 		BannerURL:      identity.Banner,
 		TimeoutSeconds: timeoutSeconds,
@@ -201,7 +215,9 @@ func HandleWebSocket(c *websocket.Conn) {
 	client.Room = room
 
 	// Start WritePump BEFORE registering to ensure it's ready to receive messages
-	go client.WritePump()
+	writerDone := make(chan struct{})
+	go func() { defer close(writerDone); client.WritePump() }()
+	defer func() { client.closeSend(); <-writerDone }()
 
 	// Register the client with timeout to prevent blocking
 	select {

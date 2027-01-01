@@ -155,8 +155,8 @@ func TestTwoPlayerPartyOverRealWebSockets(t *testing.T) {
 }
 
 // Regression for the reported 4/5 result showing two missed questions.
-// Start at the last question with three correct out of four resolved rounds.
-// Multiple wrong guesses, then a correct answer, must yield exactly 4/5.
+// Start with four correct completed rounds, then lock a wrong fifth answer.
+// A subsequent correct guess must not alter the 4/5 result.
 func TestClassicResultsOverRealWebSocket(t *testing.T) {
 	t.Setenv("JWT_SECRET", "local-fixture-secret-for-websocket-tests-only")
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})
@@ -183,8 +183,8 @@ func TestClassicResultsOverRealWebSocket(t *testing.T) {
 	r.GameState.CurrentRound = 5
 	r.GameState.TotalRounds = 5
 	r.GameState.CompletedRounds = 4
-	r.GameState.CorrectRounds = map[string]int{"CountTester": 3}
-	r.GameState.Scores = map[string]int{"CountTester": 300}
+	r.GameState.CorrectRounds = map[string]int{"CountTester": 4}
+	r.GameState.Scores = map[string]int{"CountTester": 400}
 	r.GameState.Answered = map[string]bool{}
 	r.GameState.RoundActive = true
 	r.GameState.RoundTimeLimit = 15
@@ -199,11 +199,13 @@ func TestClassicResultsOverRealWebSocket(t *testing.T) {
 		}
 	}
 	answer("Brazil")
-	waitWire(t, conn, "answer_submitted", nil)
-	answer("Japan")
-	waitWire(t, conn, "answer_submitted", nil)
+	var feedback struct {
+		Correct bool `json:"is_correct"`
+	}
+	if err := json.Unmarshal(waitWire(t, conn, "answer_submitted", nil), &feedback); err != nil || feedback.Correct {
+		t.Fatal("wrong answer was not acknowledged")
+	}
 	answer("France")
-	waitWire(t, conn, "answer_submitted", nil)
 	var result struct {
 		Completed int            `json:"completed_rounds"`
 		Correct   map[string]int `json:"correct_rounds"`
@@ -213,5 +215,81 @@ func TestClassicResultsOverRealWebSocket(t *testing.T) {
 	}
 	if result.Completed != 5 || result.Correct["CountTester"] != 4 {
 		t.Fatalf("bad results: %+v", result)
+	}
+}
+
+func TestExistingRoomWatchAdmissionAndUnknownCode(t *testing.T) {
+	t.Setenv("JWT_SECRET", "local-fixture-secret-for-websocket-tests-only")
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	app.Use("/ws", UpgradeWebSocket)
+	app.Get("/ws", fw.New(HandleWebSocket))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("fixture network unavailable: %v", err)
+	}
+	go app.Listener(listener)
+	defer app.Shutdown()
+	dial := func(room, username, kind string, watch, join bool) *gw.Conn {
+		t.Helper()
+		token, err := utils.GenerateJWT(uuid.NewString(), username, "", guestKey("local-fixture-secret-for-websocket-tests-only"), 3600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := url.Values{"room": {room}, "username": {username}, "session": {uuid.NewString()}, "mode": {"FLAG"}, "type": {kind}, "guest_token": {token}}
+		if watch {
+			q.Set("watch", "true")
+		}
+		if join {
+			q.Set("join_existing", "true")
+		}
+		c, _, err := gw.DefaultDialer.Dial("ws://"+listener.Addr().String()+"/ws?"+q.Encode(), http.Header{"Origin": {"http://localhost:5173"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	missing := "MISS" + uuid.NewString()[:6]
+	c := dial(missing, "Watcher1", "PRIVATE", false, true)
+	waitWire(t, c, "room_expired", nil)
+	c.Close()
+	if GlobalHub.GetRoom(missing) != nil {
+		t.Fatal("nonexistent private code created a room")
+	}
+	code := "PUBLIC_FLAG_" + uuid.NewString()[:6]
+	host := dial(code, "Hoster", "PUBLIC", false, false)
+	waitWire(t, host, "room_joined", nil)
+	r := GlobalHub.GetRoom(code)
+	if r == nil {
+		t.Fatal("host room missing")
+	}
+	defer func() { host.Close(); r.cancel(); GlobalHub.RemoveRoom(code) }()
+	r.mu.Lock()
+	r.GameState.Status = domain.RoomInProgress
+	r.GameState.CurrentRound = 1
+	r.GameState.TotalRounds = 5
+	r.GameState.RoundActive = true
+	r.roundEpoch = 1
+	r.mu.Unlock()
+	watcher := dial(code, "Watcher2", "PUBLIC", true, true)
+	var snapshot struct {
+		Scores map[string]int `json:"scores"`
+	}
+	if err = json.Unmarshal(waitWire(t, watcher, "room_joined", nil), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := snapshot.Scores["Watcher2"]; exists {
+		t.Fatal("watcher received a player score")
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var isSpectator bool
+	for client := range r.Clients {
+		if client.Username == "Watcher2" {
+			isSpectator = client.IsSpectator
+		}
+	}
+	if !isSpectator {
+		t.Fatal("watcher not admitted as spectator")
 	}
 }

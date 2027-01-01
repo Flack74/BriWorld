@@ -54,6 +54,7 @@ const getStoredConfig = (): GameConfig | null => {
     gameMode: gameMode as GameConfig["gameMode"],
     roomType: roomType as GameConfig["roomType"],
     roomCode,
+    watchOnly:sessionStorage.getItem("watchOnly")==="true",
     rounds,
     timeout,
   };
@@ -80,6 +81,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
   useEffect(() => {
     sessionStorage.setItem("username", config.username);
     sessionStorage.setItem("gameMode", config.gameMode);
+    sessionStorage.setItem("watchOnly",String(Boolean(config.watchOnly)));
     sessionStorage.setItem("roomType", config.roomType);
     sessionStorage.setItem("rounds", config.rounds?.toString() || "10");
     sessionStorage.setItem("timeout", config.timeout?.toString() || "15");
@@ -162,6 +164,8 @@ const GameSession = ({config}:{config:GameConfig}) => {
     roomType: config.roomType,
     rounds: config.rounds,
     timeout: config.timeout,
+    joinExisting:Boolean(config.roomCode),
+    watchOnly:config.watchOnly,
   });
 
   // Room management with WebSocket
@@ -173,41 +177,13 @@ const GameSession = ({config}:{config:GameConfig}) => {
       setTimeout(() => ws.close(), 100);
     }
     sessionStorage.removeItem("currentRoomCode");
+    sessionStorage.removeItem("watchOnly");
     sessionStorage.removeItem("gameMode");
     sessionStorage.removeItem("roomType");
     sessionStorage.removeItem("rounds");
     sessionStorage.removeItem("mapMode");
     navigate("/lobby");
   };
-
-  // Handle room closed or expired
-  useEffect(() => {
-    if (!ws) return;
-
-    const handleMessage = (event: MessageEvent) => {
-      try {
-        const message = JSON.parse(event.data);
-        if (message.type === "room_closed" || message.type === "room_expired") {
-          // Inline cleanup to avoid stale closure
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "leave_room" }));
-            setTimeout(() => ws.close(), 100);
-          }
-          sessionStorage.removeItem("currentRoomCode");
-          sessionStorage.removeItem("gameMode");
-          sessionStorage.removeItem("roomType");
-          sessionStorage.removeItem("rounds");
-          sessionStorage.removeItem("mapMode");
-          navigate("/lobby");
-        }
-      } catch (error) {
-        // Ignore
-      }
-    };
-
-    ws.addEventListener("message", handleMessage);
-    return () => ws.removeEventListener("message", handleMessage);
-  }, [ws, navigate]);
 
   // Game state management
   const {
@@ -224,7 +200,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
   });
 
   // Banner management
-  const { showSuccessBanner, showTimeoutBanner, lastAnswer, timeoutCountry } =
+  const { showSuccessBanner, showTimeoutBanner, showErrorBanner, errorCountry, lastAnswer, timeoutCountry } =
     useBanners({ ws, username: config.username });
 
   // Player management
@@ -420,7 +396,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
   }, [gameState, roomUpdate, isConnected, toast, navigate]);
 
   if(creationError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not create room</h1><p>The game server could not create a room. Please try again.</p><Button onClick={()=>navigate("/lobby",{replace:true})}>Return to lobby</Button></div></main>;
-  if(connectionError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not join room</h1><p>{connectionError}</p><button className="rounded-md bg-primary text-primary-foreground px-4 py-2" onClick={()=>{sessionStorage.removeItem("currentRoomCode");navigate("/lobby");}}>Return to lobby</button></div></main>;
+  if(connectionError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not join room</h1><p>{connectionError}</p><button className="rounded-md bg-primary text-primary-foreground px-4 py-2" onClick={()=>{["currentRoomCode","watchOnly","gameMode","roomType","rounds","timeout","mapMode"].forEach(key=>sessionStorage.removeItem(key));navigate("/lobby");}}>Return to lobby</button></div></main>;
   // return guard AFTER hooks
   if (!config) {
     return null;
@@ -487,6 +463,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
         {/* Banners */}
         <SuccessBanner show={showSuccessBanner} country={lastAnswer?.country} />
         <TimeoutBanner show={showTimeoutBanner} country={timeoutCountry} />
+        <ErrorBanner show={showErrorBanner} country={errorCountry} />
 
         {/* Modals */}
         <ColorPickerModal
@@ -553,6 +530,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
       {/* Banners */}
       <SuccessBanner show={showSuccessBanner} country={lastAnswer?.country} />
       <TimeoutBanner show={showTimeoutBanner} country={timeoutCountry} />
+        <ErrorBanner show={showErrorBanner} country={errorCountry} />
 
       {/* Loading Spinner */}
       <LoadingSpinner

@@ -12,7 +12,7 @@ interface UseGameStateProps {
 export const useGameState = ({ config, gameState, roomUpdate, ws }: UseGameStateProps) => {
   const [startTime, setStartTime] = useState<number>();
   const guessedCountries = Object.entries(gameState?.painted_countries ?? {}).filter(([,player])=>player===config.username).map(([code])=>code);
-  const hasGuessedThisRound = Boolean(gameState?.answered?.[config.username]);
+  const hasGuessedThisRound = Boolean(gameState?.submitted?.[config.username] || gameState?.answered?.[config.username]);
   const completed = gameState?.completed_rounds ?? 0;
   const correct = gameState?.game_mode === 'WORLD_MAP' ? guessedCountries.length : gameState?.correct_rounds?.[config.username] ?? 0;
   const gameStats = {correct, incorrect: gameState?.game_mode === 'WORLD_MAP' ? 0 : Math.max(0,completed-correct)};
@@ -30,8 +30,8 @@ export const useGameState = ({ config, gameState, roomUpdate, ws }: UseGameState
           setStartTime(Date.now());
           setCountdownPlayed(false);
         }
-        if (message.type === 'answer_submitted' && message.payload?.player === config.username && message.payload.is_correct) {
-          AudioManager.getInstance().playCorrectAnswer();
+        if (message.type === 'answer_submitted' && message.payload?.player === config.username) {
+          if(message.payload.is_correct) AudioManager.getInstance().playCorrectAnswer();
           AudioManager.getInstance().stopCountdown();
         }
         if (message.type === 'country_painted' && message.payload?.player === config.username) {

@@ -91,6 +91,7 @@ func (r *Room) StartRound() {
 	r.roundEnding = false
 	r.GameState.RoundActive = true
 	r.GameState.Answered = make(map[string]bool)
+	r.GameState.Submitted = make(map[string]bool)
 
 	// WORLD_MAP mode doesn't need questions
 	if r.GameState.GameMode == "WORLD_MAP" {
@@ -228,6 +229,7 @@ func (r *Room) endRoundEpoch(epoch uint64) {
 	totalRounds := r.GameState.TotalRounds
 	scores := cloneStringIntMap(r.GameState.Scores)
 	answered := cloneStringBoolMap(r.GameState.Answered)
+	submitted := cloneStringBoolMap(r.GameState.Submitted)
 
 	r.mu.Unlock()
 
@@ -246,6 +248,7 @@ func (r *Room) endRoundEpoch(epoch uint64) {
 		"scores":         scores,
 		"round_id":       epoch,
 		"answered":       answered,
+		"submitted":      submitted,
 	})
 	r.BroadcastStateSnapshot()
 

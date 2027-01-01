@@ -1,130 +1,40 @@
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
+import { Check, Clock3, ListOrdered } from "lucide-react";
 import { ROUND_OPTIONS, TIMEOUT_OPTIONS } from "@/constants/gameSettings";
 
 interface RoundsModalProps {
   open: boolean;
   onClose: () => void;
-  onSelectRounds: (rounds: number) => void;
-  onSelectTimeout: (timeout: number) => void;
+  onSelectRounds: (rounds:number)=>void;
+  onSelectTimeout: (timeout:number)=>void;
   isLoggedIn: boolean;
   selectedTimeout: number;
-  onStart?: () => void;
   selectedRounds?: number;
 }
 
-export const RoundsModal = ({ open, onClose, onSelectRounds, onSelectTimeout, isLoggedIn, selectedTimeout, onStart, selectedRounds = 10 }: RoundsModalProps) => {
-  const roundOptions = isLoggedIn ? ROUND_OPTIONS.loggedIn : ROUND_OPTIONS.guest;
-  const [localTimeout, setLocalTimeout] = useState(selectedTimeout);
-  const [localRounds, setLocalRounds] = useState(selectedRounds);
-
-  useEffect(() => {
-    if (!open) return;
-    setLocalTimeout(selectedTimeout);
-    setLocalRounds(selectedRounds);
-  }, [open, selectedRounds, selectedTimeout]);
-  
-  return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-2xl max-w-[95vw] p-0 overflow-hidden border-0 bg-transparent shadow-none max-h-[85vh]">
-        <div className="glass-card-strong rounded-2xl sm:rounded-3xl p-4 sm:p-6 overflow-y-auto max-h-[85vh]">
-          <DialogHeader className="mb-3 sm:mb-4">
-            <div className="flex items-center justify-center gap-2 sm:gap-3 mb-1 sm:mb-2">
-              <span className="text-2xl sm:text-3xl">⏱️</span>
-              <DialogTitle className="font-display text-xl sm:text-2xl font-bold text-foreground">
-                Game Settings
-              </DialogTitle>
-            </div>
-            <p className="text-center text-muted-foreground text-xs sm:text-sm">
-              {isLoggedIn ? "Premium options unlocked! 🎉" : "Configure your game"}
-            </p>
-          </DialogHeader>
-
-          {/* Time Per Round Selection - FIRST */}
-          <div className="mb-4 sm:mb-6">
-            <h3 className="text-xs sm:text-sm font-semibold mb-2 sm:mb-3">Time Per Round</h3>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2">
-              {TIMEOUT_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  onClick={() => {
-                    setLocalTimeout(option.value);
-                    onSelectTimeout(option.value);
-                  }}
-                  className={`relative overflow-hidden rounded-lg p-2 sm:p-3 transition-all duration-300 hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-primary/50 ${
-                    localTimeout === option.value
-                      ? 'bg-gradient-to-br from-green-500 to-emerald-600 ring-2 ring-green-400'
-                      : 'bg-gradient-to-br from-orange-500 to-red-600'
-                  }`}
-                >
-                  <div className="text-white text-center">
-                    <div className="text-lg sm:text-2xl mb-0.5 sm:mb-1">{option.icon}</div>
-                    <div className="font-bold text-xs sm:text-sm">{option.label}</div>
-                    <div className="text-white/80 text-[10px] sm:text-xs">{option.description}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Rounds Selection - SECOND */}
-          <div className="mb-3 sm:mb-4">
-            <h3 className="text-xs sm:text-sm font-semibold mb-2 sm:mb-3">Number of Rounds</h3>
-            <div className={`grid gap-2 sm:gap-3 ${isLoggedIn ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}>
-              {roundOptions.map((option) => (
-                <button
-                  key={option.value}
-                  onClick={() => {
-                    setLocalRounds(option.value);
-                    onSelectRounds(option.value);
-                  }}
-                  className={`group relative overflow-hidden rounded-lg sm:rounded-xl p-3 sm:p-4 text-left transition-all duration-300 hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-primary/50 ${
-                    localRounds === option.value
-                      ? 'bg-gradient-to-br from-green-500 to-emerald-600 ring-2 ring-green-400'
-                      : 'bg-gradient-to-br from-blue-500 to-purple-600'
-                  }`}
-                >
-                  <div className="absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                  <div className="relative z-10 text-white text-center">
-                    <div className="text-2xl sm:text-3xl mb-1 sm:mb-2 group-hover:scale-110 transition-transform">
-                      {option.icon}
-                    </div>
-                    <h3 className="font-display text-sm sm:text-base font-bold mb-0.5">{option.label}</h3>
-                    <p className="text-white/80 text-[10px] sm:text-xs">{option.description}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-          
-          {!isLoggedIn && ROUND_OPTIONS.loggedIn.length > ROUND_OPTIONS.guest.length && (
-            <div className="text-center text-[10px] sm:text-xs text-muted-foreground bg-muted/30 rounded-lg p-2 sm:p-3 mb-4 sm:mb-6">
-              💡 Login to unlock {ROUND_OPTIONS.loggedIn.slice(ROUND_OPTIONS.guest.length).map(o => o.value).join(', ')} round options!
-            </div>
-          )}
-          
-          {/* Start Button */}
-          {onStart && (
-            <div className="flex gap-2 sm:gap-3">
-              <button
-                onClick={onClose}
-                className="flex-1 px-4 sm:px-6 py-2.5 sm:py-3 rounded-lg sm:rounded-xl border border-border/50 text-muted-foreground hover:bg-muted/50 transition-colors text-sm sm:text-base"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  onStart();
-                  onClose();
-                }}
-                className="flex-1 px-4 sm:px-6 py-2.5 sm:py-3 rounded-lg sm:rounded-xl bg-gradient-to-r from-primary to-primary/80 text-white font-semibold hover:from-primary/90 hover:to-primary/70 transition-all shadow-lg hover:shadow-xl text-sm sm:text-base"
-              >
-                🚀 Start Game
-              </button>
-            </div>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-};
+export function RoundsModal({open,onClose,onSelectRounds,onSelectTimeout,isLoggedIn,selectedTimeout,selectedRounds=10}:RoundsModalProps){
+ const roundOptions=isLoggedIn?ROUND_OPTIONS.loggedIn:ROUND_OPTIONS.guest;
+ const [rounds,setRounds]=useState(selectedRounds);
+ const [timeout,setTimeout]=useState(selectedTimeout);
+ useEffect(()=>{if(open){setRounds(selectedRounds);setTimeout(selectedTimeout)}},[open,selectedRounds,selectedTimeout]);
+ const apply=()=>{onSelectRounds(rounds);onSelectTimeout(timeout);onClose()};
+ const options=(items:typeof TIMEOUT_OPTIONS,selected:number,select:(value:number)=>void,label:string)=><div role="group" aria-label={label} className="grid grid-cols-2 min-[380px]:grid-cols-3 gap-2">
+  {items.map(o=><button key={o.value} type="button" aria-pressed={selected===o.value} onClick={()=>select(o.value)} className={`flex min-h-14 min-w-0 items-center justify-between gap-1 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${selected===o.value?"border-primary bg-primary/10 text-foreground":"border-border bg-background text-muted-foreground hover:border-primary/50"}`}><span><strong className="block text-foreground tabular-nums">{o.label}</strong><span className="text-xs">{o.description}</span></span>{selected===o.value&&<Check size={16} className="shrink-0 text-primary" aria-hidden/>}</button>)}
+ </div>;
+ return <Dialog open={open} onOpenChange={value=>{if(!value)onClose()}}>
+  <DialogContent className="w-[calc(100%-24px)] max-w-[520px] max-h-[calc(100dvh-24px)] overflow-auto rounded-2xl border-border bg-card p-5 sm:p-6">
+   <DialogHeader className="pr-6 text-left">
+    <DialogTitle className="font-display text-xl">Game settings</DialogTitle>
+    <DialogDescription>Set the pace and length of your quiz.</DialogDescription>
+   </DialogHeader>
+   <section className="space-y-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><Clock3 size={17} aria-hidden/>Time per round</h3>{options(TIMEOUT_OPTIONS,timeout,setTimeout,"Time per round")}</section>
+   <section className="space-y-3"><h3 className="flex items-center gap-2 text-sm font-semibold"><ListOrdered size={17} aria-hidden/>Number of rounds</h3>{options(roundOptions,rounds,setRounds,"Number of rounds")}{!isLoggedIn&&<p className="text-xs text-muted-foreground">Sign in to play up to 100 rounds.</p>}</section>
+   <div className="grid grid-cols-2 gap-2 border-t border-border pt-3">
+    <Button variant="outline" className="min-h-11" onClick={onClose}>Cancel</Button>
+    <Button className="min-h-11" onClick={apply}>Apply settings</Button>
+   </div>
+  </DialogContent>
+ </Dialog>;
+}

@@ -1,4 +1,4 @@
-import { useState, useId, type FormEvent } from "react";
+import { useState, useId, useRef, useEffect, type FormEvent } from "react";
 import { Check, ChevronDown, CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,22 +20,39 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
   const [assist,setAssist]=useState(false);
   const [showHint,setShowHint]=useState(false);
   const answered=Boolean(gameState.answered?.[username]);
+  const submitted=Boolean(gameState.submitted?.[username] || answered);
+  const [pending,setPending]=useState(false);
+  const inFlight=useRef(false);
+  useEffect(()=>{
+    if(!pending)return;
+    // If a network interruption prevented acknowledgement, let the same
+    // round retry. The server remains the authority on whether it was locked.
+    const timer=setTimeout(()=>{inFlight.current=false;setPending(false)},2000);
+    return ()=>clearTimeout(timer);
+  },[pending]);
   const spectator=!Object.prototype.hasOwnProperty.call(gameState.scores, username);
   const solo=gameState.room_type==="SINGLE";
   const roundActive=(gameState as GameState & {round_active?:boolean}).round_active;
-  const disabled=answered || gameState.status!=="in_progress" || roundActive===false || gameState.time_remaining<=0;
+  const disabled=submitted || pending || gameState.status!=="in_progress" || roundActive===false || gameState.time_remaining<=0;
   const options=gameState.question?.options??[];
   const region=gameState.question?.hints?.region;
+  const commit=(value:string)=>{
+    if(disabled||inFlight.current||!value.trim())return;
+    inFlight.current=true;setPending(true);onSubmitAnswer(value.trim());
+  };
   const submit=(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault();
     if(disabled||!answer.trim())return;
-    onSubmitAnswer(answer.trim());setAnswer("");
+    commit(answer);setAnswer("");
   };
   if(spectator){
     return <p role="status" className="rounded-xl border border-border bg-card px-3 py-4 text-center text-sm text-muted-foreground">You are watching this round as a spectator.</p>;
   }
   if(answered){
     return <div role="status" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-3 font-semibold text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5" aria-hidden="true"/> Correct! Waiting for the round to finish.</div>;
+  }
+  if(submitted){
+    return <div role="status" className="flex min-h-12 items-center justify-center rounded-xl border border-border bg-card px-3 py-3 text-sm font-semibold">Answer locked. Waiting for the round to finish.</div>;
   }
   return <section className="bw-classic-answer space-y-3" aria-label="Submit your answer">
     {solo&&(region||(allowChoices&&options.length>1))&&<div className="flex flex-wrap items-center justify-between gap-2">
@@ -45,7 +62,7 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
     {solo&&showHint&&region&&<div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"><span className="font-medium">Region:</span> {region}</div>}
     {solo&&assist&&allowChoices&&options.length>1?
       <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2" role="group" aria-label="Country choices">
-        {options.map((option,index)=><Button key={option} type="button" variant="outline" disabled={disabled} onClick={()=>onSubmitAnswer(option)} className="min-h-12 h-auto justify-start gap-3 px-3 py-3 text-left whitespace-normal">
+        {options.map((option,index)=><Button key={option} type="button" variant="outline" disabled={disabled} onClick={()=>commit(option)} className="min-h-12 h-auto justify-start gap-3 px-3 py-3 text-left whitespace-normal">
           <span className="w-7 h-7 shrink-0 grid place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground" aria-hidden="true">{String.fromCharCode(65+index)}</span><span>{option}</span>
         </Button>)}
       </div>:
@@ -55,6 +72,7 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
         <Button type="submit" className="h-12 sm:min-w-[112px] bw-game-submit" disabled={disabled||!answer.trim()}>Submit</Button>
       </form>
     }
-    {disabled&&<p className="text-xs text-center text-muted-foreground" role="status">Waiting for the next round…</p>}
+    <p className="text-xs text-muted-foreground">One answer per round. Choose carefully.</p>
+    {disabled&&<p className="text-xs text-center text-muted-foreground" role="status">{pending?"Submitting your answer…":"Waiting for the next round…"}</p>}
   </section>;
 }

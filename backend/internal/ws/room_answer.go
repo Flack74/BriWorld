@@ -31,7 +31,7 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 	r.mu.Lock()
 	// Test callers without a principal are internal. Every live socket is bound
 	// to the member map and the server-issued round identifier.
-	if client.IsSpectator || (client.Principal != "" && (!r.Clients[client] || answerData.RoundID != r.roundEpoch)) || r.roundEnding || !r.GameState.RoundActive || r.GameState.Question == nil || r.GameState.Answered[client.Username] {
+	if client.IsSpectator || (client.Principal != "" && (!r.Clients[client] || answerData.RoundID != r.roundEpoch)) || r.roundEnding || !r.GameState.RoundActive || r.GameState.Question == nil || r.GameState.Answered[client.Username] || r.GameState.Submitted[client.Username] {
 		r.mu.Unlock()
 		return
 	}
@@ -48,31 +48,40 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 		isCorrect = utils.FuzzyMatch(answer, correctAnswer, distance)
 	}
 	epoch := r.roundEpoch
-	if !isCorrect {
-		r.mu.Unlock()
-		r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": false, "player": client.Username, "round_id": epoch})
-		return
+	// Lock on the first valid submission, not the first correct one.
+	// Keep correctness separate so missed-round counts stay accurate.
+	if r.GameState.Submitted == nil {
+		r.GameState.Submitted = make(map[string]bool)
 	}
-	r.GameState.Answered[client.Username] = true
-	points := quizCorrectPoints(r.GameState.TimeRemaining, r.GameState.RoundTimeLimit)
-	r.GameState.Scores[client.Username] += points
+	r.GameState.Submitted[client.Username] = true
+	points := 0
+	if isCorrect {
+		r.GameState.Answered[client.Username] = true
+		points = quizCorrectPoints(r.GameState.TimeRemaining, r.GameState.RoundTimeLimit)
+		r.GameState.Scores[client.Username] += points
+	}
 	score := r.GameState.Scores[client.Username]
 	scores := cloneStringIntMap(r.GameState.Scores)
-	// Each active player is entitled to answer, even if another player was
-	// faster. The small normalized speed bonus rewards speed without making
-	// keyboard and network latency the deciding factor.
 	end := r.allActiveDecidedLocked()
-	// End-round checks the epoch and transitions exactly once.
 	if end {
 		r.roundEnding = true
 	}
 	r.mu.Unlock()
-	r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": true, "player": client.Username, "round_id": epoch, "country_name": correctAnswer, "country_code": targetCode, "points_earned": points})
-	r.BroadcastMessage("score_update", map[string]interface{}{"username": client.Username, "score": score, "scores": scores, "round_id": epoch})
+	feedback := map[string]interface{}{"is_correct": isCorrect, "player": client.Username, "round_id": epoch}
+	if isCorrect {
+		feedback["country_name"] = correctAnswer
+		feedback["country_code"] = targetCode
+		feedback["points_earned"] = points
+	}
+	r.SendToClient(client, "answer_submitted", feedback)
+	if isCorrect {
+		r.BroadcastMessage("score_update", map[string]interface{}{"username": client.Username, "score": score, "scores": scores, "round_id": epoch})
+	}
 	r.BroadcastStateSnapshot()
 	if end {
 		go r.endRoundEpoch(epoch)
 	}
+
 }
 
 // Correct answers are worth 70 points, with at most 30 extra for speed.
@@ -95,7 +104,7 @@ func (r *Room) allActiveDecidedLocked() bool {
 			continue
 		}
 		count++
-		if !r.GameState.Answered[c.Username] {
+		if !r.GameState.Submitted[c.Username] && !r.GameState.Answered[c.Username] {
 			return false
 		}
 	}

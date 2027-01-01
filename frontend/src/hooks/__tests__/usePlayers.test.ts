@@ -51,3 +51,8 @@ describe('usePlayers', () => {
     expect(result.current.players[2].score).toBe(50);
   });
 });
+
+it('keeps host identity separate from tied leaders and counts map claims in countries',()=>{
+  const {result}=renderHook(()=>usePlayers({gameState:{...base,game_mode:'WORLD_MAP', scores:{Bob:20,Alice:20,Host:10},painted_countries:{FR:'Bob',IN:'Alice',US:'Bob',JP:'Alice',CA:'Host'}},roomUpdate:{players:['Bob','Alice','Host'],current_count:3,status:'in_progress',current_round:1,owner:'Host'},username:'Alice'}));
+  expect(result.current.players.map(p=>[p.name,p.score,p.isLeader,p.isHost])).toEqual([['Alice',2,true,false],['Bob',2,true,false],['Host',1,false,true]]);
+});

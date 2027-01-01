@@ -18,6 +18,12 @@ func (r *Room) AddClient(client *Client) bool {
 		client.closeSend()
 		return false
 	}
+	if client.WatchOnly && (r.GameState.RoomType != "PUBLIC" || r.GameState.Status != domain.RoomInProgress || r.Owner == "") {
+		r.mu.Unlock()
+		r.SendToClient(client, "room_expired", map[string]interface{}{"message": "That public match is no longer live"})
+		client.closeSend()
+		return false
+	}
 	isFirstClient := len(r.memberships) == 0
 	for display, bound := range r.memberships {
 		if strings.EqualFold(display, client.Username) && display != client.Username && bound != client.Principal {
@@ -95,7 +101,7 @@ func (r *Room) AddClient(client *Client) bool {
 
 	if existingClient != nil {
 		client.IsSpectator = existingClient.IsSpectator
-	} else if playerCount >= 6 || (r.GameState.RoomType == "SINGLE" && r.Owner != "" && r.Owner != client.Username) || (r.GameState.Status == domain.RoomInProgress && r.GameState.RoomType != "SINGLE" && !hasScore(r.GameState.Scores, client.Username)) {
+	} else if playerCount >= 6 || (client.WatchOnly && !hasScore(r.GameState.Scores, client.Username)) || (r.GameState.RoomType == "SINGLE" && r.Owner != "" && r.Owner != client.Username) || ((r.GameState.Status == domain.RoomInProgress || r.GameState.Status == domain.RoomCompleted) && r.GameState.RoomType != "SINGLE" && !hasScore(r.GameState.Scores, client.Username)) {
 		// Room is full - add as spectator
 		client.IsSpectator = true
 		log.Printf("Player %s joined room %s as SPECTATOR (room full: %d/6 players)",
@@ -163,6 +169,7 @@ func (r *Room) AddClient(client *Client) bool {
 		"correct_rounds":    cloneStringIntMap(r.GameState.CorrectRounds),
 		"question":          r.publicQuestionLocked(),
 		"answered":          cloneStringBoolMap(r.GameState.Answered),
+		"submitted":         cloneStringBoolMap(r.GameState.Submitted),
 		"round_active":      r.GameState.RoundActive && !r.roundEnding,
 		"round_id":          r.roundEpoch,
 		"scores":            cloneStringIntMap(r.GameState.Scores),
@@ -233,6 +240,7 @@ func (r *Room) RemoveClient(client *Client) {
 		delete(r.GameState.Scores, client.Username)
 		delete(r.GameState.CorrectRounds, client.Username)
 		delete(r.GameState.Answered, client.Username)
+		delete(r.GameState.Submitted, client.Username)
 		delete(r.GameState.PlayerColors, client.Username)
 		delete(r.GameState.EliminatedPlayers, client.Username)
 		delete(r.GameState.Teams, client.Username)

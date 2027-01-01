@@ -22,6 +22,8 @@ function buildWebSocketUrl(params: {
   timeout: number;
   token: string;
  guestToken?: string;
+ joinExisting?: boolean;
+ watchOnly?: boolean;
 }): string {
   const explicitWsUrl = import.meta.env.VITE_WS_URL;
   const apiBase = API_BASE;
@@ -52,6 +54,8 @@ function buildWebSocketUrl(params: {
   baseUrl.searchParams.set("timeout", String(params.timeout));
   if(params.token) baseUrl.searchParams.set("token",params.token);
  if(params.guestToken) baseUrl.searchParams.set("guest_token",params.guestToken);
+ if(params.joinExisting)baseUrl.searchParams.set("join_existing","true");
+ if(params.watchOnly)baseUrl.searchParams.set("watch","true");
 
   return baseUrl.toString();
 }
@@ -84,6 +88,8 @@ interface UseWebSocketProps {
   roomType: "SINGLE" | "PRIVATE" | "PUBLIC";
   rounds?: number;
   timeout?: number;
+  joinExisting?: boolean;
+  watchOnly?: boolean;
 }
 
 interface WebSocketHookReturn {
@@ -149,6 +155,8 @@ export const useWebSocket = (
   const roomType = props?.roomType;
   const rounds = props?.rounds ?? 10;
   const timeout = props?.timeout ?? 15;
+  const joinExisting=Boolean(props?.joinExisting);
+  const watchOnly=Boolean(props?.watchOnly);
 
   useEffect(() => {
     if (!roomCode || !username || !gameMode || !roomType) return;
@@ -163,6 +171,7 @@ export const useWebSocket = (
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let joinTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempts = 0;
+    let everAdmitted=false;
     let cancelled = false;
 
     roundId.current=0;snapshotVersion.current=0;partyVersion.current={round:0,version:0};setPartyState(null);setConnectionError(null);
@@ -178,7 +187,7 @@ export const useWebSocket = (
         reconnectAttempts++;if(reconnectAttempts<4)reconnectTimer=setTimeout(connect,Math.min(1000*reconnectAttempts,5000));return;
       }
       if(cancelled)return;
-      const wsUrl=buildWebSocketUrl({roomCode,username,sessionId,gameMode,roomType,rounds,timeout,token,guestToken});
+      const wsUrl=buildWebSocketUrl({roomCode,username,sessionId,gameMode,roomType,rounds,timeout,token,guestToken,joinExisting:joinExisting||everAdmitted,watchOnly});
       const socket = new WebSocket(wsUrl);
       websocket = socket;
       wsRef.current = socket;
@@ -263,6 +272,7 @@ export const useWebSocket = (
           case "room_joined": {
             if(joinTimer)clearTimeout(joinTimer);
             reconnectAttempts=0;
+            everAdmitted=true;
             setIsConnected(true);
             setPartyState(null);
             applySnapshot(message.payload as GameStateSnapshot);
@@ -284,7 +294,10 @@ export const useWebSocket = (
 
           case "answer_submitted":
             if(message.payload.round_id!==undefined && message.payload.round_id!==roundId.current)break;
-            if(!message.payload.is_correct&&message.payload.player===username)toast.info("Not quite. Try another country.");
+            if(message.payload.player===username){
+              const correct=message.payload.is_correct;
+              setGameState(prev=>prev?{...prev,submitted:{...prev.submitted,[username]:true},answered:{...prev.answered,[username]:correct}}:prev);
+            }
             break;
           case "score_update":
  if(snapshotVersion.current>0)break; // the following authoritative snapshot owns scores
@@ -319,7 +332,7 @@ export const useWebSocket = (
               : Date.now();
 
             const chatMsg: ChatMessage = {
-              id: `${message.payload.player_name}-${timestamp}`,
+              id: message.payload.id || `${message.payload.player_name}-${timestamp}`,
               sender: message.payload.player_name,
               content: message.payload.message,
               timestamp: new Date(timestamp),
@@ -347,6 +360,13 @@ export const useWebSocket = (
             break;
           }
 
+          case "room_expired":
+          case "room_closed":
+            cancelled=true;setConnectionError(message.payload.message||"This room is no longer available.");socket.close();break;
+          case "paint_rejected":
+          case "color_rejected":
+          case "promotion_rejected":
+            toast.error(message.payload.error||"That action was rejected.");break;
           case "session_invalid":
           case "room_full":
           case "room_type_mismatch":
@@ -419,7 +439,7 @@ export const useWebSocket = (
         websocket.close();
       }
     };
-  }, [roomCode, username, gameMode, roomType, rounds, timeout]);
+  }, [roomCode, username, gameMode, roomType, rounds, timeout,joinExisting,watchOnly]);
 
   const sendMessage = (message: WebSocketOutgoingMessage) => {
     if (isConnected && wsRef.current?.readyState === WebSocket.OPEN) {

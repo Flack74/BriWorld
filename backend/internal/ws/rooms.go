@@ -24,6 +24,7 @@ type Room struct {
 	authenticatedUsers map[string]string
 	roundEpoch         uint64
 	snapshotVersion    atomic.Uint64
+	recentChatIDs      []string
 	partyEngine        party.Engine
 	partyDeadline      time.Time
 	partyVersion       uint64

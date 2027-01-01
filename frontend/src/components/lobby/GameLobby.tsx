@@ -67,8 +67,7 @@ export const GameLobby: React.FC = () => {
 
   const handleModeSelect = (modeId: string) => {
     setState(prev => ({...prev, selectedMode: modeId}));
-    const joining = state.roomType === "private" && state.roomCode;
-    if (!joining && ["FLAG", "FLAG_QUIZ"].includes(modeId)) setShowRoundsModal(true);
+
   };
 
   const handleSaveUsername = () => {
@@ -81,13 +80,13 @@ export const GameLobby: React.FC = () => {
   const joining = state.roomType === "private" && !!state.roomCode;
   const getCtaLabel = () => joining ? "Join room" : state.roomType === "single" ? "Start game" : state.roomType === "private" ? "Create private room" : "Create public room";
 
-  const handleStart = (overrides?: Partial<LobbyState>) => {
+  const handleStart = (overrides?: Partial<LobbyState>,watchOnly=false) => {
     const nextState = {...state, ...overrides};
-    if (!nextState.selectedMode) return;
+    if (!nextState.selectedMode || (nextState.roomType==="private" && nextState.roomCode && !/^[A-HJ-NP-Z2-9]{6}$/.test(nextState.roomCode))) return;
     const actualModeId = modeById(nextState.selectedMode)?.id || nextState.selectedMode;
     if (!nextState.roomCode) ['currentRoomCode','gameMode','roomType','rounds'].forEach(key => sessionStorage.removeItem(key));
-    const config = {username,gameMode:actualModeId,rounds:selectedRounds,roomType:nextState.roomType.toUpperCase() as "SINGLE" | "PRIVATE" | "PUBLIC",roomCode:nextState.roomCode || undefined,timeout:selectedTimeout};
-    navigate(nextState.roomType === "single" ? "/game" : "/waiting", {state:config});
+    const config = {username,gameMode:actualModeId,rounds:selectedRounds,roomType:nextState.roomType.toUpperCase() as "SINGLE" | "PRIVATE" | "PUBLIC",roomCode:nextState.roomCode || undefined,watchOnly,timeout:selectedTimeout};
+    navigate(watchOnly || nextState.roomType === "single" ? "/game" : "/waiting", {state:config});
   };
 
   return (
@@ -112,8 +111,8 @@ export const GameLobby: React.FC = () => {
             {publicRooms.length ? <div className="bw-room-list">{publicRooms.map(room=><div className="bw-live-room" key={room.id}>
               <span className="bw-room-avatar"><UsersRound size={19}/></span>
               <div className="min-w-0 flex-1"><strong className="block truncate">{room.host}</strong><small>{modeById(room.mode)?.title || room.mode} · {room.players}/{room.maxPlayers} players</small></div>
-              {room.status === 'in_progress' && <><span className="bw-live-indicator">Live</span><button className="bw-icon-button" aria-label="Watch game" onClick={()=>navigate(`/spectate/${room.id}`)}><Eye size={18}/></button></>}
-              {room.players < room.maxPlayers && <button className="bw-secondary" onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode})}><Play size={14}/>Join</button>}
+              {room.status === 'in_progress' && <><span className="bw-live-indicator">Live</span><button className="bw-icon-button" aria-label="Watch game" onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode},true)}><Eye size={18}/></button></>}
+              {room.status !== "in_progress" && room.players < room.maxPlayers && <button className="bw-secondary" onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode})}><Play size={14}/>Join</button>}
             </div>)}</div> : <div className="bw-empty-room"><UsersRound size={25}/><p>{isRefreshing?"Finding public rooms…":roomError?"Couldn't load public rooms. Try refreshing.":"No active rooms yet. Start one and invite others to play."}</p></div>}
           </section>}
         </div>
@@ -125,12 +124,12 @@ export const GameLobby: React.FC = () => {
             <div className="bw-setup-meta"><span>{state.roomType === "single" ? "Solo play" : state.roomType === "private" ? "Private room" : "Public room"}</span>{state.roomCode && <span>Code · {state.roomCode}</span>}</div>
           </div>
           {selectedMode&&<details className="bw-mode-guide" key={selectedMode.id}><summary>How to play <span aria-hidden="true">+</span></summary><ol>{(MODE_GUIDES[selectedMode.id]??MODE_GUIDES.FLAG).map((rule,index)=><li key={rule}><span>{index+1}</span><p>{rule}</p></li>)}</ol></details>}
-          {selectedMode && ["FLAG","FLAG_QUIZ"].includes(selectedMode.id) && !joining && <button type="button" className="bw-round-control" onClick={()=>setShowRoundsModal(true)}><Settings2 size={17}/><span>{selectedRounds} rounds · {selectedTimeout}s</span><span>Change</span></button>}
-          <button className="bw-primary bw-setup-cta" type="button" onClick={()=>handleStart()} disabled={!selectedMode}><span>{getCtaLabel()}</span><ArrowRight size={18}/></button>
+          {selectedMode && ["FLAG","SILHOUETTE","BORDER_LOGIC"].includes(selectedMode.id) && !joining && <button type="button" className="bw-round-control" onClick={()=>setShowRoundsModal(true)}><Settings2 size={17}/><span>{selectedRounds} rounds · {selectedTimeout}s</span><span>Change</span></button>}
+          <button className="bw-primary bw-setup-cta" type="button" onClick={()=>handleStart()} disabled={!selectedMode || (joining && !/^[A-HJ-NP-Z2-9]{6}$/.test(state.roomCode))}><span>{getCtaLabel()}</span><ArrowRight size={18}/></button>
           <small className="bw-setup-hint">{selectedMode ? state.roomType === "private" && !state.roomCode ? "Share your room code with friends before starting." : state.roomType === "public" ? "Other players can join your room." : "Play at your own pace." : "Choose a game to unlock play."}</small>
         </aside>
       </div>
-      <RoundsModal open={showRoundsModal} onClose={()=>setShowRoundsModal(false)} onSelectRounds={setSelectedRounds} onSelectTimeout={setSelectedTimeout} isLoggedIn={isLoggedIn} selectedTimeout={selectedTimeout} selectedRounds={selectedRounds} onStart={()=>handleStart()}/>
+      <RoundsModal open={showRoundsModal} onClose={()=>setShowRoundsModal(false)} onSelectRounds={setSelectedRounds} onSelectTimeout={setSelectedTimeout} isLoggedIn={isLoggedIn} selectedTimeout={selectedTimeout} selectedRounds={selectedRounds}/>
     </div>
   );
 };

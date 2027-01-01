@@ -117,7 +117,7 @@ func (h *Hub) GetPublicRooms(gameMode string) []map[string]interface{} {
 		if room.GameState.RoomType == "PUBLIC" &&
 			(isWaiting || isInProgress) &&
 			playerCount > 0 &&
-			playerCount < getMaxPlayersForMode(room.GameState.GameMode) &&
+			(isInProgress || playerCount < getMaxPlayersForMode(room.GameState.GameMode)) && len(room.Clients) < 12 &&
 			!room.isCleanedUp &&
 			(gameMode == "" || room.GameState.GameMode == gameMode) {
 			maxPlayers := getMaxPlayersForMode(room.GameState.GameMode)

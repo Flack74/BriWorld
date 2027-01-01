@@ -84,6 +84,7 @@ func (r *Room) BuildStatePayload() map[string]interface{} {
 		"player_banners":    playerBanners,
 		"painted_countries": cloneStringStringMap(r.GameState.PaintedCountries),
 		"answered":          cloneStringBoolMap(r.GameState.Answered),
+		"submitted":         cloneStringBoolMap(r.GameState.Submitted),
 		"eliminated_players": cloneStringBoolMap(
 			r.GameState.EliminatedPlayers,
 		),

@@ -1,30 +1,11 @@
-import { CSSProperties, ReactNode, useEffect, useState } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useBriViewport } from "@/hooks/useBriViewport";
 import { ChevronLeft, Hash, UsersRound } from "lucide-react";
 import Leaderboard from "@/components/Leaderboard";
 import GameChat from "@/components/GameChat";
 import MuteButton from "@/components/MuteButton";
 import { MobileMultiplayerPanels } from "@/components/MobileMultiplayerPanels";
 import { GameChatMessage, LeaderboardPlayer } from "@/types/game";
-
-// The visual viewport shrinks with mobile keyboards whereas some browsers keep
-// the layout viewport unchanged. Keeping an explicit height makes the arena
-// and bottom sheet controls remain available above the keyboard.
-export function useBriViewport() {
-  const read = () => ({height: typeof window === "undefined" ? 768 : window.visualViewport?.height ?? window.innerHeight, top: typeof window === "undefined" ? 0 : window.visualViewport?.offsetTop ?? 0});
-  const [viewport,setViewport]=useState(read);
-  useEffect(()=>{
-    const update=()=>setViewport(read());
-    window.addEventListener("resize",update);
-    window.visualViewport?.addEventListener("resize",update);
-    window.visualViewport?.addEventListener("scroll",update);
-    return ()=>{
-      window.removeEventListener("resize",update);
-      window.visualViewport?.removeEventListener("resize",update);
-      window.visualViewport?.removeEventListener("scroll",update);
-    };
-  },[]);
-  return viewport;
-}
 
 interface Props {
   title: string; roomCode: string; roomType: string; onLeave: () => void;
@@ -36,16 +17,34 @@ interface Props {
 
 export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessages,onSendMessage,headerContent,children,showPlayerColors,isMap}:Props) {
   const viewport=useBriViewport();
+  const arenaRef=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    // Classic quiz/party forms live in a scrolling arena. A keyboard resize
+    // can make an already-focused field disappear below the new scrollport.
+    // Reposition only its local scroll container, never the document.
+    const scroll=arenaRef.current?.querySelector<HTMLElement>(".bw-arena-scroll");
+    const focused=document.activeElement;
+    if(!scroll || !(focused instanceof HTMLElement) || !scroll.contains(focused) ||
+       !focused.matches('input, textarea, select, [contenteditable="true"]')) return;
+    const bounds=scroll.getBoundingClientRect();
+    const form=focused.closest("form");
+    const target=form && form.getBoundingClientRect().height<=bounds.height-16 ? form : focused;
+    const rect=target.getBoundingClientRect();
+    if(rect.bottom>bounds.bottom-8) scroll.scrollTop+=rect.bottom-bounds.bottom+8;
+    else if(rect.top<bounds.top+8) scroll.scrollTop-=bounds.top+8-rect.top;
+  },[viewport.height,viewport.width,viewport.top,viewport.left]);
   const multiplayer=roomType!=="SINGLE";
-  const [wide,setWide]=useState(()=>typeof window!=="undefined"&&window.matchMedia("(min-width:1240px) and (min-height:600px)").matches);
-  useEffect(()=>{
-    const query=window.matchMedia("(min-width:1240px) and (min-height:600px)");
-    const sync=()=>setWide(query.matches);
-    sync();query.addEventListener("change",sync);
-    return()=>query.removeEventListener("change",sync);
-  },[]);
-  const style={"--bw-viewport-height":`${viewport.height}px`,"--bw-viewport-top":`${viewport.top}px`} as CSSProperties;
-  return <div className={"bw-app bw-arena"+(multiplayer?" is-multiplayer":"")+(isMap?" is-map":"")} style={style}>
+  const wide=viewport.width>=1240&&viewport.height>=600;
+  const style={
+    "--bw-viewport-width":`${viewport.width}px`,
+    "--bw-viewport-height":`${viewport.height}px`,
+    "--bw-viewport-top":`${viewport.top}px`,
+    "--bw-viewport-left":`${viewport.left}px`,
+  } as CSSProperties;
+  const classes=["bw-app","bw-arena",multiplayer&&"is-multiplayer",isMap&&"is-map",
+    multiplayer&&wide&&"has-wide-rails",viewport.height<400&&"is-compact-viewport",
+    viewport.height<240&&"is-short-viewport"].filter(Boolean).join(" ");
+  return <div ref={arenaRef} className={classes} style={style}>
     <header className="bw-arena-header">
       <div className="bw-arena-header-inner">
         <div className="bw-arena-identity">

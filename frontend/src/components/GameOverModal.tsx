@@ -46,7 +46,7 @@ export const GameOverModal = ({
               <div className="p-3"><Check size={19} className="mb-2 text-primary"/><p className="text-2xl font-bold tabular-nums">{correct}</p><p className="text-sm text-muted-foreground">Correct</p></div>
               <div className="p-3"><X size={19} className="mb-2 text-muted-foreground"/><p className="text-2xl font-bold tabular-nums">{missed}</p><p className="text-sm text-muted-foreground">Missed</p></div>
             </div>}
-            {!mapMode&&<p className="text-xs text-muted-foreground">Each completed question counts once. Wrong attempts before getting it right do not count as missed.</p>}
+            {!mapMode&&<p className="text-xs text-muted-foreground">Each completed question counts once. Incorrect answers and timeouts count as missed.</p>}
           </>:<p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Round-by-round results are unavailable for this older server session. Your game points are shown below.</p>}
           {!spectator&&points!==undefined&&<div className="flex items-center justify-between border-t border-border pt-3 text-sm"><span className="text-muted-foreground">Game points</span><strong className="tabular-nums">{points.toLocaleString()}</strong></div>}
           {!canPlayAgain&&<p className="text-xs text-muted-foreground">Only the host can start another match.</p>}

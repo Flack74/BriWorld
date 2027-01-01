@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gofiber/websocket/v2"
+	"github.com/fasthttp/websocket"
 )
 
 type Client struct {
@@ -28,6 +28,7 @@ type Client struct {
 	RoomType            string
 	IsGuest             bool
 	IsSpectator         bool
+	WatchOnly           bool
 	AvatarURL           string
 	BannerURL           string
 	TimeoutSeconds      int

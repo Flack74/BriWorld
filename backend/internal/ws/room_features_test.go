@@ -155,3 +155,30 @@ func TestSetPlayerColorIgnoresDisconnectedColorReservations(t *testing.T) {
 		t.Fatalf("bob should be able to reuse a disconnected player's color")
 	}
 }
+
+func TestChatReactionRequiresExistingMessageAndHistoryIsBounded(t *testing.T) {
+	r := NewRoom("chat-bound")
+	defer r.cancel()
+	r.handleEmojiReaction("Alice", "REACTION:forged-id:👍")
+	if len(r.GameState.MessageReactions) != 0 {
+		t.Fatal("forged reaction accepted")
+	}
+	r.BroadcastChatMessage("Alice", map[string]any{"message": "first"})
+	if len(r.recentChatIDs) != 1 {
+		t.Fatal("missing server message id")
+	}
+	id := r.recentChatIDs[0]
+	r.handleEmojiReaction("Alice", "REACTION:"+id+":👍")
+	if len(r.GameState.MessageReactions[id]["👍"]) != 1 {
+		t.Fatal("valid reaction missing")
+	}
+	for i := 0; i < 200; i++ {
+		r.BroadcastChatMessage("Alice", map[string]any{"message": "next"})
+	}
+	if len(r.recentChatIDs) != 200 {
+		t.Fatal("unbounded history")
+	}
+	if _, ok := r.GameState.MessageReactions[id]; ok {
+		t.Fatal("expired reaction retained")
+	}
+}
