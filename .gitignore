@@ -1,1 +1,10 @@
 docker-compose.yml
+
+# Never commit actual runtime environments, keys or local build artifacts.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+__pycache__/
+*.pyc
