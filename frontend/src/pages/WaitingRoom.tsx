@@ -1,6 +1,6 @@
 import {FriendInvitePicker} from "@/components/FriendInvitePicker";
 import {GAME_MODES} from "@/constants/gameModes";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Users, Crown, Copy, Check, ChevronLeft } from "lucide-react";
@@ -34,6 +34,19 @@ const getStoredConfig = (): GameConfig | null => {
     timeout,
   };
 };
+
+function WaitingRoomFrame({onBack,children}:{onBack:()=>void;children:ReactNode}) {
+  return <div className="bw-app bw-waiting-shell">
+    <header className="bw-waiting-nav bw-container" aria-label="Waiting room navigation">
+      <button type="button" className="bw-secondary bw-waiting-back" onClick={onBack}>
+        <ChevronLeft size={17} aria-hidden="true"/> Back
+      </button>
+    </header>
+    <main className="bw-waiting-main" aria-label="Waiting room">
+      {children}
+    </main>
+  </div>;
+}
 
 const WaitingRoom = () => {
   const location = useLocation();
@@ -197,33 +210,27 @@ const WaitingRoom = () => {
     navigate("/lobby");
   };
 
-  if(creationError)return <main className="min-h-screen grid place-items-center p-4"><div className="rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not create room</h1><p>Try again from the lobby.</p><Button onClick={()=>navigate("/lobby",{replace:true})}>Return to lobby</Button></div></main>;
-  if(connectionError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not join room</h1><p>{connectionError}</p><button className="rounded-md bg-primary text-primary-foreground px-4 py-2" onClick={()=>{sessionStorage.removeItem("currentRoomCode");navigate("/lobby");}}>Return to lobby</button></div></main>;
-  // ---- SAFE UI GUARDS (after all hooks) ----
   if (!config) return null;
 
-  if (!roomCode) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-muted-foreground">Preparing room...</p>
-      </div>
-    );
+  // The Back control remains at the top even while room creation or the
+  // socket is pending; the actual room card can center independently.
+  const frame = (content:ReactNode) => (
+    <WaitingRoomFrame onBack={()=>setShowLeaveDialog(true)}>
+      {content}
+      <LeaveRoomDialog open={showLeaveDialog} onConfirm={handleLeaveRoom} onCancel={()=>setShowLeaveDialog(false)}/>
+    </WaitingRoomFrame>
+  );
+  if (creationError || connectionError) {
+    return frame(<section className="bw-waiting-card bw-panel space-y-4">
+      <h1 className="text-xl font-semibold">{creationError?"Could not create room":"Could not join room"}</h1>
+      <p className="text-muted-foreground">{creationError?"Try again from the lobby.":connectionError}</p>
+      <Button onClick={handleLeaveRoom}>Return to lobby</Button>
+    </section>);
   }
-
-  if (!isConnected) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-muted-foreground">Connecting to room...</p>
-      </div>
-    );
-  }
-
-  if (!roomUpdate) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-muted-foreground">Syncing room state...</p>
-      </div>
-    );
+  if (!roomCode || !isConnected || !roomUpdate) {
+    return frame(<div className="bw-waiting-card bw-panel text-center" role="status">
+      <p className="text-muted-foreground">{!roomCode?"Preparing room…":!isConnected?"Connecting to room…":"Syncing room state…"}</p>
+    </div>);
   }
 
   const displayPlayers = roomUpdate.players;
@@ -234,24 +241,13 @@ const WaitingRoom = () => {
   const playerBanners = roomUpdate.player_banners || {};
   const playerAvatars = roomUpdate.player_avatars || {};
 
-  return (
-    <div className="min-h-[100dvh] bg-background flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:py-10 overflow-y-auto">
-      <Button
-        variant="outline"
-        size="sm"
-        className="self-start w-auto min-h-11 mb-4 sm:mb-2"
-        onClick={() => setShowLeaveDialog(true)}
-      >
-        <ChevronLeft className="w-4 h-4" />
-        Back
-      </Button>
-
-      <div className="w-full max-w-2xl px-4 py-6 sm:p-7 rounded-2xl border border-border bg-card">
+  return frame(
+      <section className="bw-waiting-card bw-panel" aria-labelledby="waiting-room-title">
         <div className="text-left mb-6">
           <div className="flex gap-2 items-center text-muted-foreground text-xs font-semibold uppercase tracking-wider mb-2"><Users className="h-4 w-4 text-primary"/> {config.roomType==="PRIVATE"?"Private lobby":"Public lobby"}</div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{modeTitle}</h1>
+          <h1 id="waiting-room-title" className="bw-waiting-title">{modeTitle}</h1>
           <p className="text-muted-foreground">
-            Invite a friend, then start when everyone joins.
+            {config.roomType==="PRIVATE"?"Invite your friends, then start when everyone joins.":"Wait for other players to join, then start the game."}
           </p>
         </div>
 
@@ -272,14 +268,14 @@ const WaitingRoom = () => {
           {displayPlayers.map((player: string) => (
             <div
               key={player}
-              className="mb-3 overflow-hidden rounded-xl border border-white/10"
+              className="bw-waiting-player mb-3 overflow-hidden"
             >
               <div
-                className="flex items-center gap-3 p-3"
+                className={"bw-waiting-player-row flex items-center gap-3 p-3"+(playerBanners[player]?" has-banner":"")}
                 style={{
                   backgroundImage: playerBanners[player]
                     ? `linear-gradient(rgba(8,12,18,0.45), rgba(8,12,18,0.72)), url(${playerBanners[player]})`
-                    : "linear-gradient(135deg, rgba(43,122,155,0.24), rgba(124,58,237,0.18), rgba(234,106,71,0.16))",
+                    : undefined,
                   backgroundSize: "cover",
                   backgroundPosition: "center",
                 }}
@@ -288,23 +284,23 @@ const WaitingRoom = () => {
                   <img
                     src={playerAvatars[player]}
                     alt={player}
-                    className="h-11 w-11 rounded-full object-cover ring-2 ring-white/70"
+                    className="bw-waiting-avatar h-11 w-11 rounded-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-sm font-bold text-white ring-2 ring-white/70">
+                  <div className="bw-waiting-avatar bw-waiting-avatar-fallback flex h-11 w-11 items-center justify-center rounded-full text-sm font-bold">
                     {player.charAt(0).toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold text-white drop-shadow">
+                  <div className="truncate font-semibold">
                     {player}
                   </div>
-                  <div className="text-xs text-white/70">
+                  <div className="bw-waiting-player-status text-xs">
                     {player === displayOwner ? "Room owner" : "Ready in lobby"}
                   </div>
                 </div>
                 {player === displayOwner && (
-                  <Crown className="h-4 w-4 text-yellow-300" />
+                  <Crown className="bw-waiting-crown h-4 w-4 shrink-0" />
                 )}
               </div>
             </div>
@@ -312,7 +308,7 @@ const WaitingRoom = () => {
         </div>
 
         {displayIsOwner ? (
-          <Button className="w-full h-12" disabled={displayPlayers.length<2} onClick={handleStartGame}>
+          <Button className="w-full h-12 rounded-[5px]" disabled={displayPlayers.length<2} onClick={handleStartGame}>
             {displayPlayers.length<2?"Waiting for another player":"Start game"}
           </Button>
         ) : (
@@ -320,14 +316,7 @@ const WaitingRoom = () => {
             Waiting for {displayOwner} to start the game...
           </div>
         )}
-      </div>
-
-      <LeaveRoomDialog
-        open={showLeaveDialog}
-        onConfirm={handleLeaveRoom}
-        onCancel={() => setShowLeaveDialog(false)}
-      />
-    </div>
+      </section>
   );
 };
 

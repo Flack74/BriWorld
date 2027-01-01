@@ -1,7 +1,36 @@
-import { useState, useRef, useEffect, lazy, Suspense } from "react";
+import { useState, useRef, useEffect, lazy, Suspense, type CSSProperties } from "react";
 import { MessageCircle, Send, Smile, X } from "lucide-react";
-import type { EmojiClickData } from "emoji-picker-react";
+import type { EmojiClickData, EmojiStyle, Theme as EmojiPickerTheme } from "emoji-picker-react";
+import {useTheme} from "@/contexts/ThemeContext";
 const EmojiPicker = lazy(() => import("emoji-picker-react"));
+// Set the library's actual theme plus the shared design tokens. Keep the
+// large emoji dataset in the lazy chunk; no runtime enum import.
+const emojiPickerStyle = {
+  "--epr-bg-color":"var(--bw-chat-bg)",
+  "--epr-text-color":"var(--bw-chat-ink)",
+  "--epr-picker-border-color":"var(--bw-chat-border)",
+  "--epr-highlight-color":"var(--bw-accent)",
+  "--epr-category-icon-active-color":"var(--bw-accent)",
+  "--epr-category-label-bg-color":"var(--bw-chat-bg)",
+  "--epr-category-label-text-color":"var(--bw-chat-muted)",
+  "--epr-search-input-bg-color":"var(--bw-bg)",
+  "--epr-search-input-bg-color-active":"var(--bw-bg)",
+  "--epr-search-input-text-color":"var(--bw-chat-ink)",
+  "--epr-search-input-placeholder-color":"var(--bw-chat-muted)",
+  "--epr-search-border-color":"var(--bw-chat-border)",
+  "--epr-search-border-color-active":"var(--bw-accent)",
+  "--epr-hover-bg-color":"var(--bw-accent-soft)",
+  "--epr-focus-bg-color":"var(--bw-accent-soft)",
+  "--epr-emoji-variation-picker-bg-color":"var(--bw-chat-bg)",
+  "--epr-skin-tone-picker-menu-color":"var(--bw-chat-bg)",
+  "--epr-category-navigation-button-size":"var(--bw-emoji-nav-size, 22px)",
+  "--epr-horizontal-padding":"5px",
+  "--epr-header-padding":"var(--bw-emoji-header-padding, 7px 5px)",
+  "--epr-search-input-height":"40px",
+  "--epr-emoji-size":"var(--bw-emoji-size, 26px)",
+  "--epr-emoji-padding":"var(--bw-emoji-padding, 5px)",
+  "--epr-picker-border-radius":"5px",
+} as CSSProperties;
 
 interface Message {
   id: string;
@@ -21,9 +50,11 @@ interface GameChatProps {
 }
 
 const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
+  const {theme}=useTheme();
   const [input, setInput] = useState("");
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reactingToMessage, setReactingToMessage] = useState<string | null>(null);
+  const pickerTrigger=useRef<HTMLButtonElement|null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageListRef = useRef<HTMLDivElement>(null);
   
@@ -45,6 +76,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
     // Send reaction via WebSocket
     onSendMessage(`REACTION:${messageId}:${emoji}`);
     setReactingToMessage(null);
+    pickerTrigger.current?.focus({preventScroll:true});
   };
   // Update mute timer display
   useEffect(() => {
@@ -63,8 +95,9 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
   }, [isChatMuted, muteEndTime]);
   
   const onEmojiClick = (emojiData: EmojiClickData) => {
-    setInput(input + emojiData.emoji);
+    setInput(previous=>previous+emojiData.emoji);
     setShowEmojiPicker(false);
+    pickerTrigger.current?.focus({preventScroll:true});
   };
   
   const onReactionEmojiClick = (messageId: string, emojiData: EmojiClickData) => {
@@ -188,7 +221,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
     setMessageTimes(prev => [...prev.filter(time => now - time < 10000), now]);
   };
 
-  const closePicker=()=>{setShowEmojiPicker(false);setReactingToMessage(null)};
+  const closePicker=()=>{setShowEmojiPicker(false);setReactingToMessage(null);pickerTrigger.current?.focus({preventScroll:true})};
   const pickerOpen=showEmojiPicker||!!reactingToMessage;
   return (
     <section className="bw-game-chat" aria-label="Game chat">
@@ -198,19 +231,19 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
         {messages.map(msg=><div key={msg.id} className="bw-chat-message">
           <span className="bw-chat-avatar" style={msg.playerColor?{backgroundColor:msg.playerColor}:undefined}>{msg.avatarUrl?<img src={msg.avatarUrl} alt="" onError={e=>{e.currentTarget.style.display="none";}}/>:msg.sender.charAt(0).toUpperCase()}</span>
           <div className="bw-chat-message-content">
-            <div className="bw-chat-message-meta"><strong title={msg.sender}>{msg.sender}</strong><button type="button" className="bw-icon-button" aria-label={`React to message from ${msg.sender}`} onClick={()=>{setShowEmojiPicker(false);setReactingToMessage(reactingToMessage===msg.id?null:msg.id);}}><Smile size={15}/></button></div>
+            <div className="bw-chat-message-meta"><strong title={msg.sender}>{msg.sender}</strong><button type="button" className="bw-icon-button" aria-label={`React to message from ${msg.sender}`} aria-expanded={reactingToMessage===msg.id} onClick={event=>{pickerTrigger.current=event.currentTarget;setShowEmojiPicker(false);setReactingToMessage(reactingToMessage===msg.id?null:msg.id);}}><Smile size={15}/></button></div>
             <p>{msg.text}</p>
             {msg.reactions&&Object.keys(msg.reactions).length>0&&<div className="bw-chat-reactions">{Object.entries(msg.reactions).map(([emoji,users])=><button type="button" key={emoji} onClick={()=>handleReaction(msg.id,emoji)} aria-label={`React ${emoji} (${users.length})`}>{emoji} <span>{users.length}</span></button>)}</div>}
           </div>
         </div>)}
         <div ref={messagesEndRef}/>
       </div>
-      {pickerOpen && <div className="bw-chat-picker">
+      {pickerOpen && <section className="bw-chat-picker" aria-label="Emoji picker" onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();closePicker()}}}>
         <div className="bw-chat-picker-head"><strong>{reactingToMessage?"React to message":"Choose an emoji"}</strong><button className="bw-icon-button" type="button" aria-label="Close emoji picker" onClick={closePicker}><X size={17}/></button></div>
         <Suspense fallback={<div className="bw-rail-empty">Loading emoji picker…</div>}>
-          <EmojiPicker onEmojiClick={data=>reactingToMessage?onReactionEmojiClick(reactingToMessage,data):onEmojiClick(data)} width="100%" height={Math.min(300,Math.max(120,(window.visualViewport?.height??window.innerHeight)*.46))} previewConfig={{showPreview:false}}/>
+          <EmojiPicker onEmojiClick={data=>reactingToMessage?onReactionEmojiClick(reactingToMessage,data):onEmojiClick(data)} width="100%" height="100%" theme={theme as EmojiPickerTheme} emojiStyle={"native" as EmojiStyle} style={emojiPickerStyle} autoFocusSearch={false} lazyLoadEmojis previewConfig={{showPreview:false}}/>
         </Suspense>
-      </div>}
+      </section>}
       <form className="bw-chat-compose" onSubmit={handleSubmit}>
         {showSpamWarning&&<div className="bw-chat-warning" role="alert">Slow down a little before sending.</div>}
         {isChatMuted&&muteEndTime&&<div className="bw-chat-warning" role="status">Chat muted for {Math.max(1,Math.ceil((muteEndTime-Date.now())/60000))} min.</div>}
@@ -219,7 +252,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
             <input ref={inputRef} aria-label="Chat message" enterKeyHint="send" autoComplete="off" value={input} onChange={handleInputChange} onKeyDown={handleKeyDown} placeholder={isChatMuted?"Chat muted…":"Message…"} disabled={isChatMuted}/>
             {showMentions&&filteredPlayers.length>0&&<div className="bw-chat-mentions" aria-label="Mention suggestions">{filteredPlayers.map((player,index)=><button key={player} type="button" className={index===selectedMentionIndex?"is-selected":""} onClick={()=>selectMention(player)}><span>{player.charAt(0).toUpperCase()}</span>{player}</button>)}</div>}
           </div>
-          <button type="button" className="bw-icon-button" aria-label="Choose emoji" aria-expanded={showEmojiPicker} onClick={()=>{setReactingToMessage(null);setShowEmojiPicker(!showEmojiPicker);}}><Smile size={18}/></button>
+          <button type="button" className="bw-icon-button" aria-label="Choose emoji" aria-expanded={showEmojiPicker} onClick={event=>{pickerTrigger.current=event.currentTarget;setReactingToMessage(null);setShowEmojiPicker(!showEmojiPicker);}}><Smile size={18}/></button>
           <button type="submit" className="bw-primary bw-chat-send" aria-label="Send message" disabled={isChatMuted||!input.trim()}><Send size={17}/></button>
         </div>
       </form>

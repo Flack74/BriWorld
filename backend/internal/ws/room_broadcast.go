@@ -177,9 +177,8 @@ func (r *Room) disconnectSlowClients() {
 
 func (r *Room) publicQuestionLocked() *game.Question {
 	q := publicQuestion(r.GameState.Question)
-	if q != nil && r.GameState.RoomType != "SINGLE" {
-		q.Options = nil
-	}
+	// Choices are generated and shuffled once per question. All room members
+	// receive the same choices, but no authoritative answer or correct index.
 	if q != nil && r.GameState.Question.FlagCode != "" {
 		q.FlagURL = fmt.Sprintf("/api/v2/ws/flag/%s/%d", r.ID, r.roundEpoch)
 	}

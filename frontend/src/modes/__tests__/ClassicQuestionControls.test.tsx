@@ -22,10 +22,26 @@ describe("Classic question controls",()=>{
   fireEvent.click(screen.getByRole("button",{name:"India"}));
   expect(submit).toHaveBeenCalledWith("India");
  });
- it("does not offer solo assists in a multiplayer room",()=>{
-  render(<ClassicQuestionControls gameState={{...fixture,room_type:"PRIVATE"}} username="alice" onSubmitAnswer={jest.fn()} allowChoices/>);
+ it.each(["PRIVATE","PUBLIC"] as const)("offers shared choices but not solo hints in a %s room",roomType=>{
+  const submit=jest.fn();
+  const state={...fixture,room_type:roomType,scores:{alice:0,bob:0}};
+  const {rerender}=render(<ClassicQuestionControls gameState={state} username="alice" onSubmitAnswer={submit} allowChoices/>);
   expect(screen.queryByRole("button",{name:"Show region hint"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Choose an answer"}));
+  expect(screen.getByRole("group",{name:"Country choices"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Japan"}));
+  fireEvent.click(screen.getByRole("button",{name:"India"}));
+  fireEvent.click(screen.getByRole("button",{name:"Type answer"}));
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit).toHaveBeenCalledWith("Japan");
+  rerender(<ClassicQuestionControls gameState={{...state,submitted:{alice:true}}} username="alice" onSubmitAnswer={submit} allowChoices/>);
+  expect(screen.getByText("Answer locked. Waiting for the round to finish.")).toBeTruthy();
+  expect(screen.queryByRole("button",{name:"India"})).toBeNull();
+ });
+ it("keeps modes without offered choices typing-only",()=>{
+  render(<ClassicQuestionControls gameState={{...fixture,room_type:"PUBLIC"}} username="alice" onSubmitAnswer={jest.fn()} />);
   expect(screen.queryByRole("button",{name:"Choose an answer"})).toBeNull();
+  expect(screen.getByRole("textbox",{name:"Country name"})).toBeTruthy();
  });
  it("disables answering after expiry or a confirmed correct answer",()=>{
   const submit=jest.fn();
