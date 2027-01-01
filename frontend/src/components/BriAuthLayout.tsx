@@ -33,25 +33,7 @@ export function BriAuthLayout({ title, description, label, backTo = "/", backLab
     <main className="bw-auth-main">
       <section className="bw-auth-atlas" aria-label="Discover BriWorld">
         <div className="bw-auth-atlas-head"><Globe2 size={17} aria-hidden /><span>THE BRIWORLD ATLAS</span></div>
-        <svg className="bw-auth-compass" viewBox="0 0 400 280" aria-hidden="true" focusable="false">
-          <g stroke="currentColor" fill="none" opacity=".28">
-            {[40,70,100,130].map(r => <circle key={r} cx="200" cy="140" r={r} />)}
-            <path d="M70 140h260M200 10v260M108 48l184 184M108 232L292 48" strokeDasharray="3 7" />
-            <ellipse cx="200" cy="140" rx="70" ry="130" />
-            <ellipse cx="200" cy="140" rx="130" ry="50" />
-          </g>
-          <g fill="#7ed6ca" fontSize="11" fontWeight="700" letterSpacing="1.5" textAnchor="middle">
-            <text x="200" y="8">N</text><text x="200" y="279">S</text><text x="337" y="144">E</text><text x="63" y="144">W</text>
-          </g>
-          <path d="M200 33 233 140 200 247 167 140Z" fill="#163d45" stroke="#78d1ca" strokeWidth="1.5" />
-          <path d="M200 33 233 140 200 140Z" fill="#77d4c8" />
-          <path d="M200 247 167 140 200 140Z" fill="#eeab62" opacity=".9" />
-          <circle cx="200" cy="140" r="9" fill="#e4fbf6" stroke="#112c36" strokeWidth="4" />
-          <g fill="#79d4ca">
-            <circle cx="108" cy="48" r="3.5"/><circle cx="292" cy="232" r="3.5"/>
-            <circle cx="270" cy="140" r="3"/><circle cx="70" cy="140" r="3"/>
-          </g>
-        </svg>
+        <img className="bw-auth-map-art" src="/art/world-hero.svg" alt="" width="720" height="565" />
         <div className="bw-auth-atlas-content">
           <span><Compass size={16} aria-hidden /> NEXT STOP: GAME NIGHT</span>
           <h2>One world.<br/>Endless discoveries.</h2>

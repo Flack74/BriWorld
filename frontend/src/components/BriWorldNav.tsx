@@ -1,6 +1,6 @@
 import {useEffect,useState} from "react";
 import {friendsApi} from "@/lib/friendsApi";
-import { Gamepad2, Globe2, LogIn, LogOut, Moon, Settings, Sun, Trophy, UserRound, UsersRound, Menu } from "lucide-react";
+import { Compass, Home, Gamepad2, Globe2, LogIn, LogOut, Moon, Settings, Sun, Trophy, UserRound, UsersRound, Menu } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useTheme } from "@/contexts/ThemeContext";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -29,6 +29,8 @@ export function BriWorldNav({ loggedIn, username, onLogout }: { loggedIn: boolea
           <span>Bri<span>World</span><small>PLAY THE WORLD</small></span>
         </Link>
         <nav className="bw-nav-links" aria-label="Main navigation">
+          <Link to="/" aria-current={pathname==="/"?"page":undefined} className={pathname==="/"?"is-active":""} aria-label="Home" data-nav="home"><Home size={17} aria-hidden="true"/><span>Home</span></Link>
+          {pathname==="/" && <a href="#games" data-nav="explore" aria-label="Explore games"><Compass size={17} aria-hidden="true"/><span>Explore games</span></a>}
           {links.map(({to,label,Icon}) => <Link key={to} to={to} data-nav={to.slice(1)} aria-label={to==="/friends"&&pending>0?`Friends, ${pending} new requests or invitations`:label} aria-current={pathname === to ? "page" : undefined} className={pathname === to ? "is-active" : ""}><Icon size={17} aria-hidden="true"/><span>{label}</span>{to==="/friends"&&pending>0&&<small className="rounded-full px-1.5 bg-primary text-primary-foreground text-[10px] font-bold">{Math.min(pending,99)}</small>}</Link>)}
         </nav>
         <div className="bw-nav-end">
@@ -38,7 +40,9 @@ export function BriWorldNav({ loggedIn, username, onLogout }: { loggedIn: boolea
             <DropdownMenuTrigger asChild>
               <button className="bw-icon-button bw-account-button" aria-label="Open menu">{loggedIn ? <span className="bw-nav-avatar">{username?.[0]?.toUpperCase() || "P"}</span> : <Menu size={20}/>}</button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-48" align="end">
+            <DropdownMenuContent className="w-52" align="end">
+              <DropdownMenuItem asChild><Link to="/"><Home size={16} className="mr-2"/>Home</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><a href="/#games"><Compass size={16} className="mr-2"/>Explore games</a></DropdownMenuItem>
               {links.map(({to,label,Icon}) => <DropdownMenuItem key={to} asChild><Link to={to}><Icon size={16} className="mr-2"/>{label}{to==="/friends"&&pending>0?` · ${Math.min(pending,99)} new`:""}</Link></DropdownMenuItem>)}
               <DropdownMenuItem asChild><Link to="/settings"><Settings size={16} className="mr-2"/>Settings</Link></DropdownMenuItem>
               <DropdownMenuItem asChild><Link to="/about">About BriWorld</Link></DropdownMenuItem>

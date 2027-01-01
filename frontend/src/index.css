@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
 
 @tailwind base;
 @tailwind components;
@@ -7,25 +7,25 @@
 @layer base {
   :root {
     /* Ocean-inspired palette for geography game */
-    --background: 210 40% 98%;
-    --foreground: 215 25% 15%;
+    --background: 60 15% 96%;
+    --foreground: 60 5% 11%;
 
     --card: 0 0% 100%;
-    --card-foreground: 215 25% 15%;
+    --card-foreground: 60 5% 11%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 215 25% 15%;
+    --popover-foreground: 60 5% 11%;
 
     /* Deep teal primary */
-    --primary: 185 70% 35%;
+    --primary: 76 73% 27%;
     --primary-foreground: 0 0% 100%;
 
     /* Warm sand secondary */
-    --secondary: 45 40% 92%;
+    --secondary: 60 10% 91%;
     --secondary-foreground: 215 25% 15%;
 
-    --muted: 210 30% 95%;
-    --muted-foreground: 215 15% 45%;
+    --muted: 60 10% 92%;
+    --muted-foreground: 60 4% 38%;
 
     /* Gold accent */
     --accent: 40 95% 55%;
@@ -34,9 +34,9 @@
     --destructive: 0 75% 55%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 210 25% 88%;
-    --input: 210 25% 88%;
-    --ring: 185 70% 35%;
+    --border: 60 8% 86%;
+    --input: 60 8% 86%;
+    --ring: 76 73% 27%;
 
     --radius: 1rem;
 
@@ -70,23 +70,23 @@
   }
 
   .dark {
-    --background: 215 35% 10%;
-    --foreground: 210 40% 96%;
+    --background: 225 10% 8%;
+    --foreground: 60 14% 95%;
 
-    --card: 215 30% 14%;
-    --card-foreground: 210 40% 96%;
+    --card: 220 10% 12%;
+    --card-foreground: 60 14% 95%;
 
-    --popover: 215 30% 14%;
-    --popover-foreground: 210 40% 96%;
+    --popover: 220 10% 12%;
+    --popover-foreground: 60 14% 95%;
 
-    --primary: 185 65% 50%;
-    --primary-foreground: 215 35% 10%;
+    --primary: 76 80% 67%;
+    --primary-foreground: 80 36% 10%;
 
-    --secondary: 215 25% 20%;
+    --secondary: 220 10% 17%;
     --secondary-foreground: 210 40% 96%;
 
-    --muted: 215 25% 18%;
-    --muted-foreground: 210 20% 60%;
+    --muted: 220 10% 15%;
+    --muted-foreground: 220 5% 66%;
 
     --accent: 40 90% 50%;
     --accent-foreground: 215 35% 10%;
@@ -94,9 +94,9 @@
     --destructive: 0 70% 50%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 215 25% 22%;
-    --input: 215 25% 22%;
-    --ring: 185 65% 50%;
+    --border: 220 8% 23%;
+    --input: 220 8% 23%;
+    --ring: 76 80% 67%;
 
     --gradient-ocean: linear-gradient(135deg, hsl(200 70% 35%) 0%, hsl(185 60% 30%) 50%, hsl(170 50% 35%) 100%);
     --gradient-glass: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.05) 100%);
@@ -356,32 +356,32 @@
    turquoise accent and native controls. These tokens are scoped to its shell. */
 .bw-app,
 .bw-arena-sheet {
-  --bw-bg: #f4f6f7;
+  --bw-bg: #f7f7f4;
   --bw-surface: #fff;
-  --bw-subtle: #ecf1f2;
-  --bw-line: #dce4e7;
-  --bw-ink: #172833;
-  --bw-muted: #667b86;
-  --bw-accent: #087f82;
-  --bw-accent-hover: #076e72;
-  --bw-accent-soft: #e2f4f2;
+  --bw-subtle: #eeeee9;
+  --bw-line: #dcdcd4;
+  --bw-ink: #18191b;
+  --bw-muted: #62666e;
+  --bw-accent: #506d08;
+  --bw-accent-hover: #3c5600;
+  --bw-accent-soft: #e8efcf;
   --bw-primary-ink: #fff;
   color: var(--bw-ink);
   background: var(--bw-bg);
 }
 .dark .bw-app,.dark .bw-arena-sheet {
-  --bw-bg: #101a24;
-  --bw-surface: #172531;
-  --bw-subtle: #1f303d;
-  --bw-line: #2b4050;
-  --bw-ink: #edf7f9;
-  --bw-muted: #9eb4bf;
-  --bw-accent: #64c9c4;
-  --bw-accent-hover: #87ded8;
-  --bw-accent-soft: #203e47;
-  --bw-primary-ink: #0e2930;
+  --bw-bg: #101114;
+  --bw-surface: #191b20;
+  --bw-subtle: #22252c;
+  --bw-line: #363940;
+  --bw-ink: #f5f5f2;
+  --bw-muted: #aeb1b9;
+  --bw-accent: #c8ee65;
+  --bw-accent-hover: #d9f88c;
+  --bw-accent-soft: #303b1d;
+  --bw-primary-ink: #1b2610;
 }
-.bw-app { min-height: 100dvh; display:flex; flex-direction: column; font-family: "Outfit", ui-sans-serif, system-ui, sans-serif; }
+.bw-app { min-height: 100dvh; display:flex; flex-direction: column; font-family: "Inter", ui-sans-serif, system-ui, sans-serif; }
 .bw-app *, .bw-arena-sheet * { box-sizing: border-box; }
 .bw-app a, .bw-app button, .bw-arena-sheet button { -webkit-tap-highlight-color: transparent; }
 .bw-container { width: min(100% - 40px, 1260px); margin-inline: auto; min-width:0; }
@@ -953,3 +953,13 @@ html:has(.bw-arena), body:has(.bw-arena) { overflow:hidden;overscroll-behavior:n
 .bw-arena.is-short-viewport .bw-map-flash { top:3px; }
 .bw-arena.is-short-viewport .bw-arena-header-inner { min-height:42px; }
 .bw-arena.is-short-viewport .bw-arena-grid { padding:4px; }
+
+/* Compact editorial utility navigation. The wordmark is always the home
+   shortcut; all destinations remain in the mobile menu. */
+.bw-brand-icon{border-radius:5px}.bw-nav-links a,.bw-icon-button,.bw-nav-signin{border-radius:5px}
+.bw-nav-links a.is-active{background:transparent;color:var(--bw-accent)}
+.bw-nav-links a.is-active>span{text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}
+.bw-account-button{border-color:transparent}.bw-nav-avatar{border-radius:50%}
+@media(max-width:1060px){.bw-nav-links a[data-nav="home"],.bw-nav-links a[data-nav="explore"]{display:none}}
+@media(max-width:640px){.bw-nav-links a[data-nav="leaderboard"]{display:none}}
+@media (prefers-reduced-motion:no-preference){.bw-app,.bw-nav{transition:background-color .16s ease,color .16s ease,border-color .16s ease}}

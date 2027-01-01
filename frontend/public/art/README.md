@@ -1,0 +1,2 @@
+# BriWorld game artwork
+Original SVG editorial illustrations commissioned for BriWorld. The World Map, Hero, Silhouette and Border Logic artwork use projected geographic paths from the existing Natural Earth world-atlas dataset in ../data. See ../data/world-atlas-LICENSE. The remaining images are original vector compositions representing the actual game mechanics; they contain no live puzzle data or answer hints. These are illustrations, not screenshots of the game or separate game modes.
