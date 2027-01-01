@@ -16,6 +16,11 @@ interface ApiResponse<T> {
   error?: string;
 }
 
+async function uploadError(response:Response,fallback:string):Promise<Error>{
+  const data=await response.json().catch(()=>null) as {error?:unknown}|null;
+  return new Error(typeof data?.error==="string"&&data.error.trim()?data.error:fallback);
+}
+
 class ApiClient {
   private getHeaders(): HeadersInit {
     const token = localStorage.getItem('token');
@@ -100,7 +105,7 @@ class ApiClient {
       body: formData,
     });
 
-    if (!response.ok) throw new Error('Upload failed');
+    if (!response.ok) throw await uploadError(response,'Avatar upload failed');
     return response.json();
   }
 
@@ -119,15 +124,7 @@ class ApiClient {
       body: formData,
     });
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      try {
-        const errorData = JSON.parse(body) as { error?: string };
-        throw new Error(errorData.error || 'Banner upload failed');
-      } catch {
-        throw new Error(body || 'Banner upload failed');
-      }
-    }
+    if (!response.ok) throw await uploadError(response,'Banner upload failed');
     return response.json();
   }
 
@@ -146,7 +143,7 @@ class ApiClient {
       body: formData,
     });
 
-    if (!response.ok) throw new Error('Decoration upload failed');
+    if (!response.ok) throw await uploadError(response,'Decoration upload failed');
     return response.json();
   }
 

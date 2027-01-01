@@ -87,8 +87,8 @@ func issuePasswordReset(email string) {
 	if db == nil {
 		return
 	}
-	var user models.User
-	if db.DB.Select("id", "email", "username").Where("LOWER(email) = LOWER(?) AND is_active = ?", email, true).First(&user).Error != nil {
+	user, err := database.FindAccountByEmail(db.DB, email)
+	if err != nil || !user.IsActive {
 		return
 	}
 	if !utils.ValidateEmail(user.Email) {

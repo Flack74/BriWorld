@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type FC } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { RoomTypeSelector } from "./RoomTypeSelector";
 import { ModeCarousel } from "./ModeCarousel";
@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 interface PublicRoom { id: string; host: string; players: number; maxPlayers: number; mode: string; status?: string; }
 const modeById = (id: string | null | undefined) => id ? Object.values(GAME_MODES).find(mode => mode.id === id) ?? GAME_MODES[id] : undefined;
 
-export const GameLobby: React.FC = () => {
+export const GameLobby: FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const isLoggedIn = !!localStorage.getItem("token");
@@ -34,6 +34,11 @@ export const GameLobby: React.FC = () => {
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [roomError, setRoomError] = useState(false);
+  const [isStarting,setIsStarting]=useState(false);
+  const [startError,setStartError]=useState("");
+  const starting=useRef(false);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
 
   const fetchPublicRooms = async () => {
     setIsRefreshing(true);
@@ -80,13 +85,32 @@ export const GameLobby: React.FC = () => {
   const joining = state.roomType === "private" && !!state.roomCode;
   const getCtaLabel = () => joining ? "Join room" : state.roomType === "single" ? "Start game" : state.roomType === "private" ? "Create private room" : "Create public room";
 
-  const handleStart = (overrides?: Partial<LobbyState>,watchOnly=false) => {
+  const handleStart = async (overrides?: Partial<LobbyState>,watchOnly=false) => {
     const nextState = {...state, ...overrides};
-    if (!nextState.selectedMode || (nextState.roomType==="private" && nextState.roomCode && !/^[A-HJ-NP-Z2-9]{6}$/.test(nextState.roomCode))) return;
-    const actualModeId = modeById(nextState.selectedMode)?.id || nextState.selectedMode;
-    if (!nextState.roomCode) ['currentRoomCode','gameMode','roomType','rounds'].forEach(key => sessionStorage.removeItem(key));
-    const config = {username,gameMode:actualModeId,rounds:selectedRounds,roomType:nextState.roomType.toUpperCase() as "SINGLE" | "PRIVATE" | "PUBLIC",roomCode:nextState.roomCode || undefined,watchOnly,timeout:selectedTimeout};
-    navigate(watchOnly || nextState.roomType === "single" ? "/game" : "/waiting", {state:config});
+    if (starting.current || !nextState.selectedMode || (nextState.roomType==="private" && nextState.roomCode && !/^[A-HJ-NP-Z2-9]{6}$/.test(nextState.roomCode))) return;
+    starting.current=true;setIsStarting(true);setStartError("");
+    try {
+      // Names stored on another device can become stale after a profile
+      // rename. Use the account's current server identity before joining.
+      const token=localStorage.getItem("token");
+      let playerName=username;
+      if(token) {
+        const profile=await api.getProfile() as {username?:string};
+        if(!mounted.current)return;
+        if(localStorage.getItem("token")!==token || !profile.username) throw new Error("Your account changed. Try again.");
+        playerName=profile.username;
+        localStorage.setItem("username",playerName);
+        setUsername(playerName);
+      }
+      const actualModeId = modeById(nextState.selectedMode)?.id || nextState.selectedMode;
+      if (!nextState.roomCode) ['currentRoomCode','gameMode','roomType','rounds'].forEach(key => sessionStorage.removeItem(key));
+      const config = {username:playerName,gameMode:actualModeId,rounds:selectedRounds,roomType:nextState.roomType.toUpperCase() as "SINGLE" | "PRIVATE" | "PUBLIC",roomCode:nextState.roomCode || undefined,watchOnly,timeout:selectedTimeout};
+      navigate(watchOnly || nextState.roomType === "single" ? "/game" : "/waiting", {state:config});
+    } catch(error) {
+      if(mounted.current)setStartError(error instanceof Error?error.message:"Unable to verify your account. Try again.");
+    } finally {
+      starting.current=false;if(mounted.current)setIsStarting(false);
+    }
   };
 
   return (
@@ -111,8 +135,8 @@ export const GameLobby: React.FC = () => {
             {publicRooms.length ? <div className="bw-room-list">{publicRooms.map(room=><div className="bw-live-room" key={room.id}>
               <span className="bw-room-avatar"><UsersRound size={19}/></span>
               <div className="min-w-0 flex-1"><strong className="block truncate">{room.host}</strong><small>{modeById(room.mode)?.title || room.mode} · {room.players}/{room.maxPlayers} players</small></div>
-              {room.status === 'in_progress' && <><span className="bw-live-indicator">Live</span><button className="bw-icon-button" aria-label="Watch game" onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode},true)}><Eye size={18}/></button></>}
-              {room.status !== "in_progress" && room.players < room.maxPlayers && <button className="bw-secondary" onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode})}><Play size={14}/>Join</button>}
+              {room.status === 'in_progress' && <><span className="bw-live-indicator">Live</span><button className="bw-icon-button" aria-label="Watch game" disabled={isStarting} onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode},true)}><Eye size={18}/></button></>}
+              {room.status !== "in_progress" && room.players < room.maxPlayers && <button className="bw-secondary" disabled={isStarting} onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode})}><Play size={14}/>Join</button>}
             </div>)}</div> : <div className="bw-empty-room"><UsersRound size={25}/><p>{isRefreshing?"Finding public rooms…":roomError?"Couldn't load public rooms. Try refreshing.":"No active rooms yet. Start one and invite others to play."}</p></div>}
           </section>}
         </div>
@@ -125,7 +149,8 @@ export const GameLobby: React.FC = () => {
           </div>
           {selectedMode&&<details className="bw-mode-guide" key={selectedMode.id}><summary>How to play <span aria-hidden="true">+</span></summary><ol>{(MODE_GUIDES[selectedMode.id]??MODE_GUIDES.FLAG).map((rule,index)=><li key={rule}><span>{index+1}</span><p>{rule}</p></li>)}</ol></details>}
           {selectedMode && ["FLAG","SILHOUETTE","BORDER_LOGIC"].includes(selectedMode.id) && !joining && <button type="button" className="bw-round-control" onClick={()=>setShowRoundsModal(true)}><Settings2 size={17}/><span>{selectedRounds} rounds · {selectedTimeout}s</span><span>Change</span></button>}
-          <button className="bw-primary bw-setup-cta" type="button" onClick={()=>handleStart()} disabled={!selectedMode || (joining && !/^[A-HJ-NP-Z2-9]{6}$/.test(state.roomCode))}><span>{getCtaLabel()}</span><ArrowRight size={18}/></button>
+          <button className="bw-primary bw-setup-cta" type="button" onClick={()=>handleStart()} disabled={isStarting || !selectedMode || (joining && !/^[A-HJ-NP-Z2-9]{6}$/.test(state.roomCode))}><span>{isStarting?"Connecting…":getCtaLabel()}</span><ArrowRight size={18}/></button>
+          {startError&&<p role="alert" className="text-sm text-destructive">{startError}</p>}
           <small className="bw-setup-hint">{selectedMode ? state.roomType === "private" && !state.roomCode ? "Share your room code with friends before starting." : state.roomType === "public" ? "Other players can join your room." : "Play at your own pace." : "Choose a game to unlock play."}</small>
         </aside>
       </div>

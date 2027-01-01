@@ -5,6 +5,8 @@ import (
 	"briworld/internal/models"
 	"briworld/internal/utils"
 	"encoding/json"
+	"errors"
+	"gorm.io/gorm"
 	"log"
 	"strings"
 	"unicode"
@@ -122,13 +124,6 @@ func (h *ProfileHandler) UpdateProfile(c *fiber.Ctx) error {
 			})
 		}
 
-		var existingUser models.User
-		if err := h.db.DB.Where("LOWER(username) = LOWER(?) AND id != ?", *req.Username, userID).First(&existingUser).Error; err == nil {
-			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
-				"error": "Username already taken",
-			})
-		}
-
 		updates["username"] = *req.Username
 	}
 
@@ -154,7 +149,24 @@ func (h *ProfileHandler) UpdateProfile(c *fiber.Ctx) error {
 		})
 	}
 
-	if err := h.db.DB.Model(&models.User{}).Where("id = ?", userID).Updates(updates).Error; err != nil {
+	if err := h.db.DB.Transaction(func(tx *gorm.DB) error {
+		if req.Username != nil {
+			if err := database.LockAccountIdentity(tx, "username", *req.Username); err != nil {
+				return err
+			}
+			var count int64
+			if err := tx.Model(&models.User{}).Where("LOWER(username) = LOWER(?) AND id != ?", *req.Username, userID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				return database.ErrIdentityTaken
+			}
+		}
+		return tx.Model(&models.User{}).Where("id = ?", userID).Updates(updates).Error
+	}); err != nil {
+		if errors.Is(err, database.ErrIdentityTaken) {
+			return c.Status(409).JSON(fiber.Map{"error": "Username already taken"})
+		}
 		log.Printf("Error updating profile: %v", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"error": "Failed to update profile",

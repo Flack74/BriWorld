@@ -45,6 +45,16 @@ func (r *Room) AddClient(client *Client) bool {
 	if principal == "" {
 		principal = "internal:" + client.Username
 	} // only direct unit-level calls bypass authenticated handshake
+	// One stable account identity may occupy only one place in a match,
+	// even if its display name changed from a second tab or device.
+	for display, bound := range r.memberships {
+		if bound == principal && display != client.Username {
+			r.mu.Unlock()
+			r.SendToClient(client, "session_collision", map[string]interface{}{"message": "Your account already joined this room under another name. Return to the lobby."})
+			client.closeSend()
+			return false
+		}
+	}
 	if bound, ok := r.memberships[client.Username]; ok && bound != principal {
 		r.mu.Unlock()
 		r.SendToClient(client, "session_collision", map[string]interface{}{"message": "Username already belongs to another session in this room"})
