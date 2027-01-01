@@ -12,6 +12,13 @@ describe('map color selection', () => {
     }));
     expect(result.current.showColorModal).toBe(false);
   });
+  it('never traps an uncolored player behind the picker after the match finishes', () => {
+    const { result } = renderHook(() => useColorManagement({
+      isConnected: true, gameMode: 'WORLD_MAP', roomUpdate: { ...roster, status:'completed' },
+      username: 'Alice', roomCode: 'room', selectColor,
+    }));
+    expect(result.current.showColorModal).toBe(false);
+  });
   it('waits for server confirmation before closing and persisting a selection', () => {
     const { result, rerender } = renderHook(({ roomUpdate }) => useColorManagement({
       isConnected: true, gameMode: 'WORLD_MAP', roomUpdate, username: 'Alice',

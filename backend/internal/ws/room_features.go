@@ -213,8 +213,13 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 // AcceptPromotion promotes a spectator to player.
 func (r *Room) AcceptPromotion(client *Client) {
 	r.mu.Lock()
-	if !r.Clients[client] || !client.IsSpectator || r.GameState.RoomType == "SINGLE" || r.GameState.Status != domain.RoomWaiting {
+	if !r.Clients[client] || !client.IsSpectator {
 		r.mu.Unlock()
+		return
+	}
+	if r.GameState.RoomType == "SINGLE" || r.GameState.Status != domain.RoomWaiting {
+		r.mu.Unlock()
+		r.SendToClient(client, "promotion_rejected", map[string]interface{}{"error": "You can join as a player in the next lobby"})
 		return
 	}
 	count := 0

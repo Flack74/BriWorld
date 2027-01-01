@@ -88,7 +88,7 @@ func (h *Hub) AdmitRoom(code, mode, kind string, existingOnly bool) *Room {
 	defer h.mu.Unlock()
 	if r := h.rooms[code]; r != nil {
 		r.mu.RLock()
-		valid := !r.isCleanedUp && r.GameState.Status != domain.RoomClosed && !(r.GameState.Status == domain.RoomCompleted && len(r.Clients) == 0) && r.GameState.GameMode == mode && r.GameState.RoomType == kind
+		valid := !r.isCleanedUp && r.GameState.Status != domain.RoomClosed && r.GameState.GameMode == mode && r.GameState.RoomType == kind
 		r.mu.RUnlock()
 		if valid {
 			return r

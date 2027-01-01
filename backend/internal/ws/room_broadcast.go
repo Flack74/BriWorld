@@ -43,7 +43,12 @@ func cloneStringBoolMap(src map[string]bool) map[string]bool {
 func (r *Room) BuildStatePayload() map[string]interface{} {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+	return r.buildStatePayloadLocked()
+}
 
+// buildStatePayloadLocked is used when a transition must publish its exact
+// committed state before another goroutine can begin a rematch.
+func (r *Room) buildStatePayloadLocked() map[string]interface{} {
 	players := make([]string, 0, len(r.Clients))
 	playerAvatars := make(map[string]string)
 	playerBanners := make(map[string]string)
@@ -121,40 +126,10 @@ func (r *Room) BroadcastMessage(messageType string, payload interface{}) {
 
 // BroadcastRoomUpdate sends the current room state to all clients.
 func (r *Room) BroadcastRoomUpdate() {
-	r.mu.RLock()
-	players := make([]string, 0, len(r.Clients))
-	playerAvatars := make(map[string]string)
-	playerBanners := make(map[string]string)
-	for client := range r.Clients {
-		if !client.IsSpectator {
-			players = append(players, client.Username)
-			if client.AvatarURL != "" {
-				playerAvatars[client.Username] = client.AvatarURL
-			}
-			if client.BannerURL != "" {
-				playerBanners[client.Username] = client.BannerURL
-			}
-		}
-	}
-	payload := map[string]interface{}{
-		"players":          players,
-		"current_count":    len(players),
-		"status":           string(r.GameState.Status),
-		"current_round":    r.GameState.CurrentRound,
-		"total_rounds":     r.GameState.TotalRounds,
-		"owner":            r.Owner,
-		"game_mode":        r.GameState.GameMode,
-		"room_type":        r.GameState.RoomType,
-		"round_time_limit": r.GameState.RoundTimeLimit,
-		"map_mode":         r.GameState.MapMode,
-		"scores":           cloneStringIntMap(r.GameState.Scores),
-		"player_colors":    cloneStringStringMap(r.GameState.PlayerColors),
-		"player_avatars":   playerAvatars,
-		"player_banners":   playerBanners,
-	}
-	r.mu.RUnlock()
-
-	r.BroadcastMessage("room_update", payload)
+	// Lobby metadata and game state must come from the same versioned
+	// snapshot. A delayed legacy room_update must not undo a newer score,
+	// owner, color or round state in the browser.
+	r.BroadcastMessage("room_update", r.BuildStatePayload())
 }
 
 // SendToClient sends a message to a specific client.

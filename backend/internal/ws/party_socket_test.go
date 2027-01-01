@@ -299,3 +299,90 @@ func TestExistingRoomWatchAdmissionAndUnknownCode(t *testing.T) {
 		t.Fatal("watcher not admitted as spectator")
 	}
 }
+
+func TestWorldMapPlayerDeparturePreservesMatchOverWebSocket(t *testing.T) {
+	t.Setenv("JWT_SECRET", "local-fixture-secret-for-websocket-tests-only")
+	if err := game.Data.LoadCountries("../../static/world.json"); err != nil {
+		t.Fatal(err)
+	}
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	app.Use("/ws", UpgradeWebSocket)
+	app.Get("/ws", fw.New(HandleWebSocket))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("fixture network unavailable: %v", err)
+	}
+	go app.Listener(listener)
+	defer app.Shutdown()
+	code := "MAP" + uuid.NewString()[:8]
+	a, _ := dialFixture(t, listener.Addr().String(), code, "MapPlayerA", "WORLD_MAP")
+	waitWire(t, a, "room_joined", nil)
+	b, _ := dialFixture(t, listener.Addr().String(), code, "MapPlayerB", "WORLD_MAP")
+	waitWire(t, b, "room_joined", nil)
+	defer func() {
+		if r := GlobalHub.GetRoom(code); r != nil {
+			r.cancel()
+			GlobalHub.RemoveRoom(code)
+		}
+		a.Close()
+		b.Close()
+	}()
+	waitWire(t, a, "room_update", func(raw json.RawMessage) bool {
+		var p struct {
+			Count int `json:"current_count"`
+		}
+		json.Unmarshal(raw, &p)
+		return p.Count == 2
+	})
+	if err = a.WriteJSON(map[string]string{"type": "start_game"}); err != nil {
+		t.Fatal(err)
+	}
+	var start struct {
+		RoundID uint64 `json:"round_id"`
+	}
+	if err = json.Unmarshal(waitWire(t, a, "round_started", nil), &start); err != nil {
+		t.Fatal(err)
+	}
+	waitWire(t, b, "round_started", nil)
+	if err = a.WriteJSON(map[string]any{"type": "paint_country", "payload": map[string]any{"country_code": "IN", "round_id": start.RoundID}}); err != nil {
+		t.Fatal(err)
+	}
+	waitWire(t, a, "paint_rejected", nil)
+	if err = a.WriteJSON(map[string]any{"type": "set_color", "payload": map[string]string{"color": "#00ffaa"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.WriteJSON(map[string]any{"type": "paint_country", "payload": map[string]any{"country_code": "IN", "round_id": start.RoundID}}); err != nil {
+		t.Fatal(err)
+	}
+	waitWire(t, b, "country_painted", nil)
+	if err = a.WriteJSON(map[string]string{"type": "leave_room"}); err != nil {
+		t.Fatal(err)
+	}
+	var state struct {
+		Count   int               `json:"current_count"`
+		Scores  map[string]int    `json:"scores"`
+		Painted map[string]string `json:"painted_countries"`
+		Colors  map[string]string `json:"player_colors"`
+	}
+	waitWire(t, b, "state_snapshot", func(raw json.RawMessage) bool { json.Unmarshal(raw, &state); return state.Count == 1 })
+	if state.Scores["MapPlayerA"] != 10 || state.Painted["IN"] != "MapPlayerA" || state.Colors["MapPlayerA"] != "#00ffaa" {
+		t.Fatalf("departed player's map result was erased: %+v", state)
+	}
+	if r := GlobalHub.GetRoom(code); r != nil {
+		r.EndGame()
+	}
+	waitWire(t, b, "game_completed", nil)
+	if err = b.WriteJSON(map[string]string{"type": "restart_game"}); err != nil {
+		t.Fatal(err)
+	}
+	var rematch struct {
+		Scores  map[string]int    `json:"scores"`
+		Painted map[string]string `json:"painted_countries"`
+	}
+	if err = json.Unmarshal(waitWire(t, b, "game_restarted", nil), &rematch); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rematch.Scores["MapPlayerA"]; ok || len(rematch.Painted) != 0 {
+		t.Fatalf("rematch kept departed player: %+v", rematch)
+	}
+}

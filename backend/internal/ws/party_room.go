@@ -37,11 +37,11 @@ func (r *Room) startParty() {
 		r.mu.Unlock()
 		return
 	}
-	players := make([]string, 0, len(r.Clients))
-	for c := range r.Clients {
-		if !c.IsSpectator {
-			players = append(players, c.Username)
-		}
+	// StartGame froze the roster under the room mutex. A browser switching
+	// from lobby to arena can disconnect before this goroutine runs.
+	players := make([]string, 0, len(r.GameState.Scores))
+	for name := range r.GameState.Scores {
+		players = append(players, name)
 	}
 	sort.Strings(players)
 	mode := r.GameState.GameMode
@@ -69,6 +69,7 @@ func (r *Room) startParty() {
 			r.SendToClient(owner, "start_game_error", map[string]string{"error": err.Error()})
 		}
 		r.BroadcastRoomUpdate()
+		r.BroadcastStateSnapshot()
 		return
 	}
 	r.partyEngine = e

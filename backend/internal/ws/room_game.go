@@ -316,6 +316,9 @@ func (r *Room) EndGame() {
 	scores := cloneStringIntMap(r.GameState.Scores)
 	// Capture identities with the match, before anyone can leave or rematch.
 	participants := cloneStringStringMap(r.authenticatedUsers)
+	// Publish the final result before another message can reset the room.
+	// Building the payload after Unlock could label a rematch as completed.
+	r.BroadcastMessage("game_completed", r.buildStatePayloadLocked())
 
 	r.mu.Unlock()
 
@@ -326,8 +329,6 @@ func (r *Room) EndGame() {
 		go r.UpdatePlayerStats(scores, participants)
 	}
 
-	// Broadcast game completion
-	r.BroadcastMessage("game_completed", r.BuildStatePayload())
 	r.BroadcastStateSnapshot()
 }
 

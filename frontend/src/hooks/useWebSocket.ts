@@ -141,6 +141,8 @@ export const useWebSocket = (
       current_round: snapshot.current_round,
       owner: snapshot.owner,
       game_mode: snapshot.game_mode,
+      room_type: snapshot.room_type,
+      scores: snapshot.scores,
       map_mode: snapshot.map_mode,
       player_colors: snapshot.player_colors,
       player_avatars: snapshot.player_avatars,
@@ -243,28 +245,21 @@ export const useWebSocket = (
           case "connected":
             break;
 
-          // Handle flat room_update from backend
+          // New servers emit a complete, versioned room update. Legacy
+          // servers still send partial metadata during rolling deployment;
+          // update only their lobby metadata, not authoritative game state.
           case "room_update": {
-            const updatePayload = message.payload as RoomUpdate;
-            setRoomUpdate(updatePayload);
-            setGameState((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    // Room metadata cannot overwrite versioned game snapshots.
-                    game_mode: updatePayload.game_mode ?? prev.game_mode,
-                    room_type:
-                      updatePayload.room_type ?? prev.room_type,
-                    map_play_mode:
-                      (updatePayload.map_mode as GameState["map_play_mode"]) ??
-                      prev.map_play_mode,
-                    player_colors:
-                      updatePayload.player_colors ?? prev.player_colors,
-                    player_banners:
-                      updatePayload.player_banners ?? prev.player_banners,
-                  }
-                : prev,
-            );
+            const updatePayload = message.payload as RoomUpdate & Partial<GameStateSnapshot>;
+            if (updatePayload.snapshot_version !== undefined) {
+              applySnapshot(updatePayload as GameStateSnapshot);
+            } else {
+              setRoomUpdate(updatePayload);
+              setGameState(prev => prev ? {
+                ...prev,
+                player_colors: updatePayload.player_colors ?? prev.player_colors,
+                player_banners: updatePayload.player_banners ?? prev.player_banners,
+              } : prev);
+            }
             break;
           }
 
