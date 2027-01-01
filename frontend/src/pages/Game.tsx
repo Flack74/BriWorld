@@ -264,10 +264,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
     gameState?.game_mode || roomUpdate?.game_mode || config.gameMode;
   const sharedPaintedCountries = gameState?.painted_countries || {};
   const totalCountriesFound = Object.keys(sharedPaintedCountries).length;
-  const activeTakenColors = (roomUpdate?.players || [])
-    .filter((player) => player !== config.username)
-    .map((player) => roomUpdate?.player_colors?.[player])
-    .filter((color): color is string => Boolean(color));
+  const activeTakenColors=Object.entries(gameState?.player_colors??roomUpdate?.player_colors??{}).filter(([player])=>player!==config.username && ((roomUpdate?.players??[]).includes(player) || (gameState?.status==="in_progress" && Object.prototype.hasOwnProperty.call(gameState.scores,player)))).map(([,color])=>color);
 
   useEffect(() => {
     if (actualGameMode !== "WORLD_MAP") {
@@ -468,7 +465,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
         {/* Modals */}
         <ColorPickerModal
           open={showColorModal}
-          onClose={() => setShowColorModal(false)}
+          onClose={leaveRoom}
           onSelectColor={handleColorSelect}
           selectedColor={selectedColor}
           takenColors={activeTakenColors}
@@ -552,7 +549,7 @@ const GameSession = ({config}:{config:GameConfig}) => {
       />
       <ColorPickerModal
         open={showColorModal}
-        onClose={() => setShowColorModal(false)}
+        onClose={leaveRoom}
         onSelectColor={handleColorSelect}
         selectedColor={selectedColor}
         takenColors={activeTakenColors}

@@ -3,6 +3,7 @@ package ws
 import (
 	"briworld/internal/domain"
 	"sync"
+	"time"
 )
 
 func getMaxPlayersForMode(mode string) int {
@@ -11,6 +12,7 @@ func getMaxPlayersForMode(mode string) int {
 
 type Hub struct {
 	rooms            map[string]*Room
+	reservations     map[string]roomReservation
 	register         chan *Client
 	unregister       chan *Client
 	mu               sync.RWMutex
@@ -20,9 +22,10 @@ type Hub struct {
 
 func NewHub() *Hub {
 	return &Hub{
-		rooms:      make(map[string]*Room),
-		register:   make(chan *Client),
-		unregister: make(chan *Client),
+		rooms:        make(map[string]*Room),
+		reservations: make(map[string]roomReservation),
+		register:     make(chan *Client),
+		unregister:   make(chan *Client),
 	}
 }
 
@@ -46,6 +49,74 @@ func (h *Hub) Run() {
 			h.mu.Unlock()
 		}
 	}
+}
+
+type roomReservation struct {
+	mode, kind string
+	expires    time.Time
+}
+
+// The HTTP room-creation endpoint reserves a short-lived code without
+// allocating a room, goroutines or state. A raw socket cannot invent rooms.
+func (h *Hub) ReserveRoom(code, mode, kind string) bool {
+	if !IsSupportedMode(mode, kind) || code == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	for k, v := range h.reservations {
+		if !now.Before(v.expires) {
+			delete(h.reservations, k)
+		}
+	}
+	if h.rooms[code] != nil || len(h.rooms)+len(h.reservations) >= 200 {
+		return false
+	}
+	if _, exists := h.reservations[code]; exists {
+		return false
+	}
+	h.reservations[code] = roomReservation{mode: mode, kind: kind, expires: now.Add(2 * time.Minute)}
+	return true
+}
+
+// AdmitRoom consumes a reservation exactly once and never re-creates an
+// expired or completed empty room from a stale link. Concurrent sockets
+// resolve to the same room, with its server-reserved game mode and type.
+func (h *Hub) AdmitRoom(code, mode, kind string, existingOnly bool) *Room {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r := h.rooms[code]; r != nil {
+		r.mu.RLock()
+		valid := !r.isCleanedUp && r.GameState.Status != domain.RoomClosed && !(r.GameState.Status == domain.RoomCompleted && len(r.Clients) == 0) && r.GameState.GameMode == mode && r.GameState.RoomType == kind
+		r.mu.RUnlock()
+		if valid {
+			return r
+		}
+		return nil
+	}
+	if existingOnly {
+		return nil
+	}
+	res, ok := h.reservations[code]
+	if !ok {
+		return nil
+	}
+	if !time.Now().Before(res.expires) {
+		delete(h.reservations, code)
+		return nil
+	}
+	if res.mode != mode || res.kind != kind || len(h.rooms) >= 200 {
+		return nil
+	}
+	delete(h.reservations, code)
+	r := NewRoom(code)
+	r.GameState.GameMode = mode
+	r.GameState.RoomType = kind
+	h.rooms[code] = r
+	go r.Run()
+	go r.ScheduleCleanup() // a failed first admission cannot strand a room
+	return r
 }
 
 func (h *Hub) GetOrCreateRoom(roomCode string) *Room {

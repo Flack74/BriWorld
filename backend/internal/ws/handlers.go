@@ -135,10 +135,7 @@ func HandleWebSocket(c *websocket.Conn) {
 		}
 	}
 
-	room := existingRoom
-	if !joinExisting && !watchOnly {
-		room = GlobalHub.GetOrCreateRoom(roomCode)
-	}
+	room := GlobalHub.AdmitRoom(roomCode, gameMode, roomType, joinExisting || watchOnly)
 
 	if room == nil {
 		log.Printf("Room %s is closed/expired, rejecting connection", roomCode)

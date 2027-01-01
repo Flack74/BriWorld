@@ -6,6 +6,7 @@ import (
 	redisClient "briworld/internal/redis"
 	"context"
 	"log"
+	"math"
 	"time"
 )
 
@@ -89,6 +90,7 @@ func (r *Room) StartRound() {
 	r.roundEpoch++
 	epoch := r.roundEpoch
 	r.roundEnding = false
+	r.roundDeadline = time.Time{}
 	r.GameState.RoundActive = true
 	r.GameState.Answered = make(map[string]bool)
 	r.GameState.Submitted = make(map[string]bool)
@@ -102,6 +104,9 @@ func (r *Room) StartRound() {
 			r.GameState.RoundTimeLimit = duration
 		}
 		r.GameState.TimeRemaining = duration
+		if duration > 0 {
+			r.roundDeadline = time.Now().Add(time.Duration(duration) * time.Second)
+		}
 		r.mu.Unlock()
 		if duration > 0 {
 			go r.startCountdownTimer(duration, epoch)
@@ -131,6 +136,7 @@ func (r *Room) StartRound() {
 		r.GameState.RoundTimeLimit = timeLimit
 	}
 	r.GameState.TimeRemaining = timeLimit
+	r.roundDeadline = time.Now().Add(time.Duration(timeLimit) * time.Second)
 
 	r.mu.Unlock()
 
@@ -150,15 +156,22 @@ func (r *Room) startCountdownTimer(duration int, epoch uint64) {
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
-	deadline := time.Now().Add(time.Duration(duration) * time.Second).Unix()
+	r.mu.RLock()
+	deadline := r.roundDeadline
+	if r.roundEpoch != epoch || !r.GameState.RoundActive {
+		r.mu.RUnlock()
+		return
+	}
+	round := r.GameState.CurrentRound
+	r.mu.RUnlock()
+	if deadline.IsZero() {
+		return
+	}
 
 	// Store deadline in Redis for sync
 	if redisClient.Client != nil {
 		ctx := context.Background()
-		r.mu.RLock()
-		round := r.GameState.CurrentRound
-		r.mu.RUnlock()
-		redisClient.SetTimerDeadline(ctx, r.ID, round, deadline)
+		redisClient.SetTimerDeadline(ctx, r.ID, round, deadline.Unix())
 	}
 
 	for {
@@ -171,8 +184,8 @@ func (r *Room) startCountdownTimer(duration int, epoch uint64) {
 				return
 			}
 
-			r.GameState.TimeRemaining--
-			timeRemaining := r.GameState.TimeRemaining
+			timeRemaining := max(0, int(math.Ceil(time.Until(deadline).Seconds())))
+			r.GameState.TimeRemaining = timeRemaining
 			if timeRemaining <= 0 {
 				r.roundEnding = true
 			}
@@ -181,6 +194,7 @@ func (r *Room) startCountdownTimer(duration int, epoch uint64) {
 			// Broadcast time update
 			r.BroadcastMessage("timer_update", map[string]interface{}{
 				"time_remaining": timeRemaining,
+				"deadline":       deadline.Unix(),
 				"round_id":       epoch,
 			})
 

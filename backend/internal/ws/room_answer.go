@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"math"
 	"strings"
 	"time"
 )
@@ -31,7 +32,7 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 	r.mu.Lock()
 	// Test callers without a principal are internal. Every live socket is bound
 	// to the member map and the server-issued round identifier.
-	if client.IsSpectator || (client.Principal != "" && (!r.Clients[client] || answerData.RoundID != r.roundEpoch)) || r.roundEnding || !r.GameState.RoundActive || r.GameState.Question == nil || r.GameState.Answered[client.Username] || r.GameState.Submitted[client.Username] {
+	if client.IsSpectator || (client.Principal != "" && (!r.Clients[client] || answerData.RoundID != r.roundEpoch)) || r.roundEnding || !r.GameState.RoundActive || r.GameState.Question == nil || r.GameState.Answered[client.Username] || r.GameState.Submitted[client.Username] || (!r.roundDeadline.IsZero() && !time.Now().Before(r.roundDeadline)) {
 		r.mu.Unlock()
 		return
 	}
@@ -57,7 +58,11 @@ func (r *Room) HandleAnswer(client *Client, payload interface{}) {
 	points := 0
 	if isCorrect {
 		r.GameState.Answered[client.Username] = true
-		points = quizCorrectPoints(r.GameState.TimeRemaining, r.GameState.RoundTimeLimit)
+		remaining := r.GameState.TimeRemaining
+		if !r.roundDeadline.IsZero() {
+			remaining = max(0, int(math.Ceil(time.Until(r.roundDeadline).Seconds())))
+		}
+		points = quizCorrectPoints(remaining, r.GameState.RoundTimeLimit)
 		r.GameState.Scores[client.Username] += points
 	}
 	score := r.GameState.Scores[client.Username]
@@ -113,22 +118,19 @@ func (r *Room) allActiveDecidedLocked() bool {
 
 // HandleMapPaint processes country painting in WORLD_MAP mode.
 func (r *Room) HandleMapPaint(client *Client, payload interface{}) {
-	r.mu.Lock()
-	if client.IsSpectator {
-		r.mu.Unlock()
-		return
-	}
-
-	if r.GameState.GameMode != "WORLD_MAP" || (client.Principal != "" && (!r.Clients[client] || r.roundEnding || !r.GameState.RoundActive || r.GameState.Status != "in_progress")) {
-		r.mu.Unlock()
-		return
-	}
-
-	data, _ := json.Marshal(payload)
+	data, err := json.Marshal(payload)
 	var paintData struct {
 		CountryCode string `json:"country_code"`
+		RoundID     uint64 `json:"round_id"`
 	}
-	json.Unmarshal(data, &paintData)
+	if err != nil || json.Unmarshal(data, &paintData) != nil {
+		return
+	}
+	r.mu.Lock()
+	if client.IsSpectator || r.GameState.GameMode != "WORLD_MAP" || (client.Principal != "" && (!r.Clients[client] || client.PermanentLeave || r.roundEnding || !r.GameState.RoundActive || r.GameState.Status != "in_progress" || paintData.RoundID != r.roundEpoch || (!r.roundDeadline.IsZero() && !time.Now().Before(r.roundDeadline)))) {
+		r.mu.Unlock()
+		return
+	}
 
 	input := strings.TrimSpace(paintData.CountryCode)
 	if input == "" || len(input) > 128 {

@@ -28,8 +28,13 @@ func (r *Room) SetPlayerColor(client *Client, payload interface{}) {
 	}
 
 	r.mu.Lock()
-	if client.Principal != "" && (!r.Clients[client] || client.IsSpectator) {
+	if client.Principal != "" && (!r.Clients[client] || client.IsSpectator || r.GameState.GameMode != "WORLD_MAP") {
 		r.mu.Unlock()
+		return
+	}
+	if client.Principal != "" && r.GameState.Status == domain.RoomInProgress && r.GameState.PlayerColors[client.Username] != "" && !strings.EqualFold(r.GameState.PlayerColors[client.Username], colorData.Color) {
+		r.mu.Unlock()
+		r.SendToClient(client, "color_rejected", map[string]interface{}{"error": "Your color is locked for this match"})
 		return
 	}
 	for username, color := range r.GameState.PlayerColors {
@@ -41,7 +46,7 @@ func (r *Room) SetPlayerColor(client *Client, payload interface{}) {
 					break
 				}
 			}
-			if !active {
+			if !active && !(r.GameState.Status == domain.RoomInProgress && hasScore(r.GameState.Scores, username)) {
 				delete(r.GameState.PlayerColors, username)
 				continue
 			}

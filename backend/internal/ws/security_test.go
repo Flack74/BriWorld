@@ -151,3 +151,28 @@ func TestReadRateLimit(t *testing.T) {
 		t.Fatal("rate limit failed")
 	}
 }
+
+func TestGuestDisplayNameRejectsHiddenFormatting(t *testing.T) {
+	for _, name := range []string{"Alice\u200b", "Ali\u2066ce", "Ali\u202ece", "A\nlice"} {
+		if validName(name) {
+			t.Fatalf("unsafe guest display name accepted: %q", name)
+		}
+	}
+	if !validName("Alice") {
+		t.Fatal("normal guest name rejected")
+	}
+}
+func TestMapClaimRejectsStaleEpochBeforeLookup(t *testing.T) {
+	r := NewRoom("map-stale")
+	defer r.cancel()
+	c := &Client{Username: "Alice", Principal: "guest:alice", Send: make(chan []byte, 8)}
+	r.Clients[c] = true
+	r.GameState.GameMode = "WORLD_MAP"
+	r.GameState.RoundActive = true
+	r.GameState.Status = domain.RoomInProgress
+	r.roundEpoch = 2
+	r.HandleMapPaint(c, map[string]any{"country_code": "FR", "round_id": 1})
+	if len(r.GameState.PaintedCountries) != 0 || len(c.Send) != 0 {
+		t.Fatal("stale claim reached validation or state")
+	}
+}

@@ -1,6 +1,6 @@
-import { Check } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useState } from "react";
+import { Check, LockKeyhole, Palette } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 
 interface ColorOption {
   name: string;
@@ -33,7 +33,8 @@ export const ColorPickerModal = ({
   selectedColor,
   takenColors = [],
 }: ColorPickerModalProps) => {
-  const [hoveredColor, setHoveredColor] = useState<string | null>(null);
+  const taken=(color:string)=>takenColors.some(value=>value.toLowerCase()===color.toLowerCase());
+  const chosen=(color:string)=>selectedColor?.toLowerCase()===color.toLowerCase();
 
   return (
     <Dialog open={open} modal={true}>
@@ -41,18 +42,16 @@ export const ColorPickerModal = ({
         <div className="rounded-2xl p-4 sm:p-6">
           <DialogHeader className="mb-4">
             <div className="flex items-center justify-center gap-3 mb-2">
-              <span className="text-3xl">🎨</span>
+              <Palette size={24} aria-hidden className="text-primary"/>
               <DialogTitle className="font-display text-2xl font-bold text-foreground">
                 Choose Your Color
               </DialogTitle>
             </div>
-            <p className="text-center text-muted-foreground text-sm">
-              This color will mark your conquered countries on the map
-            </p>
+            <DialogDescription className="text-center">Your color identifies the countries you claim.</DialogDescription>
             {takenColors.length > 0 && (
               <div className="mt-3 p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-xl">
                 <p className="text-center text-yellow-600 dark:text-yellow-400 text-xs font-medium">
-                  🔒 Locked colors are already taken by other players
+                  Locked colors are already taken by other players
                 </p>
               </div>
             )}
@@ -62,31 +61,27 @@ export const ColorPickerModal = ({
             {colors.map((colorOption) => (
               <button
                 key={colorOption.name}
-                onClick={() => !takenColors.includes(colorOption.color) && onSelectColor(colorOption.color)}
-                onMouseEnter={() => setHoveredColor(colorOption.color)}
-                onMouseLeave={() => setHoveredColor(null)}
-                disabled={takenColors.includes(colorOption.color)}
+                onClick={() => !taken(colorOption.color) && onSelectColor(colorOption.color)}
+                aria-pressed={chosen(colorOption.color)}
+                disabled={taken(colorOption.color)}
                 className={`group relative flex flex-col items-center gap-2 p-2 rounded-xl border border-border min-w-0 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40 ${
-                  takenColors.includes(colorOption.color) 
-                    ? 'opacity-40 cursor-not-allowed' 
+                  taken(colorOption.color)
+                    ? 'opacity-40 cursor-not-allowed'
                     : 'hover:bg-muted'
                 }`}
               >
                 {/* Color circle */}
                 <div
                   className="w-11 h-11 rounded-full flex items-center justify-center ring-2 ring-transparent group-hover:ring-primary/30"
-                  style={{ 
-                    backgroundColor: colorOption.color,
-                    boxShadow: hoveredColor === colorOption.color 
-                      ? `0 8px 30px ${colorOption.color}60` 
-                      : undefined
+                  style={{
+                    backgroundColor: colorOption.color
                   }}
                 >
-                  {selectedColor === colorOption.color && (
+                  {chosen(colorOption.color) && (
                     <Check className="w-6 h-6 text-white drop-shadow-md" />
                   )}
-                  {takenColors.includes(colorOption.color) && selectedColor !== colorOption.color && (
-                    <span className="text-2xl">🔒</span>
+                  {taken(colorOption.color) && !chosen(colorOption.color) && (
+                    <LockKeyhole size={18} className="text-white" aria-hidden/>
                   )}
                 </div>
 
@@ -106,10 +101,11 @@ export const ColorPickerModal = ({
                 style={{ backgroundColor: selectedColor }}
               />
               <span className="font-medium text-foreground">
-                {colors.find(c => c.color === selectedColor)?.name || "Selected"}
+                {colors.find(c => chosen(c.color))?.name || "Selected"}
               </span>
             </div>
           )}
+          <Button type="button" variant="outline" className="mt-4 w-full min-h-11" onClick={onClose}>Back to lobby</Button>
         </div>
       </DialogContent>
     </Dialog>

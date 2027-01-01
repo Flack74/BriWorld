@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"briworld/internal/domain"
 	"testing"
 )
 
@@ -180,5 +181,26 @@ func TestChatReactionRequiresExistingMessageAndHistoryIsBounded(t *testing.T) {
 	}
 	if _, ok := r.GameState.MessageReactions[id]; ok {
 		t.Fatal("expired reaction retained")
+	}
+}
+
+func TestActiveMapColorRemainsLockedAcrossDisconnect(t *testing.T) {
+	r := NewRoom("map-color")
+	defer r.cancel()
+	r.GameState.GameMode = "WORLD_MAP"
+	r.GameState.Status = domain.RoomInProgress
+	r.GameState.PlayerColors["Alice"] = "#2B7A9B"
+	r.GameState.Scores["Alice"] = 10
+	bob := &Client{Username: "Bob", Principal: "guest:bob", Send: make(chan []byte, 10)}
+	r.Clients[bob] = true
+	r.GameState.Scores["Bob"] = 0
+	r.SetPlayerColor(bob, map[string]any{"color": "#2b7a9b"})
+	if r.GameState.PlayerColors["Bob"] != "" || r.GameState.PlayerColors["Alice"] != "#2B7A9B" {
+		t.Fatal("disconnect color reservation lost")
+	}
+	r.SetPlayerColor(bob, map[string]any{"color": "#22C55E"})
+	r.SetPlayerColor(bob, map[string]any{"color": "#EC4899"})
+	if r.GameState.PlayerColors["Bob"] != "#22C55E" {
+		t.Fatal("active player changed colors mid-match")
 	}
 }

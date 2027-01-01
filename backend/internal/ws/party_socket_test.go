@@ -52,6 +52,9 @@ func dialFixture(t *testing.T, addr, room, username string, modes ...string) (*g
 	if len(modes) > 0 {
 		mode = modes[0]
 	}
+	if GlobalHub.GetRoom(room) == nil {
+		GlobalHub.ReserveRoom(room, mode, "PRIVATE")
+	}
 	params := url.Values{"room": {room}, "username": {username}, "session": {uuid.NewString()}, "mode": {mode}, "type": {"PRIVATE"}, "guest_token": {token}}
 	headers := http.Header{"Origin": {"http://localhost:5173"}}
 	c, _, e := gw.DefaultDialer.Dial("ws://"+addr+"/ws?"+params.Encode(), headers)
@@ -257,6 +260,9 @@ func TestExistingRoomWatchAdmissionAndUnknownCode(t *testing.T) {
 		t.Fatal("nonexistent private code created a room")
 	}
 	code := "PUBLIC_FLAG_" + uuid.NewString()[:6]
+	if !GlobalHub.ReserveRoom(code, "FLAG", "PUBLIC") {
+		t.Fatal("could not reserve room")
+	}
 	host := dial(code, "Hoster", "PUBLIC", false, false)
 	waitWire(t, host, "room_joined", nil)
 	r := GlobalHub.GetRoom(code)

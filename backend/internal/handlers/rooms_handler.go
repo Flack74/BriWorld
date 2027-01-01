@@ -31,26 +31,16 @@ func CreateRoom(c *fiber.Ctx) error {
 	if !ws.IsSupportedMode(req.GameMode, req.RoomType) {
 		return c.Status(400).JSON(fiber.Map{"error": "Unsupported game mode or room type"})
 	}
-	if req.RoomType == "PUBLIC" {
-		// Each match is independent. A player can select an existing room in the lobby.
-		code := "PUBLIC_" + req.GameMode + "_" + GenerateRoomCode()
-		for ws.GlobalHub.GetRoom(code) != nil {
-			code = "PUBLIC_" + req.GameMode + "_" + GenerateRoomCode()
+	for attempt := 0; attempt < 8; attempt++ {
+		code := GenerateRoomCode()
+		if req.RoomType == "PUBLIC" {
+			code = "PUBLIC_" + req.GameMode + "_" + code
 		}
-		return c.JSON(fiber.Map{"room_code": code})
+		if ws.GlobalHub.ReserveRoom(code, req.GameMode, req.RoomType) {
+			return c.JSON(fiber.Map{"room_code": code})
+		}
 	}
-
-	// For private/single rooms, generate unique code
-	roomCode := GenerateRoomCode()
-
-	// Ensure uniqueness
-	for ws.GlobalHub.GetRoom(roomCode) != nil {
-		roomCode = GenerateRoomCode()
-	}
-
-	return c.JSON(fiber.Map{
-		"room_code": roomCode,
-	})
+	return c.Status(503).JSON(fiber.Map{"error": "Room capacity temporarily full. Try again shortly."})
 }
 
 func GetPublicRooms(c *fiber.Ctx) error {
