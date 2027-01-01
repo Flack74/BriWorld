@@ -1,155 +1,63 @@
-import ws from "k6/ws";
-import { check, sleep } from "k6";
-import { Counter, Rate, Trend, Gauge } from "k6/metrics";
+// Deliberate local/staging WebSocket smoke only. Never target production by default.
+// Run with: k6 run -e URL=http://localhost:8085 -e PLAYERS=6 -e ROOMS=2 load-test.js
+import http from 'k6/http';
+import ws from 'k6/ws';
+import { check, sleep } from 'k6';
+import { Trend, Rate } from 'k6/metrics';
 
-const wsConnections = new Counter("ws_connections_total");
-const wsErrors = new Counter("ws_errors_total");
-const wsSuccessRate = new Rate("ws_success_rate");
-const connectionDuration = new Trend("ws_connection_duration_ms");
-const roundTripLatency = new Trend("ws_round_trip_latency_ms");
-const gameStartLatency = new Trend("ws_game_start_latency_ms");
-const activeRooms = new Gauge("ws_active_rooms");
+const base = (__ENV.URL || 'http://localhost:8085').replace(/\/$/, '');
+if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) throw new Error('This test is intentionally restricted to a local server.');
+const players = Math.max(2, Math.min(6, Number(__ENV.PLAYERS || 6)));
+const rooms = Math.max(1, Math.min(3, Number(__ENV.ROOMS || 2)));
+const origin = __ENV.ORIGIN || 'http://localhost:5173';
+const ack = new Trend('party_answer_ack_ms', true);
+const matched = new Rate('party_answer_ack_matched');
 
 export const options = {
-  scenarios: {
-    normal_load: {
-      executor: "ramping-vus",
-      startVUs: 0,
-      stages: [
-        { duration: "15s", target: 20 },
-        { duration: "30s", target: 50 },
-        { duration: "60s", target: 50 }, // hold longer so sessions complete
-        { duration: "15s", target: 0 },
-      ],
-      gracefulRampDown: "15s",
-      tags: { scenario: "normal" },
-    },
-    spike: {
-      executor: "ramping-vus",
-      startVUs: 0,
-      stages: [
-        { duration: "5s", target: 0 },
-        { duration: "5s", target: 100 }, // spike to 100
-        { duration: "30s", target: 100 }, // hold longer
-        { duration: "5s", target: 0 },
-      ],
-      gracefulRampDown: "10s",
-      startTime: "60s",
-      tags: { scenario: "spike" },
-    },
-  },
-  thresholds: {
-    ws_success_rate: ["rate>0.95"],
-    ws_connection_duration_ms: ["p(95)<500", "p(99)<1000"],
-    ws_round_trip_latency_ms: ["p(95)<200", "p(99)<500"],
-    ws_game_start_latency_ms: ["p(95)<16000"],
-  },
+  scenarios:{ party:{executor:'per-vu-iterations',vus:players*rooms,iterations:1,maxDuration:'2m'} },
+  thresholds:{ checks:['rate>0.99'],party_answer_ack_matched:['rate>0.99'],party_answer_ack_ms:['p(95)<500'] }
 };
-
-const BASE_URL = __ENV.BASE_URL || "ws://localhost:8080/ws";
-const ORIGIN = __ENV.ORIGIN || "http://localhost:5173";
-const GAME_MODES = [
-  "FLAG",
-  "CAPITAL_RUSH",
-  "SILHOUETTE",
-  "EMOJI",
-  "BORDER_LOGIC",
-];
-
-export default function () {
-  const username = `user_${__VU}_${__ITER}`;
-  const roomIndex = (__VU % 25) + 1;
-  const roomCode = `RM${String(roomIndex).padStart(3, "0")}`;
-  const gameMode = GAME_MODES[__VU % GAME_MODES.length];
-  const sessionId = generateSessionId();
-
-  activeRooms.add(roomIndex);
-
-  const url = `${BASE_URL}?room=${roomCode}&username=${username}&session=${sessionId}&mode=${gameMode}&type=PUBLIC&rounds=3&timeout=10`;
-
-  const connectStart = Date.now();
-  let gameStarted = false;
-  let joinedRoom = false;
-  let lastSendTime = 0;
-
-  const res = ws.connect(
-    url,
-    {
-      headers: { Origin: ORIGIN },
-      tags: { room: roomCode, mode: gameMode },
-    },
-    function (socket) {
-      wsConnections.add(1);
-      connectionDuration.add(Date.now() - connectStart);
-
-      socket.on("open", () => {
-        wsSuccessRate.add(1);
-      });
-
-      socket.on("message", (data) => {
-        let msg;
-        try {
-          msg = JSON.parse(data);
-        } catch (_) {
-          wsErrors.add(1);
-          return;
-        }
-
-        if (!joinedRoom && msg.type === "room_joined") {
-          joinedRoom = true;
-          socket.send(JSON.stringify({ type: "start_game" }));
-        }
-
-        if (!gameStarted && msg.type === "game_started") {
-          gameStarted = true;
-          gameStartLatency.add(Date.now() - connectStart);
-        }
-
-        if (msg.type === "round_started") {
-          socket.setTimeout(() => {
-            lastSendTime = Date.now();
-            socket.send(
-              JSON.stringify({
-                type: "submit_answer",
-                payload: { answer: "France", response_time_ms: 2000 },
-              }),
-            );
-          }, 1500);
-        }
-
-        if (
-          lastSendTime > 0 &&
-          (msg.type === "answer_result" || msg.type === "score_update")
-        ) {
-          roundTripLatency.add(Date.now() - lastSendTime);
-          lastSendTime = 0;
-        }
-
-        check(msg, {
-          "message has type": (m) => m.type !== undefined,
-          "message has payload": (m) =>
-            m.payload !== undefined || m.type === "room_update",
-        });
-      });
-
-      socket.on("error", (e) => {
-        wsErrors.add(1);
-        wsSuccessRate.add(0);
-      });
-
-      sleep(15); // full game session
-    },
-  );
-
-  check(res, {
-    "HTTP 101 Switching Protocols": (r) => r && r.status === 101,
-  });
-
-  sleep(1);
+export function setup(){
+  const codes=[];
+  for(let i=0;i<rooms;i++){
+    const response=http.post(base+'/api/v2/rooms',JSON.stringify({game_mode:'SIGNAL_GARDEN',room_type:'PRIVATE'}),{headers:{'Content-Type':'application/json','Origin':origin}});
+    check(response,{'room created':r=>r.status===200});
+    codes.push(response.json('room_code'));
+  }
+  return {codes};
 }
-
-function generateSessionId() {
-  return Array.from({ length: 16 }, () =>
-    Math.floor(Math.random() * 16).toString(16),
-  ).join("");
+export default function({codes}){
+  const username='LoadFixture'+__VU+'_'+Date.now().toString(36);
+  const tokenResponse=http.post(base+'/api/v2/ws/guest-session',JSON.stringify({username}),{headers:{'Content-Type':'application/json','Origin':origin}});
+  if(!check(tokenResponse,{'signed guest issued':r=>r.status===200})){matched.add(false);return}
+  const room=codes[Math.floor((__VU-1)/players)];
+  const params={room,username,session:'fixture-'+__VU,mode:'SIGNAL_GARDEN',type:'PRIVATE',guest_token:tokenResponse.json('token')};
+  const url=base.replace('http:','ws:')+'/ws?'+Object.keys(params).map(k=>k+'='+encodeURIComponent(params[k])).join('&');
+  let sentRound=0,sentAt=0,observed=false,started=false;
+  const response=ws.connect(url,{headers:{Origin:origin}},socket=>{
+    socket.on('message',raw=>{
+      try{
+        const event=JSON.parse(raw),p=event.payload;
+        if(event.type==='room_update'&&p.owner===username&&p.current_count===players&&p.status==='waiting'&&!started){started=true;socket.send(JSON.stringify({type:'start_game'}));}
+        if(event.type==='party_state'){
+          const s=p.state;
+          if(!sentRound&&s.phase==='playing'){
+            const tiles=s.data.tiles;
+            const index=tiles.findIndex((t,i)=>(i%6!==5&&tiles[i+1]===t)||tiles[i+6]===t);
+            if(index<0){socket.close();return}
+            sentRound=p.round_id;sentAt=Date.now();
+            socket.send(JSON.stringify({type:'party_action',payload:{round_id:sentRound,action:{kind:'claim',choice:String(index)}}}));
+          }
+          if(!observed&&sentRound&&p.round_id>=sentRound&&s.locked.includes(username)){
+            observed=true;ack.add(Date.now()-sentAt);matched.add(true);
+          }
+          if(s.phase==='reveal'||s.phase==='done'){socket.close();}
+        }
+      }catch{socket.close()}
+    });
+    socket.setTimeout(()=>socket.close(),40000);
+  });
+  check(response,{'websocket upgrade':r=>r&&r.status===101});
+  if(!observed)matched.add(false);
+  sleep(.1);
 }

@@ -6,6 +6,8 @@ func (g *GameData) GetRandomCountry() (code, name string) {
 		return "", ""
 	}
 
+	g.rngMu.Lock()
+	defer g.rngMu.Unlock()
 	code = g.CountryKeys[g.Rng.Intn(len(g.CountryKeys))]
 	name = g.Countries[code]
 	return
@@ -74,6 +76,11 @@ func (g *GameData) GenerateAnswerOptions(correctCode string, count int) []string
 		count = 4
 	}
 
+	g.rngMu.Lock()
+	defer g.rngMu.Unlock()
+	if count > len(g.CountryKeys) {
+		return nil
+	}
 	correctName, ok := g.Countries[correctCode]
 	if !ok {
 		return nil

@@ -5,12 +5,48 @@ import (
 	redisClient "briworld/internal/redis"
 	"context"
 	"log"
+	"strings"
+	"time"
 )
 
 // AddClient adds a new client to the room or handles reconnection.
 func (r *Room) AddClient(client *Client) {
 	r.mu.Lock()
-	isFirstClient := len(r.Clients) == 0
+	isFirstClient := len(r.memberships) == 0
+	for display, bound := range r.memberships {
+		if strings.EqualFold(display, client.Username) && display != client.Username && bound != client.Principal {
+			r.mu.Unlock()
+			r.SendToClient(client, "session_collision", map[string]interface{}{"message": "That display name is already in use"})
+			client.closeSend()
+			return
+		}
+	}
+	principal := client.Principal
+	if principal == "" {
+		principal = "internal:" + client.Username
+	} // only direct unit-level calls bypass authenticated handshake
+	if bound, ok := r.memberships[client.Username]; ok && bound != principal {
+		r.mu.Unlock()
+		r.SendToClient(client, "session_collision", map[string]interface{}{"message": "Username already belongs to another session in this room"})
+		client.closeSend()
+		return
+	}
+	if len(r.Clients) >= 12 && r.memberships[client.Username] == "" {
+		r.mu.Unlock()
+		r.SendToClient(client, "room_full", map[string]interface{}{"message": "Room is full"})
+		client.closeSend()
+		return
+	}
+	if len(r.memberships) >= 24 && r.memberships[client.Username] == "" {
+		r.mu.Unlock()
+		r.SendToClient(client, "room_full", map[string]interface{}{"message": "Room is full"})
+		client.closeSend()
+		return
+	}
+	r.memberships[client.Username] = principal
+	if client.UserID != "" {
+		r.authenticatedUsers[client.Username] = client.UserID
+	}
 
 	// Check for existing client (reconnection scenario)
 	var existingClient *Client
@@ -29,7 +65,7 @@ func (r *Room) AddClient(client *Client) {
 			existingClient.ReconnectCancelFunc()
 		}
 
-		close(existingClient.Send)
+		existingClient.closeSend()
 		if existingClient.Conn != nil {
 			existingClient.Conn.Close()
 		}
@@ -45,7 +81,9 @@ func (r *Room) AddClient(client *Client) {
 		}
 	}
 
-	if playerCount >= 6 {
+	if existingClient != nil {
+		client.IsSpectator = existingClient.IsSpectator
+	} else if playerCount >= 6 || (r.GameState.RoomType == "SINGLE" && r.Owner != "" && r.Owner != client.Username) || (r.GameState.Status == domain.RoomInProgress && r.GameState.RoomType != "SINGLE" && !hasScore(r.GameState.Scores, client.Username)) {
 		// Room is full - add as spectator
 		client.IsSpectator = true
 		log.Printf("Player %s joined room %s as SPECTATOR (room full: %d/6 players)",
@@ -108,7 +146,8 @@ func (r *Room) AddClient(client *Client) {
 		"status":            string(r.GameState.Status),
 		"current_round":     r.GameState.CurrentRound,
 		"total_rounds":      r.GameState.TotalRounds,
-		"question":          r.GameState.Question,
+		"question":          r.publicQuestionLocked(),
+		"round_id":          r.roundEpoch,
 		"scores":            cloneStringIntMap(r.GameState.Scores),
 		"time_remaining":    r.GameState.TimeRemaining,
 		"round_time_limit":  r.GameState.RoundTimeLimit,
@@ -134,7 +173,8 @@ func (r *Room) AddClient(client *Client) {
 
 	// Sync to Redis
 	if redisClient.Client != nil {
-		ctx := context.Background()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
 		redisClient.AddPlayer(ctx, roomID, client.Username)
 		redisClient.UpdateRoomActivity(ctx, roomID)
 	}
@@ -142,15 +182,20 @@ func (r *Room) AddClient(client *Client) {
 	// Send room_joined to the connecting client
 	r.SendToClient(client, "room_joined", joinedPayload)
 	r.SendToClient(client, "state_snapshot", r.BuildStatePayload())
+	r.sendPartyOnJoin(client)
 
 	// For SINGLE player rooms, send game_started immediately
 	if shouldAutoStart {
 		r.mu.Lock()
-		r.GameState.Status = "in_progress"
-		r.GameState.CurrentRound = 0
-		r.mu.Unlock()
-		go r.BroadcastMessage("game_started", r.GameState)
-		go r.StartRound()
+		if r.GameState.Status == domain.RoomWaiting && r.Owner == client.Username {
+			r.GameState.Status = domain.RoomInProgress
+			r.GameState.CurrentRound = 0
+			r.mu.Unlock()
+			r.BroadcastMessage("game_started", r.BuildStatePayload())
+			go r.StartRound()
+		} else {
+			r.mu.Unlock()
+		}
 	}
 
 	// Broadcast room update to all clients
@@ -168,19 +213,14 @@ func (r *Room) RemoveClient(client *Client) {
 	}
 
 	delete(r.Clients, client)
-	close(client.Send)
+	client.closeSend()
 
 	log.Printf("Player %s left room %s (remaining: %d players)",
 		client.Username, r.ID, len(r.Clients))
 
-	// Sync to Redis
-	if redisClient.Client != nil {
-		ctx := context.Background()
-		redisClient.RemovePlayer(ctx, r.ID, client.Username)
-		redisClient.RemovePlayerColor(ctx, r.ID, client.Username)
-	}
-
-	if client.PermanentLeave {
+	if client.PermanentLeave && !(r.partyEngine != nil && r.GameState.Status == domain.RoomInProgress) {
+		delete(r.memberships, client.Username)
+		delete(r.authenticatedUsers, client.Username)
 		delete(r.GameState.Scores, client.Username)
 		delete(r.GameState.Answered, client.Username)
 		delete(r.GameState.PlayerColors, client.Username)
@@ -191,7 +231,7 @@ func (r *Room) RemoveClient(client *Client) {
 				delete(r.GameState.PaintedCountries, countryCode)
 			}
 		}
-		GetStateManager().RemoveSessionFromRoom(r.ID, client.SessionID, client.Username)
+
 	}
 
 	// Handle owner transfer - transfer to next non-spectator player
@@ -243,7 +283,7 @@ func (r *Room) RemoveClient(client *Client) {
 		}
 		shouldCleanup = true
 	} else {
-		r.inactiveRoundCount = 0
+		r.inactiveRoundCount++
 	}
 
 	immediateCleanup := isEmpty && client.PermanentLeave
@@ -252,6 +292,14 @@ func (r *Room) RemoveClient(client *Client) {
 	// Release lock before external calls
 	r.mu.Unlock()
 
+	if redisClient.Client != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		redisClient.RemovePlayer(ctx, r.ID, client.Username)
+		if client.PermanentLeave {
+			redisClient.RemovePlayerColor(ctx, r.ID, client.Username)
+		}
+	}
 	if shouldCleanup {
 		if immediateCleanup {
 			r.cancel()
@@ -263,3 +311,5 @@ func (r *Room) RemoveClient(client *Client) {
 		r.BroadcastRoomUpdate()
 	}
 }
+
+func hasScore(scores map[string]int, name string) bool { _, ok := scores[name]; return ok }

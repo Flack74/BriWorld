@@ -7,6 +7,8 @@ import (
 	"briworld/internal/utils"
 	"context"
 	"fmt"
+	"github.com/google/uuid"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -57,6 +59,9 @@ func (h *AuthHandlerGorm) Register(c *fiber.Ctx) error {
 	req.Username = utils.SanitizeInput(req.Username)
 	req.Email = utils.SanitizeInput(req.Email)
 
+	if !validAccountUsername(req.Username) {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid username"})
+	}
 	if !utils.ValidateEmail(req.Email) {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid email address"})
 	}
@@ -109,7 +114,7 @@ func (h *AuthHandlerGorm) Login(c *fiber.Ctx) error {
 	req.Email = utils.SanitizeInput(req.Email)
 
 	user, err := h.authService.LoginUser(ctx, req.Email, req.Password)
-	if err != nil {
+	if err != nil || !user.IsActive {
 		return c.Status(401).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
 
@@ -155,11 +160,11 @@ func (h *AuthHandlerGorm) ForgotPassword(c *fiber.Ctx) error {
 		}
 		expiry := time.Now().Add(1 * time.Hour)
 		h.authService.UpdateResetToken(c.Context(), user.ID, token, expiry)
-		
+
 		resetURL := fmt.Sprintf("https://briworld.onrender.com/reset-password?token=%s", token)
 		go h.mailer.SendPasswordReset(user.Email, token, resetURL)
 	}
-	
+
 	return c.Status(200).JSON(fiber.Map{
 		"message": "If the email exists, a password reset link has been sent",
 	})
@@ -179,7 +184,15 @@ func (h *AuthHandlerGorm) RefreshToken(c *fiber.Ctx) error {
 	}
 
 	// Generate new JWT token - handle errors properly
-	newToken, err := utils.GenerateJWT(claims.UserID, claims.Username, claims.Email, h.jwtSecret, h.jwtExpiry)
+	id, err := uuid.Parse(claims.UserID)
+	if err != nil || id == uuid.Nil || claims.Email == "" {
+		return c.SendStatus(401)
+	}
+	user, err := h.authService.GetUserByID(c.Context(), id)
+	if err != nil || !user.IsActive || !strings.EqualFold(user.Email, claims.Email) {
+		return c.SendStatus(401)
+	}
+	newToken, err := utils.GenerateJWT(user.ID.String(), user.Username, user.Email, h.jwtSecret, h.jwtExpiry)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to generate new token"})
 	}

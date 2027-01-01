@@ -29,9 +29,9 @@ func InitRedis(addr, password string, db int, useTLS bool) error {
 		DialTimeout:  10 * time.Second,
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 5 * time.Second,
-		PoolSize:     20,
-		MinIdleConns: 5,
-		MaxRetries:   3,
+		PoolSize:     8,
+		MinIdleConns: 1,
+		MaxRetries:   1,
 		PoolTimeout:  10 * time.Second,
 		TLSConfig:    tlsConfig,
 	})
@@ -40,6 +40,9 @@ func InitRedis(addr, password string, db int, useTLS bool) error {
 	defer cancel()
 
 	if err := Client.Ping(ctx).Err(); err != nil {
+		failed := Client
+		Client = nil
+		_ = failed.Close()
 		return fmt.Errorf("redis connection failed: %w", err)
 	}
 	return nil

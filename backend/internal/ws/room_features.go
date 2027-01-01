@@ -2,10 +2,10 @@ package ws
 
 import (
 	"briworld/internal/domain"
-	redisClient "briworld/internal/redis"
-	"context"
+
 	"encoding/json"
 	"log"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -19,51 +19,38 @@ func (r *Room) SetPlayerColor(client *Client, payload interface{}) {
 	json.Unmarshal(data, &colorData)
 
 	colorData.Color = strings.TrimSpace(colorData.Color)
-	if colorData.Color == "" {
+	if colorData.Color == "" || len(colorData.Color) > 16 || (client.Principal != "" && !regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`).MatchString(colorData.Color)) {
 		r.SendToClient(client, "color_rejected", map[string]interface{}{
 			"error": "Color is required",
 		})
 		return
 	}
 
-	// Try Redis first for atomic color selection
-	if redisClient.Client != nil {
-		ctx := context.Background()
-		if err := redisClient.SetPlayerColor(ctx, r.ID, client.Username, colorData.Color); err != nil {
-			if err.Error() == "color already taken" {
-				log.Printf("Color %s already taken in room %s", colorData.Color, r.ID)
-				r.SendToClient(client, "color_rejected", map[string]interface{}{
-					"error": "Color already taken",
-					"color": colorData.Color,
-				})
-				return
-			}
-		}
-
-		// Sync to in-memory
-		r.mu.Lock()
-		r.GameState.PlayerColors[client.Username] = colorData.Color
+	r.mu.Lock()
+	if client.Principal != "" && (!r.Clients[client] || client.IsSpectator) {
 		r.mu.Unlock()
-	} else {
-		// Fallback to in-memory validation
-		r.mu.Lock()
-		for activeClient := range r.Clients {
-			if activeClient.Username == client.Username {
+		return
+	}
+	for username, color := range r.GameState.PlayerColors {
+		if username != client.Username && strings.EqualFold(color, colorData.Color) {
+			active := false
+			for c := range r.Clients {
+				if !c.IsSpectator && c.Username == username {
+					active = true
+					break
+				}
+			}
+			if !active {
+				delete(r.GameState.PlayerColors, username)
 				continue
 			}
-			if r.GameState.PlayerColors[activeClient.Username] == colorData.Color {
-				log.Printf("Color %s already taken by %s", colorData.Color, activeClient.Username)
-				r.mu.Unlock()
-				r.SendToClient(client, "color_rejected", map[string]interface{}{
-					"error": "Color already taken",
-					"color": colorData.Color,
-				})
-				return
-			}
+			r.mu.Unlock()
+			r.SendToClient(client, "color_rejected", map[string]interface{}{"error": "Color already taken", "color": colorData.Color})
+			return
 		}
-		r.GameState.PlayerColors[client.Username] = colorData.Color
-		r.mu.Unlock()
 	}
+	r.GameState.PlayerColors[client.Username] = colorData.Color
+	r.mu.Unlock()
 
 	log.Printf("Player %s selected color %s in room %s", client.Username, colorData.Color, r.ID)
 	r.BroadcastRoomUpdate()
@@ -78,6 +65,10 @@ func (r *Room) SetMapMode(client *Client, payload interface{}) {
 	json.Unmarshal(data, &mapModeData)
 
 	r.mu.Lock()
+	if client.Principal != "" && (!r.Clients[client] || r.Owner != client.Username || mapModeData.Mode != "FREE") {
+		r.mu.Unlock()
+		return
+	}
 	r.GameState.MapMode = mapModeData.Mode
 	r.mu.Unlock()
 
@@ -93,6 +84,9 @@ func (r *Room) BroadcastChatMessage(username string, payload interface{}) {
 	}
 	json.Unmarshal(data, &chat)
 
+	if strings.TrimSpace(chat.Message) == "" || len(chat.Message) > 500 {
+		return
+	}
 	// Check if this is a reaction (format: REACTION:messageId:emoji)
 	if len(chat.Message) > 9 && chat.Message[:9] == "REACTION:" {
 		r.handleEmojiReaction(username, chat.Message)
@@ -107,7 +101,6 @@ func (r *Room) BroadcastChatMessage(username string, payload interface{}) {
 		"timestamp":   timestamp,
 	})
 
-	log.Printf("Chat in room %s - %s: %s", r.ID, username, chat.Message)
 }
 
 // handleEmojiReaction processes emoji reactions to messages.
@@ -122,7 +115,7 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 	emoji := parts[2]
 
 	// Validate emoji
-	if len(emoji) == 0 || len(emoji) > 10 {
+	if len(emoji) == 0 || len(emoji) > 32 || len(messageID) > 80 {
 		log.Printf("Invalid emoji format: %s", emoji)
 		return
 	}
@@ -135,6 +128,9 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 		r.GameState.MessageReactions = make(map[string]map[string][]string)
 	}
 	if r.GameState.MessageReactions[messageID] == nil {
+		if len(r.GameState.MessageReactions) >= 200 {
+			return
+		}
 		r.GameState.MessageReactions[messageID] = make(map[string][]string)
 	}
 
@@ -191,68 +187,46 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 // AcceptPromotion promotes a spectator to player.
 func (r *Room) AcceptPromotion(client *Client) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if !client.IsSpectator {
-		log.Printf("Promotion rejected: %s is not a spectator", client.Username)
+	if !r.Clients[client] || !client.IsSpectator || r.GameState.Status != domain.RoomWaiting {
+		r.mu.Unlock()
 		return
 	}
-
-	// Check if there's a player slot available
-	playerCount := 0
+	count := 0
 	for c := range r.Clients {
 		if !c.IsSpectator {
-			playerCount++
+			count++
 		}
 	}
-
-	if playerCount >= 6 {
-		r.SendToClient(client, "promotion_rejected", map[string]interface{}{
-			"error": "No player slots available",
-		})
-		log.Printf("Promotion rejected: room full for %s", client.Username)
+	if count >= 6 {
+		r.mu.Unlock()
+		r.SendToClient(client, "promotion_rejected", map[string]interface{}{"error": "No player slots available"})
 		return
 	}
-
 	client.IsSpectator = false
-	if _, exists := r.GameState.Scores[client.Username]; !exists {
-		r.GameState.Scores[client.Username] = 0
-	}
-
-	log.Printf("Spectator %s promoted to player in room %s", client.Username, r.ID)
-	r.SendToClient(client, "promotion_accepted", map[string]interface{}{
-		"message": "You are now a player",
-	})
+	r.GameState.Scores[client.Username] = 0
+	r.mu.Unlock()
+	r.SendToClient(client, "promotion_accepted", map[string]interface{}{"message": "You are now a player"})
 	r.BroadcastRoomUpdate()
 	r.BroadcastStateSnapshot()
 }
-
-// ToggleSpectator allows a player to switch to spectator mode.
 func (r *Room) ToggleSpectator(client *Client) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if client.IsSpectator {
-		log.Printf("Toggle rejected: %s is already a spectator", client.Username)
+	if !r.Clients[client] || client.IsSpectator || r.GameState.Status != domain.RoomWaiting {
+		r.mu.Unlock()
 		return
 	}
-
-	// Only allow if game hasn't started
-	if r.GameState.Status != domain.RoomWaiting {
-		r.SendToClient(client, "toggle_rejected", map[string]interface{}{
-			"error": "Cannot switch to spectator during active game",
-		})
-		log.Printf("Toggle rejected: game in progress for %s", client.Username)
-		return
-	}
-
 	client.IsSpectator = true
 	delete(r.GameState.Scores, client.Username)
-
-	log.Printf("Player %s switched to spectator in room %s", client.Username, r.ID)
-	r.SendToClient(client, "toggle_accepted", map[string]interface{}{
-		"message": "You are now a spectator",
-	})
+	if r.Owner == client.Username {
+		for c := range r.Clients {
+			if !c.IsSpectator {
+				r.Owner = c.Username
+				break
+			}
+		}
+	}
+	r.mu.Unlock()
+	r.SendToClient(client, "toggle_accepted", map[string]interface{}{"message": "You are now a spectator"})
 	r.BroadcastRoomUpdate()
 	r.BroadcastStateSnapshot()
 }

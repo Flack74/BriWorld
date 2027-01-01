@@ -242,24 +242,24 @@ export function ProfileCustomizationStudio({
   );
 
   return (
-    <div className="rounded-[1.75rem] border border-border/50 bg-card/90 p-5 shadow-xl">
-      <div className="mb-5 flex items-center justify-between">
+    <div className="bw-custom-studio border border-border rounded-xl bg-card p-3 sm:p-4">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-2xl font-black text-foreground">Customization Studio</h3>
+          <h3 className="text-xl font-bold text-foreground">Customization studio</h3>
           <p className="text-sm text-muted-foreground">
-            Drag decorations onto your avatar or banner, tune motion, then save the layout JSON.
+            Preview and position decorations, then save your look.
           </p>
         </div>
         <Button onClick={() => void persistDecorations()} disabled={isSaving}>
           <Save className="mr-2 h-4 w-4" />
-          {isSaving ? "Saving..." : "Save Layout"}
+          {isSaving ? "Saving…" : "Save changes"}
         </Button>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(320px,0.85fr)]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(260px,0.85fr)]">
         <div className="space-y-6">
-          <div className="rounded-[1.5rem] border border-border/50 bg-muted/20 p-4">
-            <div className="mb-3 text-sm font-semibold text-foreground">Profile Effect Themes</div>
+          <div className="rounded-xl border border-border/50 bg-muted/20 p-4">
+            <div className="mb-3 text-sm font-semibold text-foreground">Profile effect themes</div>
             <p className="mb-4 text-sm text-muted-foreground">
               Apply a coordinated avatar effect and banner effect together, then fine-tune them.
             </p>
@@ -269,7 +269,7 @@ export function ProfileCustomizationStudio({
                   key={theme.id}
                   type="button"
                   onClick={() => applyThemePair(theme.id)}
-                  className="overflow-hidden rounded-2xl border border-border/50 bg-background/80 text-left transition hover:border-primary/50 hover:bg-background"
+                  className="overflow-hidden rounded-lg border border-border/50 bg-background/80 text-left transition hover:border-primary/50 hover:bg-background"
                 >
                   <div className="relative h-24 overflow-hidden border-b border-border/40">
                     <img src={theme.bannerAsset.url} alt="" className="h-full w-full object-cover opacity-95" />
@@ -287,13 +287,13 @@ export function ProfileCustomizationStudio({
           </div>
 
           <div
-            className="overflow-hidden rounded-[1.5rem] border border-border/50 bg-muted/20"
+            className="overflow-hidden rounded-xl border border-border/50 bg-muted/20"
             onPointerMove={moveDrag}
             onPointerUp={stopDrag}
             onPointerLeave={stopDrag}
           >
             <div className="border-b border-border/40 p-4">
-              <div className="text-xs uppercase tracking-[0.28em] text-muted-foreground">Banner Preview</div>
+              <div className="text-xs uppercase tracking-[0.1em] text-muted-foreground">Banner Preview</div>
               <p className="mt-2 text-sm text-muted-foreground">
                 Drag banner decorations directly here. Use the right-side controls for scale, speed, rotation, and layering.
               </p>
@@ -313,13 +313,13 @@ export function ProfileCustomizationStudio({
           </div>
 
           <div
-            className="overflow-hidden rounded-[1.5rem] border border-border/50 bg-muted/20"
+            className="overflow-hidden rounded-xl border border-border/50 bg-muted/20"
             onPointerMove={moveDrag}
             onPointerUp={stopDrag}
             onPointerLeave={stopDrag}
           >
             <div className="border-b border-border/40 p-4">
-              <div className="text-xs uppercase tracking-[0.28em] text-muted-foreground">Avatar Preview</div>
+              <div className="text-xs uppercase tracking-[0.1em] text-muted-foreground">Avatar Preview</div>
               <p className="mt-2 text-sm text-muted-foreground">
                 Avatar decorations stay centered and locked to the circle. Add them from the library, then adjust motion on the right.
               </p>
@@ -335,8 +335,8 @@ export function ProfileCustomizationStudio({
             </div>
           </div>
 
-          <div className="rounded-[1.5rem] border border-border/50 bg-muted/20 p-4">
-            <div className="mb-3 text-sm font-semibold text-foreground">Decoration Layers</div>
+          <div className="rounded-xl border border-border/50 bg-muted/20 p-4">
+            <div className="mb-3 text-sm font-semibold text-foreground">Decoration layers</div>
             <p className="mb-4 text-sm text-muted-foreground">
               Use this list to select a layer when the preview feels crowded. Banner layers can be dragged in preview; avatar layers remain locked to the frame.
             </p>
@@ -347,7 +347,7 @@ export function ProfileCustomizationStudio({
                     key={item.id}
                     type="button"
                     onClick={() => setSelectedDecorationId(item.id)}
-                    className={`rounded-2xl border p-3 text-left transition ${
+                    className={`rounded-lg border p-3 text-left transition ${
                       selectedDecorationId === item.id
                         ? "border-primary bg-primary/10"
                         : "border-border/50 bg-background/70 hover:border-primary/40"
@@ -356,7 +356,7 @@ export function ProfileCustomizationStudio({
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <div className="text-sm font-semibold text-foreground">{item.name}</div>
-                        <div className="mt-1 text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                        <div className="mt-1 text-xs uppercase tracking-[0.08em] text-muted-foreground">
                           {item.target} • {item.asset_type}
                         </div>
                       </div>
@@ -368,16 +368,16 @@ export function ProfileCustomizationStudio({
                 ))}
               </div>
             ) : (
-              <div className="rounded-2xl border border-dashed border-border/50 bg-background/50 p-4 text-sm text-muted-foreground">
-                No layers yet. Add a prebuilt theme, upload your own PNG/GIF/Lottie file, or choose an asset from the library below.
+              <div className="rounded-lg border border-dashed border-border/50 bg-background/50 p-4 text-sm text-muted-foreground">
+                No layers yet. Choose a theme or add an asset from the library.
               </div>
             )}
           </div>
 
-          <div className="rounded-[1.5rem] border border-border/50 bg-muted/20 p-4">
+          <div className="rounded-xl border border-border/50 bg-muted/20 p-4">
             <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
               <div className="max-w-2xl">
-                <div className="text-sm font-semibold text-foreground">Decoration Library</div>
+                <div className="text-sm font-semibold text-foreground">Decoration library</div>
                 <p className="mt-2 text-sm text-muted-foreground">
                   The library stores reusable assets for profile customization. Use it for transparent PNG frames, animated GIF overlays, Lottie JSON effects, and prebuilt paired theme assets.
                 </p>
@@ -386,7 +386,7 @@ export function ProfileCustomizationStudio({
                 <label className="cursor-pointer">
                   <input
                     type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml,application/json,.json,.avif,.svg"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif,application/json,.json,.avif"
                     className="hidden"
                     onChange={(event) => {
                       const file = event.target.files?.[0];
@@ -396,13 +396,13 @@ export function ProfileCustomizationStudio({
                   />
                   <div className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-background px-3 py-2 text-xs font-semibold">
                     <Upload className="h-4 w-4" />
-                    Upload Avatar Decoration
+                    Upload avatar effect
                   </div>
                 </label>
                 <label className="cursor-pointer">
                   <input
                     type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml,application/json,.json,.avif,.svg"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif,application/json,.json,.avif"
                     className="hidden"
                     onChange={(event) => {
                       const file = event.target.files?.[0];
@@ -412,14 +412,14 @@ export function ProfileCustomizationStudio({
                   />
                   <div className="inline-flex items-center gap-2 rounded-xl border border-border/50 bg-background px-3 py-2 text-xs font-semibold">
                     <Upload className="h-4 w-4" />
-                    Upload Banner Effect
+                    Upload banner effect
                   </div>
                 </label>
               </div>
             </div>
             <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
               {allAssets.map((asset) => (
-                <div key={asset.id} className="rounded-2xl border border-border/50 bg-background/80 p-4">
+                <div key={asset.id} className="rounded-lg border border-border/50 bg-background/80 p-4">
                   <div className="flex h-full flex-col gap-4 xl:flex-row">
                     <div className="overflow-hidden rounded-xl bg-slate-950/70 xl:w-40 xl:shrink-0">
                       <AssetRenderer
@@ -432,7 +432,7 @@ export function ProfileCustomizationStudio({
                     </div>
                     <div className="flex flex-1 flex-col">
                       <div className="text-sm font-semibold text-foreground">{asset.name}</div>
-                      <div className="mt-1 text-xs uppercase tracking-[0.18em] text-muted-foreground">{asset.asset_type}</div>
+                      <div className="mt-1 text-xs uppercase tracking-[0.08em] text-muted-foreground">{asset.asset_type}</div>
                       <div className="mt-2 text-xs text-muted-foreground">
                         {asset.id.startsWith("prebuilt-")
                           ? "Prebuilt reusable effect asset."
@@ -440,10 +440,10 @@ export function ProfileCustomizationStudio({
                       </div>
                       <div className="mt-4 flex gap-2">
                         <Button size="sm" variant="outline" onClick={() => handleAddDecoration(asset, "avatar")} className="flex-1">
-                          Add To Avatar
+                          To avatar
                         </Button>
                         <Button size="sm" variant="outline" onClick={() => handleAddDecoration(asset, "banner")} className="flex-1">
-                          Add To Banner
+                          To banner
                         </Button>
                       </div>
                     </div>
@@ -455,12 +455,12 @@ export function ProfileCustomizationStudio({
         </div>
 
         <div className="space-y-6">
-          <div className="rounded-[1.5rem] border border-border/50 bg-muted/20 p-4">
-            <div className="mb-4 text-sm font-semibold text-foreground">Selected Decoration</div>
+          <div className="rounded-xl border border-border/50 bg-muted/20 p-4">
+            <div className="mb-4 text-sm font-semibold text-foreground">Selected decoration</div>
             {selectedDecoration ? (
               <div className="space-y-5">
                 <div>
-                  <div className="mb-2 text-xs uppercase tracking-[0.2em] text-muted-foreground">Target</div>
+                  <div className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Target</div>
                   <div className="flex gap-2">
                     <Button
                       size="sm"
@@ -492,7 +492,7 @@ export function ProfileCustomizationStudio({
                   { label: "Z Index", min: 0, max: 20, step: 1, value: selectedDecoration.z_index, key: "z_index" as const },
                 ].map((control) => (
                   <div key={control.label}>
-                    <div className="mb-2 flex items-center justify-between text-xs uppercase tracking-[0.2em] text-muted-foreground">
+                    <div className="mb-2 flex items-center justify-between text-xs uppercase tracking-[0.08em] text-muted-foreground">
                       <span>{control.label}</span>
                       <span>{control.value}</span>
                     </div>
@@ -514,7 +514,7 @@ export function ProfileCustomizationStudio({
                 {selectedDecoration.target === "banner" ? (
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <div className="mb-2 text-xs uppercase tracking-[0.2em] text-muted-foreground">X</div>
+                      <div className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">X</div>
                       <Slider
                         value={[selectedDecoration.position_x]}
                         min={-200}
@@ -529,7 +529,7 @@ export function ProfileCustomizationStudio({
                       />
                     </div>
                     <div>
-                      <div className="mb-2 text-xs uppercase tracking-[0.2em] text-muted-foreground">Y</div>
+                      <div className="mb-2 text-xs uppercase tracking-[0.08em] text-muted-foreground">Y</div>
                       <Slider
                         value={[selectedDecoration.position_y]}
                         min={-200}
@@ -545,8 +545,8 @@ export function ProfileCustomizationStudio({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-border/50 bg-background/70 p-3 text-sm text-muted-foreground">
-                    Avatar frames stay locked to the circle and scale around the edge like Nitro-style decorations.
+                  <div className="rounded-lg border border-border/50 bg-background/70 p-3 text-sm text-muted-foreground">
+                    Avatar frames stay centered and scale around the edge.
                   </div>
                 )}
 
@@ -577,8 +577,8 @@ export function ProfileCustomizationStudio({
             )}
           </div>
 
-          <div className="rounded-[1.5rem] border border-border/50 bg-muted/20 p-4">
-            <div className="mb-3 text-sm font-semibold text-foreground">Saved JSON Preview</div>
+          <div className="rounded-xl border border-border/50 bg-muted/20 p-4">
+            <div className="mb-3 text-sm font-semibold text-foreground">Layout data (advanced)</div>
             <textarea
               className="min-h-[240px] w-full rounded-xl border border-border/50 bg-background/90 p-3 font-mono text-xs text-foreground"
               readOnly

@@ -1,0 +1,53 @@
+import {useEffect,useState} from "react";
+import {friendsApi} from "@/lib/friendsApi";
+import { Gamepad2, Globe2, LogIn, LogOut, Moon, Settings, Sun, Trophy, UserRound, UsersRound, Menu } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { useTheme } from "@/contexts/ThemeContext";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+
+export function BriWorldNav({ loggedIn, username, onLogout }: { loggedIn: boolean; username?: string | null; onLogout?: () => void }) {
+  const { theme, toggleTheme } = useTheme();
+  const { pathname } = useLocation();
+ const [pending,setPending]=useState(0);
+ useEffect(()=>{
+  if(!loggedIn||pathname==="/friends"){setPending(0);return}
+  const c=new AbortController();let running=false;
+  const check=async()=>{if(document.hidden||running||c.signal.aborted)return;running=true;try{const data=await friendsApi.list(c.signal);if(!c.signal.aborted)setPending(data.incoming.length+data.invites.length)}catch{/* no badge if service unavailable */}finally{running=false}};
+  void check();const interval=window.setInterval(check,60000);
+  return()=>{clearInterval(interval);c.abort()};
+ },[loggedIn,pathname]);
+  const links = [
+    { to: "/lobby", label: "Play", Icon: Gamepad2 },
+    { to: "/leaderboard", label: "Leaderboard", Icon: Trophy },
+    ...(loggedIn ? [{ to: "/friends", label: "Friends", Icon: UsersRound }, { to: "/profile", label: "Profile", Icon: UserRound }] : []),
+  ];
+  return (
+    <header className="bw-nav">
+      <div className="bw-nav-inner">
+        <Link className="bw-brand" to="/" aria-label="BriWorld home">
+          <span className="bw-brand-icon"><Globe2 aria-hidden="true" size={23}/></span>
+          <span>Bri<span>World</span><small>PLAY THE WORLD</small></span>
+        </Link>
+        <nav className="bw-nav-links" aria-label="Main navigation">
+          {links.map(({to,label,Icon}) => <Link key={to} to={to} aria-label={to==="/friends"&&pending>0?`Friends, ${pending} new requests or invitations`:label} aria-current={pathname === to ? "page" : undefined} className={pathname === to ? "is-active" : ""}><Icon size={17} aria-hidden="true"/><span>{label}</span>{to==="/friends"&&pending>0&&<small className="rounded-full px-1.5 bg-primary text-primary-foreground text-[10px] font-bold">{Math.min(pending,99)}</small>}</Link>)}
+        </nav>
+        <div className="bw-nav-end">
+          <button className="bw-icon-button" aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} onClick={toggleTheme} title={theme === "dark" ? "Light theme" : "Dark theme"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>
+          {!loggedIn && <Link className="bw-nav-signin" to="/login" aria-label="Sign in" title="Sign in"><LogIn size={16} aria-hidden="true"/> <span>Sign in</span></Link>}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="bw-icon-button bw-account-button" aria-label="Open menu">{loggedIn ? <span className="bw-nav-avatar">{username?.[0]?.toUpperCase() || "P"}</span> : <Menu size={20}/>}</button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-48" align="end">
+              {links.map(({to,label,Icon}) => <DropdownMenuItem key={to} asChild><Link to={to}><Icon size={16} className="mr-2"/>{label}{to==="/friends"&&pending>0?` · ${Math.min(pending,99)} new`:""}</Link></DropdownMenuItem>)}
+              <DropdownMenuItem asChild><Link to="/settings"><Settings size={16} className="mr-2"/>Settings</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/about">About BriWorld</Link></DropdownMenuItem>
+              {!loggedIn && <DropdownMenuItem asChild><Link to="/register">Create account</Link></DropdownMenuItem>}
+              {loggedIn && onLogout && <DropdownMenuItem onClick={onLogout}><LogOut size={16} className="mr-2"/>Sign out</DropdownMenuItem>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+    </header>
+  );
+}

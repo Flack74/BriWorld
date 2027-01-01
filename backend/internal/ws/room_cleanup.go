@@ -15,7 +15,7 @@ func (r *Room) RestartGame(username string) {
 	r.mu.Lock()
 
 	// Only owner can restart
-	if r.Owner != username {
+	if r.Owner != username || r.GameState.Status == domain.RoomInProgress {
 		r.mu.Unlock()
 		return
 	}
@@ -25,9 +25,13 @@ func (r *Room) RestartGame(username string) {
 		r.GameState.Scores[player] = 0
 	}
 	r.GameState.CurrentRound = 0
+	r.partyEngine = nil
+	r.partyVersion = 0
+	r.roundEpoch++
 	r.GameState.Question = nil
 	r.GameState.Answered = make(map[string]bool)
 	r.GameState.RoundActive = false
+	r.roundEnding = false
 	r.GameState.UsedCountries = make(map[string]bool)
 	r.GameState.PaintedCountries = make(map[string]string)
 	r.GameState.EliminatedPlayers = make(map[string]bool)
@@ -36,14 +40,14 @@ func (r *Room) RestartGame(username string) {
 	// For single player, start immediately
 	if r.GameState.RoomType == "SINGLE" {
 		r.GameState.Status = domain.RoomInProgress
-		r.GameState.CurrentRound = 1
+		r.GameState.CurrentRound = 0
 		r.mu.Unlock()
 		r.StartRound()
 	} else {
 		// For multiplayer, go to waiting room
 		r.GameState.Status = domain.RoomWaiting
 		r.mu.Unlock()
-		r.BroadcastMessage("game_restarted", r.GameState)
+		r.BroadcastMessage("game_restarted", r.BuildStatePayload())
 		r.BroadcastRoomUpdate()
 	}
 
@@ -93,7 +97,7 @@ func (r *Room) CloseRoom(username string) {
 	// Close all client connections
 	r.mu.Lock()
 	for client := range r.Clients {
-		close(client.Send)
+		client.closeSend()
 		if client.Conn != nil {
 			client.Conn.Close()
 		}
@@ -119,7 +123,7 @@ func (r *Room) AutoCleanup() {
 	}
 	if len(r.Clients) > 0 {
 		// Users reconnected - cancel cleanup
-		r.inactiveRoundCount = 0
+		r.inactiveRoundCount++
 		r.mu.Unlock()
 		log.Printf("Room %s cleanup cancelled - users reconnected", r.ID)
 		return
@@ -142,12 +146,25 @@ func (r *Room) AutoCleanup() {
 // ScheduleCleanup schedules room cleanup after 90 seconds of inactivity.
 func (r *Room) ScheduleCleanup() {
 	log.Printf("Room %s: Starting 90-second cleanup timer", r.ID)
-	time.Sleep(90 * time.Second)
+	r.mu.RLock()
+	generation := r.inactiveRoundCount
+	r.mu.RUnlock()
+	timer := time.NewTimer(90 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-r.ctx.Done():
+		return
+	}
 
 	r.mu.Lock()
+	if r.inactiveRoundCount != generation {
+		r.mu.Unlock()
+		return
+	}
 	if len(r.Clients) > 0 {
 		// Users reconnected - cancel cleanup
-		r.inactiveRoundCount = 0
+		r.inactiveRoundCount++
 		r.mu.Unlock()
 		log.Printf("Room %s: Cleanup cancelled - users reconnected", r.ID)
 		return
@@ -186,6 +203,12 @@ func (r *Room) UpdatePlayerStats(scores map[string]int) {
 
 	// Update stats for each player
 	for username, score := range scores {
+		r.mu.RLock()
+		userID := r.authenticatedUsers[username]
+		r.mu.RUnlock()
+		if userID == "" {
+			continue
+		} // guests cannot modify registered accounts
 		isWinner := score == maxScore && maxScore > 0
 		winValue := 0
 		if isWinner {
@@ -201,7 +224,7 @@ func (r *Room) UpdatePlayerStats(scores map[string]int) {
 			performanceScore := score
 			ratingChange := ratingService.CalculateRatingChange(performanceScore, isWinner)
 			var user models.User
-			if err := db.DB.Where("username = ?", username).First(&user).Error; err == nil {
+			if err := db.DB.Where("id = ?", userID).First(&user).Error; err == nil {
 				newRank, newTier := models.GetRankFromRating(max(0, user.Rating+ratingChange))
 				if err := db.DB.Exec(`
 					UPDATE users 
@@ -217,8 +240,8 @@ func (r *Room) UpdatePlayerStats(scores map[string]int) {
 						rating = GREATEST(0, rating + ?),
 						rank = ?,
 						rank_tier = ?
-					WHERE username = ?
-				`, score, winValue, winValue, winValue, ratingChange, newRank, newTier, username).Error; err != nil {
+					WHERE id = ?
+				`, score, winValue, winValue, winValue, ratingChange, newRank, newTier, userID).Error; err != nil {
 					log.Printf("Error updating stats for %s: %v", username, err)
 				} else {
 					log.Printf("Successfully updated stats for %s (rating change: %+d)", username, ratingChange)
@@ -238,47 +261,12 @@ func (r *Room) UpdatePlayerStats(scores map[string]int) {
 						ELSE longest_win_streak 
 					END,
 					rating = GREATEST(0, rating + ?)
-				WHERE username = ?
-			`, score, winValue, winValue, winValue, ratingChange, username).Error; err != nil {
+				WHERE id = ?
+			`, score, winValue, winValue, winValue, ratingChange, userID).Error; err != nil {
 				log.Printf("Error updating stats for %s: %v", username, err)
 			} else {
 				log.Printf("Successfully updated stats for %s (rating change: %+d)", username, ratingChange)
 			}
 		}
-	}
-}
-
-// handleLastStandingElimination broadcasts eliminations that occurred during the round.
-func (r *Room) handleLastStandingElimination() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	// Find active players (not eliminated)
-	activePlayers := make(map[string]int)
-	for username, score := range r.GameState.Scores {
-		if !r.GameState.EliminatedPlayers[username] {
-			activePlayers[username] = score
-		}
-	}
-
-	// Need at least 2 players to continue
-	if len(activePlayers) <= 1 {
-		return
-	}
-
-	// Broadcast elimination status
-	eliminated := []string{}
-	for username := range r.GameState.EliminatedPlayers {
-		if r.GameState.EliminatedPlayers[username] {
-			eliminated = append(eliminated, username)
-		}
-	}
-
-	if len(eliminated) > 0 {
-		log.Printf("Eliminated players in room %s: %v", r.ID, eliminated)
-		r.BroadcastMessage("players_eliminated", map[string]interface{}{
-			"eliminated_players": eliminated,
-			"reason":             "wrong_answer",
-		})
 	}
 }

@@ -12,7 +12,7 @@ const (
 	writeWait      = 5 * time.Second
 	pongWait       = 60 * time.Second
 	pingPeriod     = 54 * time.Second
-	maxMessageSize = 512 * 1024
+	maxMessageSize = 4 * 1024
 )
 
 // ReadPump handles incoming messages from the client
@@ -24,11 +24,15 @@ func (c *Client) ReadPump() {
 		}
 		// Unregister triggers cleanup
 		if c.Room != nil {
-			c.Room.Unregister <- c
+			select {
+			case c.Room.Unregister <- c:
+			case <-c.Room.ctx.Done():
+			}
 		}
 		c.Conn.Close()
 	}()
 
+	c.Conn.SetReadLimit(maxMessageSize)
 	c.Conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.Conn.SetPongHandler(func(string) error {
 		c.Conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -45,9 +49,15 @@ func (c *Client) ReadPump() {
 			break
 		}
 
+		if !c.ExpiresAt.IsZero() && time.Now().After(c.ExpiresAt) {
+			return
+		}
+		if !c.allowMessage(time.Now()) {
+			return
+		}
 		var msg Message
 		if err := json.Unmarshal(message, &msg); err != nil {
-			log.Printf("[WS] Invalid message from %s: %v", c.Username, err)
+			log.Printf("[WS] Invalid message from %s", c.Username)
 			continue
 		}
 
@@ -85,6 +95,9 @@ func (c *Client) WritePump() {
 			}
 
 		case <-ticker.C:
+			if !c.ExpiresAt.IsZero() && time.Now().After(c.ExpiresAt) {
+				return
+			}
 			c.writeMu.Lock()
 			c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
 			err := c.Conn.WriteMessage(websocket.PingMessage, nil)
@@ -94,4 +107,13 @@ func (c *Client) WritePump() {
 			}
 		}
 	}
+}
+
+func (c *Client) allowMessage(now time.Time) bool {
+	if c.rateStart.IsZero() || now.Sub(c.rateStart) >= time.Second {
+		c.rateStart = now
+		c.rateCount = 0
+	}
+	c.rateCount++
+	return c.rateCount <= 20
 }

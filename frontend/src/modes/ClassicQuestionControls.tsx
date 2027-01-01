@@ -1,0 +1,56 @@
+import { useState, useId, type FormEvent } from "react";
+import { Check, ChevronDown, CircleHelp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { GameState } from "@/types/game";
+
+interface Props {
+  gameState: GameState;
+  username: string;
+  onSubmitAnswer: (answer: string) => void;
+  allowChoices?: boolean;
+}
+
+// One compact, keyboard-friendly input for all classic quiz modes. Component
+// is keyed to the server round by its caller, so guesses and hints never bleed
+// into the next question. No autofocus: mobile keyboard opens only on intent.
+export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allowChoices=false}:Props){
+  const inputId=useId();
+ const [answer,setAnswer]=useState("");
+  const [assist,setAssist]=useState(false);
+  const [showHint,setShowHint]=useState(false);
+  const answered=Boolean(gameState.answered?.[username]);
+  const solo=gameState.room_type==="SINGLE";
+  const roundActive=(gameState as GameState & {round_active?:boolean}).round_active;
+  const disabled=answered || gameState.status!=="in_progress" || roundActive===false || gameState.time_remaining<=0;
+  const options=gameState.question?.options??[];
+  const region=gameState.question?.hints?.region;
+  const submit=(e:FormEvent<HTMLFormElement>)=>{
+    e.preventDefault();
+    if(disabled||!answer.trim())return;
+    onSubmitAnswer(answer.trim());setAnswer("");
+  };
+  if(answered){
+    return <div role="status" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-3 font-semibold text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5" aria-hidden="true"/> Correct! Get ready for the next round.</div>;
+  }
+  return <section className="space-y-3" aria-label="Submit your answer">
+    {solo&&(region||(allowChoices&&options.length>1))&&<div className="flex flex-wrap items-center justify-between gap-2">
+      {region&&<Button type="button" variant="ghost" className="min-h-11 gap-2 px-2" aria-expanded={showHint} onClick={()=>setShowHint(!showHint)} disabled={disabled}><CircleHelp className="w-4 h-4" aria-hidden="true"/>{showHint?"Hide region hint":"Show region hint"}</Button>}
+      {allowChoices&&options.length>1&&<Button type="button" variant="outline" aria-pressed={assist} className="min-h-11 ml-auto gap-2" onClick={()=>setAssist(!assist)} disabled={disabled}>{assist?"Type answer":"Choose an answer"}<ChevronDown className="w-4 h-4" aria-hidden="true"/></Button>}
+    </div>}
+    {solo&&showHint&&region&&<div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm"><span className="font-medium">Region:</span> {region}</div>}
+    {solo&&assist&&allowChoices&&options.length>1?
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2" role="group" aria-label="Country choices">
+        {options.map((option,index)=><Button key={option} type="button" variant="outline" disabled={disabled} onClick={()=>onSubmitAnswer(option)} className="min-h-12 h-auto justify-start gap-3 px-3 py-3 text-left whitespace-normal">
+          <span className="w-7 h-7 shrink-0 grid place-items-center rounded-md bg-muted text-xs font-semibold text-muted-foreground" aria-hidden="true">{String.fromCharCode(65+index)}</span><span>{option}</span>
+        </Button>)}
+      </div>:
+      <form onSubmit={submit} className="flex flex-col sm:flex-row gap-2">
+        <label className="sr-only" htmlFor={inputId}>Country name</label>
+        <Input id={inputId} value={answer} onChange={e=>setAnswer(e.target.value)} placeholder="Type a country name…" maxLength={100} autoComplete="off" spellCheck={false} disabled={disabled} className="h-12 min-w-0 flex-1 text-base" />
+        <Button type="submit" className="h-12 sm:min-w-[112px]" disabled={disabled||!answer.trim()}>Submit</Button>
+      </form>
+    }
+    {disabled&&<p className="text-xs text-center text-muted-foreground" role="status">Waiting for the next round…</p>}
+  </section>;
+}

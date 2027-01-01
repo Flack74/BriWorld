@@ -12,6 +12,7 @@ import {
   ImagePlus,
   Sparkles,
   Crown,
+  UserRound, UsersRound, Settings2, Shield, CalendarDays, ChevronRight,
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "@/lib/api";
@@ -21,7 +22,12 @@ import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { AvatarEditorDialog } from "@/components/AvatarEditorDialog";
 import { BannerEditorDialog } from "@/components/BannerEditorDialog";
 import { LottieRenderer } from "@/components/LottieRenderer";
+import { BriWorldNav } from "@/components/BriWorldNav";
 import type { ProfileDecoration } from "@/types/profile";
+
+const allowedProfileImageTypes = new Set(["image/png","image/jpeg","image/webp","image/gif"]);
+const validProfileImage = (file: File) => allowedProfileImageTypes.has(file.type) && file.size <= 5 * 1024 * 1024;
+const imageError = "Choose a JPEG, PNG, GIF or WebP image no larger than 5 MB.";
 
 interface ProfileData {
   username: string;
@@ -38,7 +44,7 @@ interface ProfileData {
   total_points?: number;
   rating?: number;
   rank?: string;
-  rank_tier?: string;
+  rank_tier?: string | number;
   is_placement_complete?: boolean;
   placement_matches?: number;
   total_games?: number;
@@ -47,9 +53,6 @@ interface ProfileData {
   longest_win_streak?: number;
   countries_mastered?: number;
 }
-
-const fallbackBanner =
-  "bg-[radial-gradient(circle_at_top_left,#ffb86b_0%,#ff6b4a_28%,#7d5cff_62%,#1b2438_100%)]";
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -64,6 +67,7 @@ export default function Profile() {
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [savingDecorationPreset, setSavingDecorationPreset] = useState<string | null>(null);
   const [mediaVersion, setMediaVersion] = useState(0);
+  const [tab, setTab] = useState<"overview" | "appearance">("overview");
 
   const fetchProfile = useCallback(async () => {
     try {
@@ -72,7 +76,7 @@ export default function Profile() {
         navigate("/login");
         return;
       }
-      const data = await api.getProfile();
+      const data = await api.getProfile() as ProfileData;
       setProfile(data);
       setNewUsername(data.username);
     } catch (err) {
@@ -129,8 +133,8 @@ export default function Profile() {
     e.target.value = "";
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setFlashMessage("error", "Please select an image file");
+    if (!validProfileImage(file)) {
+      setFlashMessage("error", imageError);
       return;
     }
 
@@ -145,6 +149,7 @@ export default function Profile() {
   };
 
   const handleAvatarUpload = async (file: File) => {
+    if (!validProfileImage(file)) { setFlashMessage("error", imageError); return; }
     try {
       setError("");
       const response = await api.uploadAvatar(file) as { avatar_url?: string; avatar_type?: string };
@@ -170,6 +175,7 @@ export default function Profile() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (!validProfileImage(file)) { setFlashMessage("error", imageError); return; }
     try {
       setError("");
       const response = await api.uploadBanner(file) as { banner_url?: string; banner_type?: string };
@@ -194,6 +200,7 @@ export default function Profile() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (!validProfileImage(file)) { setFlashMessage("error", imageError); return; }
     try {
       setError("");
       await api.uploadAvatarDecoration(file);
@@ -329,316 +336,93 @@ export default function Profile() {
     </div>
   );
 
+  const memberSince = profile.created_at ? new Date(profile.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" }) : "Not available";
+  const stats = [
+    { icon: Trophy, label: "Total points", value: profile.total_points || 0 },
+    { icon: Zap, label: "Wins", value: profile.total_wins || 0 },
+    { icon: Target, label: "Games played", value: profile.total_games || 0 },
+    { icon: Flame, label: "Current streak", value: profile.win_streak || 0 },
+    { icon: Flame, label: "Best streak", value: profile.longest_win_streak || 0 },
+    { icon: Sparkles, label: "Countries mastered", value: profile.countries_mastered || 0 },
+  ];
+
   return (
-    <div className="min-h-screen bg-background px-3 py-4 sm:px-6">
-      <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-10 right-8 h-56 w-56 rounded-full bg-orange-400/10 blur-3xl" />
-        <div className="absolute left-8 bottom-16 h-72 w-72 rounded-full bg-cyan-500/10 blur-3xl" />
-      </div>
-
-      <div className="relative z-10 mx-auto max-w-6xl space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Button variant="outline" size="sm" onClick={() => navigate("/lobby")}>
-            <ChevronLeft className="mr-1 h-4 w-4" />
-            Back to Lobby
-          </Button>
-          <h1 className="text-2xl font-black text-foreground sm:text-3xl">Profile Studio</h1>
-        </div>
-
-        {error && (
-          <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-500">
-            {error}
+    <div className="bw-app bw-profile-page">
+      <BriWorldNav loggedIn username={profile.username}/>
+      <main className="bw-container bw-profile-main">
+        <div className="bw-page-heading"><div><span className="bw-eyebrow"><UserRound size={16}/> YOUR PLAYER IDENTITY</span><h1>Your profile.</h1><p>Make it yours, and see how far you've come.</p></div><button type="button" className="bw-secondary" onClick={() => navigate("/lobby")}><ChevronLeft size={17}/>Back to games</button></div>
+        {error && <div className="bw-flash bw-flash-error" role="alert">{error}</div>}
+        {success && <div className="bw-flash" role="status">{success}</div>}
+        <section className="bw-profile-identity" aria-label="Profile preview">
+          <div className="bw-profile-banner">
+            {profile.banner_url ? profile.banner_type === "lottie" ?
+              <div className="absolute inset-0" style={{transform:bannerTransform,transformOrigin:"center"}}><LottieRenderer src={profile.banner_url} className="h-full w-full"/></div> :
+              <img src={withVersion(profile.banner_url)} alt="" key={withVersion(profile.banner_url)} className="absolute inset-0 h-full w-full object-cover" style={{transform:bannerTransform,transformOrigin:"center"}}/> :
+              <div className="bw-profile-fallback-banner"><span>BRIWORLD PLAYER</span><Crown size={35} strokeWidth={1.25}/></div>}
+            {bannerDecorations.map(item=>renderDecorationAsset(item,"h-40 w-72 sm:h-48 sm:w-96"))}
           </div>
-        )}
-        {success && (
-          <div className="rounded-xl border border-green-500/20 bg-green-500/10 p-3 text-sm text-green-500">
-            {success}
-          </div>
-        )}
-
-        <div className="overflow-hidden rounded-[2rem] border border-border/50 bg-card/95 shadow-2xl backdrop-blur">
-          <div className="relative h-44 sm:h-56 lg:h-72">
-            {profile.banner_url ? (
-              profile.banner_type === "lottie" ? (
-                <div className="absolute inset-0" style={{ transform: bannerTransform, transformOrigin: "center center" }}>
-                  <LottieRenderer src={profile.banner_url} className="h-full w-full" />
-                </div>
-              ) : (
-                <img
-                  src={withVersion(profile.banner_url)}
-                  alt="Profile banner"
-                  key={withVersion(profile.banner_url)}
-                  className="h-full w-full object-cover"
-                  style={{ transform: bannerTransform, transformOrigin: "center center" }}
-                />
-              )
-            ) : (
-              <div className={`h-full w-full ${fallbackBanner}`} />
-            )}
-            {bannerDecorations.map((item) => renderDecorationAsset(item, "h-40 w-72 sm:h-48 sm:w-96"))}
-            <div className="absolute inset-0 bg-gradient-to-t from-background via-background/35 to-transparent" />
-            <div className="absolute left-3 right-3 top-3 flex flex-wrap justify-end gap-2 sm:left-auto sm:right-4 sm:top-4">
-              <label className="cursor-pointer">
-                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml,application/json,.json,.avif,.svg" className="hidden" onChange={handleBannerUpload} />
-                <div className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs font-semibold text-white backdrop-blur sm:px-4 sm:text-sm">
-                  <ImagePlus className="h-4 w-4" />
-                  Upload Banner
-                </div>
-              </label>
-              {profile.banner_url && (
-                <Button
-                  variant="outline"
-                  onClick={() => setBannerEditorOpen(true)}
-                  className="border-white/15 bg-black/35 text-white hover:bg-black/50"
-                >
-                  <Edit2 className="mr-2 h-4 w-4" />
-                  Adjust
-                </Button>
-              )}
-              {profile.banner_url && (
-                <Button
-                  variant="outline"
-                  onClick={handleDeleteBanner}
-                  className="border-white/15 bg-black/35 text-white hover:bg-black/50"
-                >
-                  <X className="mr-2 h-4 w-4" />
-                  Remove
-                </Button>
-              )}
+          <div className="bw-profile-id-body">
+            <div className="bw-profile-avatar-wrap">
+              <ProfileAvatar key={withVersion(profile.avatar_url)} avatarUrl={withVersion(profile.avatar_url)} avatarAlt="Your avatar" avatarSize={112} presetId={profile.avatar_decoration_preset} customDecorationUrl={withVersion(profile.avatar_decoration_url)} decorations={avatarDecorations.map(item=>({...item,asset_url:withVersion(item.asset_url)}))} fallback={<div className="flex h-full w-full items-center justify-center text-4xl font-bold text-white">{profile.username.charAt(0).toUpperCase()}</div>}/>
             </div>
+            <div className="bw-profile-id-name"><h2>{profile.username}</h2><div><CalendarDays size={15}/><span>Member since {memberSince}</span></div></div>
+            <button type="button" className="bw-primary bw-edit-profile" onClick={()=>setTab(tab==="appearance"?"overview":"appearance")}>{tab==="appearance"?<UserRound size={18}/>:<Edit2 size={17}/>} {tab==="appearance"?"View profile":"Edit profile"}</button>
           </div>
-
-          <div className="relative z-10 px-4 pb-5 pt-4 sm:px-6 sm:pb-6 sm:pt-5 lg:-mt-20 lg:px-8 lg:pb-7 lg:pt-0">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-              <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-end sm:text-left">
-                <div className="relative shrink-0 self-center sm:self-auto">
-                  <ProfileAvatar
-                    key={withVersion(profile.avatar_url)}
-                    avatarUrl={withVersion(profile.avatar_url)}
-                    avatarAlt="Avatar"
-                    avatarSize={128}
-                    presetId={profile.avatar_decoration_preset}
-                    customDecorationUrl={withVersion(profile.avatar_decoration_url)}
-                    decorations={avatarDecorations.map((item) => ({
-                      ...item,
-                      asset_url: withVersion(item.asset_url),
-                    }))}
-                    className="mx-auto"
-                    fallback={(
-                      <div className="flex h-full w-full items-center justify-center text-5xl font-black text-white">
-                        {profile.username.charAt(0).toUpperCase()}
-                      </div>
-                    )}
-                  />
-                </div>
-
-                <div className="w-full space-y-3 text-white">
-                  <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                    <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/30 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.24em] backdrop-blur">
-                      <Crown className="h-3.5 w-3.5" />
-                      BriWorld Identity
-                    </div>
-                    {profile.avatar_url && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleDeleteAvatar}
-                        className="border-white/20 bg-black/30 text-white hover:bg-black/40"
-                      >
-                        <X className="mr-2 h-4 w-4" />
-                        Remove Avatar
-                      </Button>
-                    )}
-                  </div>
-                  {editingUsername ? (
-                    <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-                      <input
-                        type="text"
-                        value={newUsername}
-                        onChange={(e) => setNewUsername(e.target.value)}
-                        className="min-w-0 flex-1 rounded-xl border border-white/20 bg-black/35 px-4 py-2 text-sm text-white outline-none ring-0 placeholder:text-white/45 sm:flex-none"
-                        autoFocus
-                      />
-                      <Button size="sm" onClick={handleUpdateUsername}>Save</Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="border-white/20 bg-black/30 text-white hover:bg-black/40"
-                        onClick={() => {
-                          setEditingUsername(false);
-                          setNewUsername(profile.username);
-                          setError("");
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center gap-3 sm:flex-row">
-                      <h2 className="break-all text-2xl font-black sm:text-4xl">{profile.username}</h2>
-                      <button
-                        onClick={() => setEditingUsername(true)}
-                        className="rounded-full border border-white/20 bg-black/30 p-2 text-white/80 transition hover:text-white"
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap justify-center gap-2 text-xs text-white/75 sm:justify-start sm:gap-3 sm:text-sm">
-                    <span className="break-all">{profile.email || "No email"}</span>
-                    <span className="hidden sm:inline">•</span>
-                    <span>
-                      Joined{" "}
-                      {profile.created_at
-                        ? new Date(profile.created_at).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                          })
-                        : "N/A"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap justify-center gap-2 lg:justify-end">
-                <label className="cursor-pointer">
-                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleAvatarFilePick} className="hidden" />
-                  <div className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90">
-                    <Upload className="h-4 w-4" />
-                    Edit Avatar
-                  </div>
-                </label>
-                <label className="cursor-pointer">
-                  <input type="file" accept="image/*" onChange={handleDecorationUpload} className="hidden" />
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-black/35 px-4 py-2 text-sm font-semibold text-white backdrop-blur">
-                    <Sparkles className="h-4 w-4" />
-                    Custom Decoration
-                  </div>
-                </label>
-                {(profile.avatar_decoration_preset || profile.avatar_decoration_url) && (
-                  <Button
-                    variant="outline"
-                    className="border-white/15 bg-black/35 text-white hover:bg-black/50"
-                    onClick={handleDeleteDecoration}
-                  >
-                    <X className="mr-2 h-4 w-4" />
-                    Clear Decoration
-                  </Button>
-                )}
-              </div>
-            </div>
+          <div className="bw-profile-tabs" role="group" aria-label="Profile section">
+            <button type="button" aria-pressed={tab==="overview"} onClick={()=>setTab("overview")} className={tab==="overview"?"is-selected":""}>Overview</button>
+            <button type="button" aria-pressed={tab==="appearance"} onClick={()=>setTab("appearance")} className={tab==="appearance"?"is-selected":""}>Appearance &amp; identity</button>
           </div>
+        </section>
 
-          <div className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="space-y-6">
-              {profile.rating && (
-                <div className="rounded-[1.75rem] border border-primary/20 bg-gradient-to-r from-primary/15 to-accent/15 p-5">
-                  <div className="flex items-center gap-4">
-                    <div className="text-5xl">🏆</div>
-                    <div className="flex-1">
-                      <div className="text-sm text-muted-foreground">Competitive Rank</div>
-                      <div className="mt-1 flex items-center gap-3">
-                        <RankBadge rank={profile.rank} tier={profile.rank_tier} size="md" />
-                        <span className="text-2xl font-black text-foreground">{profile.rating}</span>
-                      </div>
-                      {!profile.is_placement_complete && (
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          Placement: {profile.placement_matches}/5 matches
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className={`rounded-[1.75rem] border border-primary/20 bg-gradient-to-r ${rankInfo.bgColor} p-5`}>
-                <div className="flex items-center gap-4">
-                  <div className={`text-5xl ${rankInfo.color}`}>{rankInfo.icon}</div>
-                  <div>
-                    <div className="text-sm text-muted-foreground">Legacy Rank</div>
-                    <div className={`text-2xl font-black ${rankInfo.color}`}>{rankInfo.rank}</div>
-                  </div>
-                </div>
+        {tab==="overview" ? <>
+          <div className="bw-profile-overview">
+            <section className="bw-profile-stats bw-panel">
+              <div className="bw-section-head"><div><span className="bw-eyebrow">YOUR JOURNEY</span><h2>Game statistics</h2></div><Trophy size={22} className="text-primary"/></div>
+              <div className="bw-stats-grid">
+                {stats.map(({icon:Icon,label,value})=><div className="bw-stat" key={label}><Icon size={18}/><small>{label}</small><strong>{value.toLocaleString()}</strong></div>)}
               </div>
-
-              <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
-                {[
-                  { icon: Trophy, label: "Total Points", value: profile.total_points || 0, color: "text-primary" },
-                  { icon: Zap, label: "Total Wins", value: profile.total_wins || 0, color: "text-green-500" },
-                  { icon: Target, label: "Games Played", value: profile.total_games || 0, color: "text-blue-500" },
-                  { icon: Flame, label: "Current Streak", value: profile.win_streak || 0, color: "text-orange-500" },
-                  { icon: Flame, label: "Longest Streak", value: profile.longest_win_streak || 0, color: "text-purple-500" },
-                  { icon: Sparkles, label: "Countries Mastered", value: profile.countries_mastered || 0, color: "text-cyan-500" },
-                ].map((stat) => (
-                  <div key={stat.label} className="rounded-2xl border border-border/50 bg-muted/25 p-4 text-center">
-                    <div className={`mb-2 text-3xl font-black ${stat.color}`}>{stat.value}</div>
-                    <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-                      <stat.icon className="h-4 w-4" />
-                      {stat.label}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {profile.total_games ? (
-                <div className="rounded-[1.75rem] border border-border/50 bg-card/70 p-5">
-                  <div className="text-sm text-muted-foreground">Win Rate</div>
-                  <div className="mt-2 text-5xl font-black text-primary">{winRate.toFixed(1)}%</div>
-                  <div className="mt-4 h-3 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full bg-gradient-to-r from-primary to-accent"
-                      style={{ width: `${winRate}%` }}
-                    />
-                  </div>
-                  <div className="mt-2 text-xs text-muted-foreground">
-                    {profile.total_wins} wins out of {profile.total_games} games
-                  </div>
-                </div>
-              ) : null}
-
-            </div>
-
-            <div className="space-y-6">
-              <div className="rounded-[1.75rem] border border-border/50 bg-card/70 p-5">
-                <h3 className="text-xl font-black text-foreground">Avatar Decorations</h3>
-                <div className="mt-4 space-y-3 text-sm text-muted-foreground">
-                  <p>Pick a preset theme below or upload your own transparent avatar decoration.</p>
-                  <p>Avatar editing now supports zooming out more before you save.</p>
-                  <p>Banner images and GIFs can now be scaled and repositioned with the Adjust button.</p>
-                </div>
-              </div>
-
-              <div className="rounded-[1.75rem] border border-border/50 bg-card/70 p-5">
-                <div className="grid max-h-[32rem] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3">
-                  {AVATAR_DECORATION_PRESETS.map((preset) => {
-                    const selected = profile.avatar_decoration_preset === preset.id && !profile.avatar_decoration_url;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => void handleDecorationPresetSelect(preset.id)}
-                        className={`group rounded-2xl border p-3 text-left transition ${
-                          selected
-                            ? "border-primary bg-primary/10 shadow-glow-primary"
-                            : "border-border/50 bg-muted/20 hover:border-primary/40"
-                        }`}
-                        disabled={savingDecorationPreset === preset.id}
-                      >
-                        <div className={`mb-3 flex h-16 items-center justify-center rounded-2xl bg-gradient-to-br ${preset.accent} text-3xl shadow-lg`}>
-                          {preset.emoji}
-                        </div>
-                        <div className="text-sm font-semibold text-foreground">{preset.name}</div>
-                        <div className="mt-1 text-xs text-muted-foreground capitalize">{preset.vibe}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+              <div className="bw-win-rate"><div><strong>Win rate</strong><span>{winRate.toFixed(1)}%</span></div><div className="bw-progress-track" role="progressbar" aria-label="Win rate" aria-valuenow={Math.round(winRate)} aria-valuemin={0} aria-valuemax={100}><div style={{width:`${Math.max(0,Math.min(100,winRate))}%`}}/></div><small>{profile.total_wins || 0} wins in {profile.total_games || 0} games</small></div>
+            </section>
+            <aside className="bw-rank-panel bw-panel">
+              <span className="bw-eyebrow">COMPETITIVE PLAY</span><h2>Player rank</h2>
+              <div className="bw-rank-medal"><Trophy size={32} strokeWidth={1.6}/></div>
+              {profile.rating != null ? <><strong className="bw-rank-value">{profile.rating.toLocaleString()}<small> rating</small></strong><div>{profile.rank ? <RankBadge rank={profile.rank} tier={Number(profile.rank_tier)||1} size="md"/> : <span className="text-muted-foreground">Unranked</span>}</div>{!profile.is_placement_complete && <p className="text-sm text-muted-foreground mt-2">Placement {profile.placement_matches || 0}/5 matches</p>}</> : <p className="text-muted-foreground mt-3">Play rated matches to earn a rank.</p>}
+              <div className="bw-legacy-rank"><span>{rankInfo.icon}</span><div><small>Exploration level</small><strong>{rankInfo.rank}</strong></div></div>
+              <button type="button" className="bw-secondary w-full justify-between" onClick={()=>navigate("/leaderboard")}>View leaderboard <ChevronRight size={16}/></button>
+              <button type="button" className="bw-secondary w-full justify-between mt-2" onClick={()=>navigate("/friends")}><span className="inline-flex items-center gap-2"><UsersRound size={16}/>Friends</span><ChevronRight size={16}/></button>
+            </aside>
           </div>
-        </div>
-      </div>
+        </> : <div className="bw-profile-edit">
+          <section className="bw-panel bw-identity-controls">
+            <div className="bw-section-head"><div><span className="bw-eyebrow">ACCOUNT</span><h2>Identity</h2></div><Shield size={20} className="text-primary"/></div>
+            <div className="bw-edit-row"><div><strong>Username</strong><p>{profile.username}</p></div>
+              {editingUsername ? <form className="bw-username-form" onSubmit={e=>{e.preventDefault(); void handleUpdateUsername();}}><input aria-label="Username" value={newUsername} onChange={e=>setNewUsername(e.target.value)} required maxLength={30}/><button type="submit" className="bw-primary">Save</button><button type="button" className="bw-secondary" onClick={()=>{setEditingUsername(false);setNewUsername(profile.username);setError("");}}>Cancel</button></form> : <button type="button" className="bw-secondary" onClick={()=>setEditingUsername(true)}><Edit2 size={15}/>Edit</button>}
+            </div>
+            {profile.email && <div className="bw-edit-row"><div><strong>Account email</strong><p className="break-all">{profile.email}</p><small>Only visible in your own settings.</small></div></div>}
+            <div className="bw-edit-row"><div><strong>Avatar</strong><p>JPEG, PNG, GIF or WebP · up to 5 MB.</p></div><div className="bw-edit-actions">
+              <label className="bw-secondary bw-upload-label"><Upload size={16}/>Upload<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleAvatarFilePick}/></label>
+              {profile.avatar_url && <button type="button" className="bw-secondary" onClick={handleDeleteAvatar}><X size={15}/>Remove</button>}
+            </div></div>
+            <div className="bw-edit-row"><div><strong>Profile banner</strong><p>JPEG, PNG, GIF or WebP · up to 5 MB.</p></div><div className="bw-edit-actions">
+              <label className="bw-secondary bw-upload-label"><ImagePlus size={16}/>Upload<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleBannerUpload}/></label>
+              {profile.banner_url && <><button type="button" className="bw-secondary" onClick={()=>setBannerEditorOpen(true)}><Settings2 size={16}/>Adjust</button><button type="button" className="bw-secondary" onClick={handleDeleteBanner}><X size={15}/>Remove</button></>}
+            </div></div>
+            <div className="bw-edit-row"><div><strong>Custom avatar decoration</strong><p>Transparent PNG, GIF or WebP · up to 5 MB.</p></div><div className="bw-edit-actions">
+              <label className="bw-secondary bw-upload-label"><Sparkles size={16}/>Upload<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleDecorationUpload}/></label>
+              {(profile.avatar_decoration_preset || profile.avatar_decoration_url) && <button type="button" className="bw-secondary" onClick={handleDeleteDecoration}><X size={15}/>Clear</button>}
+            </div></div>
+          </section>
+          <section className="bw-panel">
+            <div className="bw-section-head"><div><span className="bw-eyebrow">MAKE IT YOURS</span><h2>Avatar decorations</h2><p className="text-sm text-muted-foreground mt-1">Choose a preset. Your profile preview updates when it's saved.</p></div><Sparkles size={21} className="text-primary"/></div>
+            <div className="bw-preset-grid">
+              {AVATAR_DECORATION_PRESETS.map(preset=>{
+                const selected=profile.avatar_decoration_preset===preset.id&&!profile.avatar_decoration_url;
+                return <button key={preset.id} type="button" aria-pressed={selected} className={"bw-preset"+(selected?" is-selected":"")} disabled={savingDecorationPreset===preset.id} onClick={()=>void handleDecorationPresetSelect(preset.id)}><span className={`bw-preset-art bg-gradient-to-br ${preset.accent}`}>{preset.emoji}</span><strong>{preset.name}</strong><small>{preset.vibe}</small>{selected&&<span className="bw-preset-selected">Selected</span>}</button>;
+              })}
+            </div>
+          </section>
+        </div>}
+      </main>
 
       <AvatarEditorDialog
         open={avatarEditorOpen}

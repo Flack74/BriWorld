@@ -1,3 +1,4 @@
+import type {PartyAction} from "@/modes/party/types";
 import type { GameState, RoomUpdate, AnswerSubmittedPayload } from "./game";
 
 /**
@@ -23,6 +24,7 @@ export interface SubmitAnswerCommand {
   payload: {
     answer: string;
     response_time_ms?: number;
+    round_id?:number;
   };
 }
 
@@ -73,6 +75,13 @@ export interface PingCommand {
  * Union of ALL client commands (STRICT, no `any`)
  */
 export type ClientCommand =
+  | {type:"party_action";payload:{round_id:number;action:PartyAction}}
+  | {type:"paint_country";payload:{country_code:string}}
+  | {type:"set_color";payload:{color:string}}
+  | {type:"restart_game"}
+  | {type:"close_room"}
+  | {type:"toggle_spectator"}
+  | {type:"accept_promotion"}
   | SetRoundsCommand
   | StartGameCommand
   | SubmitAnswerCommand

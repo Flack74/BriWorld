@@ -1,14 +1,12 @@
 package ws
 
 import (
-	"briworld/internal/config"
-	"briworld/internal/database"
-	"briworld/internal/models"
-	"briworld/internal/utils"
 	"encoding/json"
 	"fmt"
 	"log"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -22,29 +20,6 @@ func init() {
 	go GlobalHub.Run()
 }
 
-func resolveProfileMedia(token string) (string, string) {
-	if token == "" {
-		return "", ""
-	}
-
-	claims, err := utils.ValidateJWT(token, config.Load().JWT.Secret)
-	if err != nil {
-		return "", ""
-	}
-
-	db := database.GetDB()
-	if db == nil {
-		return "", ""
-	}
-
-	var user models.User
-	if err := db.DB.Select("avatar_url", "banner_url").Where("id = ?", claims.UserID).First(&user).Error; err != nil {
-		return "", ""
-	}
-
-	return user.AvatarURL, user.BannerURL
-}
-
 func HandleWebSocket(c *websocket.Conn) {
 	roomCode := c.Query("room")
 	username := c.Query("username")
@@ -55,15 +30,20 @@ func HandleWebSocket(c *websocket.Conn) {
 	timeout := c.Query("timeout")
 	token := c.Query("token")
 
-	isAuthenticated := token != ""
+	identity, err := resolveIdentity(token, c.Query("guest_token"), username)
+	if err != nil {
+		rejectSocket(c, "session_invalid", "Your session is invalid or expired. Sign in or return to the lobby.")
+		return
+	}
+	isAuthenticated := identity.UserID != ""
 
-	if roomCode == "" || username == "" {
+	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`).MatchString(roomCode) || !validName(username) {
 		log.Println("Missing room or username")
 		c.Close()
 		return
 	}
 
-	if sessionID == "" {
+	if sessionID == "" || len(sessionID) > 128 {
 		log.Println("Missing session ID")
 		c.Close()
 		return
@@ -76,21 +56,12 @@ func HandleWebSocket(c *websocket.Conn) {
 		roomType = "SINGLE"
 	}
 
-	if gameMode == "EMOJI" {
-		log.Printf("Rejected disabled game mode EMOJI for room %s", roomCode)
-		msg := map[string]any{
-			"type": "unsupported_game_mode",
-			"payload": map[string]any{
-				"message":   "Emoji mode is temporarily disabled",
-				"game_mode": gameMode,
-			},
-		}
-		if data, err := json.Marshal(msg); err == nil {
-			c.SetWriteDeadline(time.Now().Add(10 * time.Second))
-			c.WriteMessage(websocket.TextMessage, data)
-		}
-		time.Sleep(100 * time.Millisecond)
-		c.Close()
+	if !IsSupportedMode(gameMode, roomType) {
+		rejectSocket(c, "unsupported_game_mode", "Invalid game mode or room type")
+		return
+	}
+	if strings.HasPrefix(roomCode, "PUBLIC_") && (roomType != "PUBLIC" || !strings.HasPrefix(roomCode, "PUBLIC_"+gameMode+"_") && roomCode != "PUBLIC_"+gameMode) {
+		rejectSocket(c, "room_type_mismatch", "Invalid public room")
 		return
 	}
 
@@ -99,7 +70,7 @@ func HandleWebSocket(c *websocket.Conn) {
 		if r, err := strconv.Atoi(rounds); err == nil && r > 0 {
 			if !isAuthenticated && r > 20 {
 				roundsCount = 20
-			} else {
+			} else if r <= 100 {
 				roundsCount = r
 			}
 		}
@@ -121,6 +92,7 @@ func HandleWebSocket(c *websocket.Conn) {
 	if existingRoom != nil {
 		existingRoom.mu.RLock()
 		existingMode := existingRoom.GameState.GameMode
+		existingType := existingRoom.GameState.RoomType
 		isCompleted := existingRoom.GameState.Status == "completed"
 		isEmpty := len(existingRoom.Clients) == 0
 		existingRoom.mu.RUnlock()
@@ -128,6 +100,10 @@ func HandleWebSocket(c *websocket.Conn) {
 		log.Printf("[DEBUG] Existing room: mode=%s, completed=%v, empty=%v", existingMode, isCompleted, isEmpty)
 
 		// Only validate mode if room is active (not completed or has players)
+		if existingType != "" && existingType != roomType && !(isCompleted && isEmpty) {
+			rejectSocket(c, "room_type_mismatch", "Room type does not match")
+			return
+		}
 		if existingMode != "" && existingMode != gameMode && !(isCompleted && isEmpty) {
 			log.Printf("Game mode mismatch: room %s is %s but user tried to join with %s", roomCode, existingMode, gameMode)
 			msg := map[string]any{
@@ -168,30 +144,7 @@ func HandleWebSocket(c *websocket.Conn) {
 		return
 	}
 
-	// Only check reconnection if room already existed
-	if existingRoom != nil {
-		stateManager := GetStateManager()
-		if isReconnection, _ := stateManager.CheckSessionInRoom(roomCode, sessionID); isReconnection {
-			if snapshot := stateManager.GetRoomState(roomCode); snapshot != nil {
-				// Validate game mode matches before restoring
-				if snapshot.GameState != nil && snapshot.GameState.GameMode != "" && snapshot.GameState.GameMode != gameMode {
-					log.Printf("Skipping state restore: snapshot mode %s != requested mode %s", snapshot.GameState.GameMode, gameMode)
-				} else {
-					// Reset stuck in_progress state for single player rooms
-					if snapshot.GameState != nil && snapshot.GameState.RoomType == "SINGLE" && snapshot.GameState.Status == "in_progress" && len(snapshot.Players) == 0 {
-						log.Printf("Resetting stuck room %s from in_progress to waiting", roomCode)
-						snapshot.GameState.Status = "waiting"
-						snapshot.GameState.CurrentRound = 0
-					}
-					room.RestoreFromSnapshot(snapshot)
-					log.Printf("Reconnection: Room %s state restored", roomCode)
-				}
-			}
-		}
-		go stateManager.UpdateActivity(roomCode)
-	} else {
-		log.Printf("New room created: %s", roomCode)
-	}
+	// Reconnection uses the live room and verified principal; never restore client-supplied snapshots.
 
 	room.mu.Lock()
 	if room.GameState.GameMode == "" {
@@ -218,24 +171,27 @@ func HandleWebSocket(c *websocket.Conn) {
 	}
 	if room.GameState.RoomType == "" {
 		room.GameState.RoomType = roomType
+	} else if room.GameState.RoomType != roomType {
+		room.mu.Unlock()
+		rejectSocket(c, "room_type_mismatch", "Room type does not match")
+		return
 	}
 	room.mu.Unlock()
 
-	avatarURL, bannerURL := resolveProfileMedia(token)
-
 	client := &Client{
-		ID:             uuid.New().String(),
-		Username:       username,
-		SessionID:      sessionID,
+		ID:        uuid.New().String(),
+		Username:  username,
+		SessionID: sessionID,
+		Principal: identity.Principal, UserID: identity.UserID, ExpiresAt: identity.Expires,
 		RoomID:         roomCode,
 		Conn:           c,
-		Send:           make(chan []byte, 512),
+		Send:           make(chan []byte, 96),
 		RoundsCount:    roundsCount,
 		GameMode:       gameMode,
 		RoomType:       roomType,
-		IsGuest:        sessionID != "",
-		AvatarURL:      avatarURL,
-		BannerURL:      bannerURL,
+		IsGuest:        !isAuthenticated,
+		AvatarURL:      identity.Avatar,
+		BannerURL:      identity.Banner,
 		TimeoutSeconds: timeoutSeconds,
 	}
 
@@ -264,4 +220,11 @@ func UpgradeWebSocket(c *fiber.Ctx) error {
 		return c.Next()
 	}
 	return fiber.ErrUpgradeRequired
+}
+
+func rejectSocket(c *websocket.Conn, kind, message string) {
+	data, _ := json.Marshal(Message{Type: kind, Payload: map[string]string{"message": message}})
+	c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	c.WriteMessage(websocket.TextMessage, data)
+	c.Close()
 }

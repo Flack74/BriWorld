@@ -1,18 +1,11 @@
+import type {PartySnapshot} from "@/modes/party/types";
 /* -------------------------------------------------------------------------- */
 /*                                CORE ENUMS                                  */
 /* -------------------------------------------------------------------------- */
 
 export type GameStatus = "waiting" | "in_progress" | "completed";
 
-export type GameMode =
-  | "FLAG"
-  | "WORLD_MAP"
-  | "CAPITAL_RUSH"
-  | "LAST_STANDING"
-  | "SILHOUETTE"
-  | "TEAM_BATTLE"
-  | "EMOJI"
-  | "BORDER_LOGIC"; // AUDIO reserved
+export type GameMode = "FLAG" | "WORLD_MAP" | "SILHOUETTE" | "BORDER_LOGIC" | "ATLAS_DISPATCH" | "SIGNAL_GARDEN" | "PASSPORT_MARKET" | "CASEBOOK" | "SPLIT_DECISION" | "DAILY_CIRCUIT";
 
 export type RoomType = "SINGLE" | "PRIVATE" | "PUBLIC";
 
@@ -47,6 +40,9 @@ export interface TeamBattleState {
 /* -------------------------------------------------------------------------- */
 
 export interface GameState {
+  party?:PartySnapshot;
+  round_id?: number;
+  round_active?:boolean;
   status: GameStatus;
   current_round: number;
   total_rounds: number;
@@ -97,6 +93,7 @@ export interface GameState {
 export interface Question {
   type: string;
   flag_code?: string;
+  flag_url?: string;
   country_name: string;
   country_code?: string;
   time_limit: number;
@@ -242,12 +239,23 @@ export interface GameStateSnapshot extends GameState {
 /* -------------------------------------------------------------------------- */
 
 export type WebSocketMessage =
+ | { type:"start_game_error";payload:{error:string} }
+ | { type:"connected";payload?:unknown }
+ | { type:"timer_update";payload:{round_id?:number;time_remaining:number;deadline?:number} }
+ | { type:"country_painted";payload:{painted_countries:Record<string,string>;player_colors:Record<string,string>;scores:Record<string,number>} }
+ | { type:"game_completed";payload:GameState }
+ | { type:"chat_message";payload:{player_name:string;message:string;timestamp?:number|string} }
+ | { type:"message_reaction";payload:{message_id:string;reactions:Record<string,string[]>;username:string} }
+ | { type:"session_invalid"|"room_full"|"room_type_mismatch"|"game_mode_mismatch"|"unsupported_game_mode"|"session_collision"|"redirect_spectator";payload:{message?:string;[key:string]:unknown} }
+
+  | {type:"party_state";payload:{round_id:number;version:number;time_remaining:number;state:PartySnapshot}}
+  | {type:"party_error";payload:{message:string}}
   | { type: "room_joined"; payload: StateSnapshotPayload }
   | { type: "room_update"; payload: RoomUpdatePayload }
   | { type: "state_snapshot"; payload: StateSnapshotPayload }
   | { type: "game_started"; payload: StateSnapshotPayload }
   | { type: "answer_submitted"; payload: AnswerSubmittedPayload }
-  | { type: "score_update"; payload: { scores: Record<string, number> } }
+  | { type: "score_update"; payload: { scores: Record<string, number>;round_id?:number } }
   | { type: "player_joined"; payload: PlayerEventPayload }
   | { type: "player_reconnected"; payload: PlayerEventPayload }
   | { type: "player_disconnected"; payload: PlayerDisconnectedPayload }

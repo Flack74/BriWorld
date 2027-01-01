@@ -7,13 +7,16 @@ import (
 	"briworld/internal/http"
 	"briworld/internal/keepalive"
 	"briworld/internal/mailer"
+	"briworld/internal/models"
 	"briworld/internal/redis"
 	"briworld/internal/services"
 	"briworld/internal/ws"
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -30,6 +33,9 @@ type App struct {
 
 func New() (*App, error) {
 	cfg := config.Load()
+	if cfg.Env == "production" && (len(cfg.JWT.Secret) < 32 || cfg.JWT.Secret == "change-me-in-production") {
+		return nil, fmt.Errorf("a strong JWT_SECRET is required in production")
+	}
 
 	// Database
 	gormDB, err := database.NewGorm(cfg.GetDSN())
@@ -57,6 +63,10 @@ func New() (*App, error) {
 		log.Printf("⚠️  Profile customization migrations failed: %v", err)
 	}
 
+	// Additive friends schema migration; existing accounts and historical scores are untouched.
+	if err := gormDB.DB.AutoMigrate(&models.FriendRelationship{}, &models.FriendInvitation{}); err != nil {
+		log.Printf("Friends schema unavailable: %v", err)
+	}
 	// Redis
 	if err := redis.InitRedis(cfg.Redis.Addr, cfg.Redis.Password, cfg.Redis.DB, cfg.Redis.TLS); err != nil {
 		log.Printf("⚠️  Redis unavailable: %v", err)
@@ -90,14 +100,15 @@ func New() (*App, error) {
 	// Fiber app
 	app := fiber.New(fiber.Config{
 		AppName:      "BriWorld v2.0",
+		BodyLimit:    6 * 1024 * 1024,
 		ErrorHandler: customErrorHandler,
 	})
 
 	app.Use(recover.New())
-	app.Use(logger.New())
+	app.Use(logger.New(logger.Config{Format: "${status} ${method} ${path} ${latency}\n"}))
 
 	// CORS configuration for decoupled frontend
-	allowedOrigins := getAllowedOrigins()
+	allowedOrigins := strings.Join(config.AllowedOrigins(cfg.Env), ",")
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     allowedOrigins,
 		AllowHeaders:     "Origin, Content-Type, Accept, Authorization",
@@ -133,14 +144,4 @@ func customErrorHandler(c *fiber.Ctx, err error) error {
 		code = e.Code
 	}
 	return c.Status(code).JSON(fiber.Map{"error": err.Error()})
-}
-
-// getAllowedOrigins returns CORS allowed origins based on environment
-func getAllowedOrigins() string {
-	// Production: Origins based on environment
-	if origins := os.Getenv("ALLOWED_ORIGINS"); origins != "" {
-		return origins
-	}
-	// Development: Allow localhost on common ports
-	return "http://localhost:5173"
 }

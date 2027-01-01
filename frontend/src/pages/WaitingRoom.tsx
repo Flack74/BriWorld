@@ -1,3 +1,5 @@
+import {FriendInvitePicker} from "@/components/FriendInvitePicker";
+import {GAME_MODES} from "@/constants/gameModes";
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -80,7 +82,7 @@ const WaitingRoom = () => {
     }
 
     // Private room → get code from backend
-    if (config.roomType === "PRIVATE") {
+    if (config.roomType === "PRIVATE" || config.roomType === "PUBLIC") {
       const saved = sessionStorage.getItem("currentRoomCode");
       if (saved) {
         setRoomCode(saved);
@@ -108,9 +110,7 @@ const WaitingRoom = () => {
       return;
     }
 
-    // Public room → deterministic shared ID (CRITICAL for sync)
-    const publicRoomId = `PUBLIC_${config.gameMode}`;
-    setRoomCode(publicRoomId);
+    // No room needed for other types.
   }, [config, navigate]);
 
   // Stable websocket config (prevents reconnect loops)
@@ -138,6 +138,7 @@ const WaitingRoom = () => {
   const {
     ws,
     isConnected,
+ connectionError,
     gameState,
     roomUpdate,
     startGame,
@@ -192,6 +193,7 @@ const WaitingRoom = () => {
     navigate("/lobby");
   };
 
+  if(connectionError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not join room</h1><p>{connectionError}</p><button className="rounded-md bg-primary text-primary-foreground px-4 py-2" onClick={()=>{sessionStorage.removeItem("currentRoomCode");navigate("/lobby");}}>Return to lobby</button></div></main>;
   // ---- SAFE UI GUARDS (after all hooks) ----
   if (!config) return null;
 
@@ -223,39 +225,41 @@ const WaitingRoom = () => {
   const displayOwner = roomUpdate.owner;
   const displayIsOwner = displayOwner === config.username;
   const actualGameMode = roomUpdate.game_mode || config.gameMode;
+  const modeTitle=Object.values(GAME_MODES).find(m=>m.id===actualGameMode)?.title||actualGameMode;
   const playerBanners = roomUpdate.player_banners || {};
   const playerAvatars = roomUpdate.player_avatars || {};
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-background flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:py-10 overflow-y-auto">
       <Button
         variant="outline"
         size="sm"
-        className="absolute top-4 left-4"
+        className="self-start w-auto min-h-11 mb-4 sm:mb-2"
         onClick={() => setShowLeaveDialog(true)}
       >
         <ChevronLeft className="w-4 h-4" />
         Back
       </Button>
 
-      <div className="w-full max-w-2xl p-8 rounded-2xl bg-muted/30">
-        <div className="text-center mb-6">
-          <Users className="w-8 h-8 text-primary mx-auto mb-2" />
-          <h1 className="text-2xl font-bold">Waiting Room</h1>
+      <div className="w-full max-w-2xl px-4 py-6 sm:p-7 rounded-2xl border border-border bg-card">
+        <div className="text-left mb-6">
+          <div className="flex gap-2 items-center text-muted-foreground text-xs font-semibold uppercase tracking-wider mb-2"><Users className="h-4 w-4 text-primary"/> {config.roomType==="PRIVATE"?"Private lobby":"Public lobby"}</div>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight">{modeTitle}</h1>
           <p className="text-muted-foreground">
-            {actualGameMode} • {config.roomType} Room
+            Invite a friend, then start when everyone joins.
           </p>
         </div>
 
         {config.roomType === "PRIVATE" && (
-          <div className="mb-6 p-4 bg-muted/20 rounded-xl flex justify-between items-center">
-            <span className="font-mono text-xl">{roomCode}</span>
-            <Button size="icon" onClick={handleCopyCode}>
+          <div className="mb-4 p-3 bg-muted/30 rounded-xl flex justify-between items-center border border-border">
+            <div><p className="text-xs text-muted-foreground mb-1">Room code (optional)</p><span className="font-mono font-semibold text-lg tracking-wider">{roomCode}</span></div>
+            <Button variant="outline" size="icon" className="h-11 w-11" aria-label="Copy room code" onClick={handleCopyCode}>
               {copied ? <Check /> : <Copy />}
             </Button>
           </div>
         )}
 
+        {config.roomType==="PRIVATE" && displayIsOwner && localStorage.getItem("token") && <div className="mb-5"><FriendInvitePicker roomCode={roomCode}/></div>}
         <div className="mb-6">
           <h2 className="font-semibold mb-3">
             Players ({displayPlayers.length}/6)
@@ -303,8 +307,8 @@ const WaitingRoom = () => {
         </div>
 
         {displayIsOwner ? (
-          <Button className="w-full" onClick={handleStartGame}>
-            Start Game
+          <Button className="w-full h-12" disabled={displayPlayers.length<2} onClick={handleStartGame}>
+            {displayPlayers.length<2?"Waiting for another player":"Start game"}
           </Button>
         ) : (
           <div className="text-center text-muted-foreground">

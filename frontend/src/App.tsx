@@ -1,22 +1,24 @@
+import {lazy,Suspense} from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "@/contexts/ThemeContext";
-import Home from "./pages/Home";
-import Login from "./pages/Login";
-import Register from "./pages/Register";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import About from "./pages/About";
-import Lobby from "./pages/Lobby";
-import Profile from "./pages/Profile";
-import Leaderboard from "./pages/Leaderboard";
-import WaitingRoom from "./pages/WaitingRoom";
-import Game from "./pages/Game";
-import Settings from "./pages/Settings";
-import NotFound from "./pages/NotFound";
+const Home=lazy(()=>import("./pages/Home"));
+const Login=lazy(()=>import("./pages/Login"));
+const Register=lazy(()=>import("./pages/Register"));
+const ForgotPassword=lazy(()=>import("./pages/ForgotPassword"));
+const ResetPassword=lazy(()=>import("./pages/ResetPassword"));
+const About=lazy(()=>import("./pages/About"));
+const Lobby=lazy(()=>import("./pages/Lobby"));
+const Profile=lazy(()=>import("./pages/Profile"));
+const Friends=lazy(()=>import("./pages/Friends"));
+const Leaderboard=lazy(()=>import("./pages/Leaderboard"));
+const WaitingRoom=lazy(()=>import("./pages/WaitingRoom"));
+const Game=lazy(()=>import("./pages/Game"));
+const Settings=lazy(()=>import("./pages/Settings"));
+const NotFound=lazy(()=>import("./pages/NotFound"));
 const queryClient = new QueryClient();
 
 const App = () => (
@@ -26,7 +28,7 @@ const App = () => (
         <Toaster />
         <Sonner />
         <BrowserRouter>
-          <Routes>
+          <Suspense fallback={<main role="status" className="min-h-[100dvh] grid place-items-center text-muted-foreground">Loading BriWorld…</main>}><Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/register" element={<Register />} />
@@ -35,12 +37,13 @@ const App = () => (
             <Route path="/about" element={<About />} />
             <Route path="/lobby" element={<Lobby />} />
             <Route path="/profile" element={<Profile />} />
+ <Route path="/friends" element={<Friends />} />
             <Route path="/leaderboard" element={<Leaderboard />} />
             <Route path="/waiting" element={<WaitingRoom />} />
             <Route path="/game" element={<Game />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="*" element={<NotFound />} />
-          </Routes>
+          </Routes></Suspense>
         </BrowserRouter>
       </TooltipProvider>
     </ThemeProvider>

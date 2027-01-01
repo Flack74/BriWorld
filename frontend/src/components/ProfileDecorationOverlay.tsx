@@ -156,7 +156,7 @@ function BaseFrame({ theme }: { theme: ThemeDefinition }) {
       { rotate: -10, opacity: 0.24 },
       { rotate: 12, opacity: 0.62, duration: 2.4, repeat: -1, yoyo: true, ease: "sine.inOut" },
     );
-    return () => tween.kill();
+    return () => { tween.kill(); };
   }, []);
 
   return (

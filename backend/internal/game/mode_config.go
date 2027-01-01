@@ -39,22 +39,6 @@ var modeConfigs = map[GameMode]ModeConfig{
 		SupportsMultiple: true,
 	},
 
-	ModeEmoji: {
-		IsTimed:          true,
-		DefaultTimeout:   15,
-		QuestionType:     QuestionEmojiGuess,
-		MinPlayers:       1,
-		SupportsMultiple: true,
-	},
-
-	ModeLastStanding: {
-		IsTimed:          true,
-		DefaultTimeout:   15,
-		QuestionType:     QuestionFlagGuess,
-		MinPlayers:       1,
-		SupportsMultiple: true,
-	},
-
 	ModeBorderLogic: {
 		IsTimed:          true,
 		DefaultTimeout:   20,

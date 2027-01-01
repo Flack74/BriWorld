@@ -8,124 +8,101 @@ import (
 	"encoding/json"
 	"log"
 	"strings"
+	"time"
 )
 
 // HandleAnswer processes a player's answer submission.
 func (r *Room) HandleAnswer(client *Client, payload interface{}) {
-	// Spectators cannot answer
-	if client.IsSpectator {
+	data, err := json.Marshal(payload)
+	if err != nil {
 		return
 	}
-
-	r.mu.Lock()
-
-	if !r.GameState.RoundActive {
-		r.mu.Unlock()
-		return
-	}
-
-	if r.GameState.Question == nil {
-		r.mu.Unlock()
-		return
-	}
-
-	data, _ := json.Marshal(payload)
 	var answerData struct {
-		Answer string `json:"answer"`
+		Answer  string `json:"answer"`
+		RoundID uint64 `json:"round_id"`
 	}
-	json.Unmarshal(data, &answerData)
-
+	if json.Unmarshal(data, &answerData) != nil {
+		return
+	}
 	answer := strings.TrimSpace(answerData.Answer)
-	correctAnswer := r.GameState.Question.CountryName
-	timeRemaining := r.GameState.TimeRemaining
-
-	r.mu.Unlock()
-
-	// Validate answer using fuzzy matching
-	isCorrect := utils.FuzzyMatch(answer, correctAnswer, 2)
-
+	if answer == "" || len(answer) > 128 {
+		return
+	}
 	r.mu.Lock()
-
-	// If wrong answer, just ignore it and let player keep trying
+	// Test callers without a principal are internal. Every live socket is bound
+	// to the member map and the server-issued round identifier.
+	if client.IsSpectator || (client.Principal != "" && (!r.Clients[client] || answerData.RoundID != r.roundEpoch)) || r.roundEnding || !r.GameState.RoundActive || r.GameState.Question == nil || r.GameState.Answered[client.Username] {
+		r.mu.Unlock()
+		return
+	}
+	correctAnswer := r.GameState.Question.CountryName
+	targetCode := r.GameState.Question.CountryCode
+	isCorrect := false
+	if code, _ := game.Data.FindCountryByName(answer); code != "" {
+		isCorrect = code == targetCode
+	} else {
+		distance := 1
+		if len(correctAnswer) >= 8 && len(answer) >= 6 {
+			distance = 2
+		}
+		isCorrect = utils.FuzzyMatch(answer, correctAnswer, distance)
+	}
+	gameMode := r.GameState.GameMode
+	epoch := r.roundEpoch
 	if !isCorrect {
 		r.mu.Unlock()
-		return
-	}
-
-	// Only process correct answers
-	// Only count first correct answer
-	if r.GameState.Answered[client.Username] {
-		r.mu.Unlock()
+		r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": false, "player": client.Username})
 		return
 	}
 	r.GameState.Answered[client.Username] = true
-
-	// Calculate points based on time remaining (100 to 25 points)
-	pointsEarned := 0
-	if timeRemaining > 0 {
-		pointsEarned = 25 + (timeRemaining * 5)
-		if pointsEarned > 100 {
-			pointsEarned = 100
-		}
-	} else {
-		pointsEarned = 50 // Default for untimed modes
+	points := 25 + r.GameState.TimeRemaining*5
+	if points > 100 {
+		points = 100
 	}
-
-	r.GameState.Scores[client.Username] += pointsEarned
-	currentScore := r.GameState.Scores[client.Username]
+	if points < 25 {
+		points = 25
+	}
+	r.GameState.Scores[client.Username] += points
+	score := r.GameState.Scores[client.Username]
 	scores := cloneStringIntMap(r.GameState.Scores)
-
-	log.Printf("Player %s answered correctly in room %s (+%d points)",
-		client.Username, r.ID, pointsEarned)
-
-	r.mu.Unlock()
-
-	// Broadcast correct answer to all players
-	r.BroadcastMessage("answer_submitted", map[string]interface{}{
-		"is_correct":    true,
-		"player":        client.Username,
-		"country_name":  correctAnswer,
-		"points_earned": pointsEarned,
-	})
-
-	// Broadcast score update to all players
-	r.BroadcastMessage("score_update", map[string]interface{}{
-		"username": client.Username,
-		"score":    currentScore,
-		"scores":   scores,
-	})
-	r.BroadcastStateSnapshot()
-
-	// For FLAG and LAST_STANDING, end round immediately after correct answer
-	r.mu.RLock()
-	gameMode := r.GameState.GameMode
-	roomType := r.GameState.RoomType
-	r.mu.RUnlock()
-
-	// FLAG_QUIZ is an alias for FLAG mode
-	if gameMode == "FLAG" || gameMode == "FLAG_QUIZ" {
-		log.Printf("Correct answer submitted in room %s by %s, ending round", r.ID, client.Username)
-		r.EndRound()
-	} else if gameMode == "LAST_STANDING" {
-		// In single player, end round immediately
-		if roomType == "SINGLE" {
-			log.Printf("Correct answer in SINGLE Last Standing, ending round")
-			r.EndRound()
-		}
-		// In multiplayer, wait for all players to answer or timer to expire
+	// Flag is first-answer wins: stop exactly once under lock.
+	end := gameMode == "FLAG" || gameMode == "FLAG_QUIZ" || r.allActiveDecidedLocked()
+	// Mark first-answer winner immediately. End-round checks the epoch and still
+	// transitions the round exactly once using a separate closed marker.
+	if end {
+		r.roundEnding = true
 	}
+	r.mu.Unlock()
+	r.SendToClient(client, "answer_submitted", map[string]interface{}{"is_correct": true, "player": client.Username, "country_name": correctAnswer, "country_code": targetCode, "points_earned": points})
+	r.BroadcastMessage("score_update", map[string]interface{}{"username": client.Username, "score": score, "scores": scores, "round_id": epoch})
+	r.BroadcastStateSnapshot()
+	if end {
+		go r.endRoundEpoch(epoch)
+	}
+}
+func (r *Room) allActiveDecidedLocked() bool {
+	count := 0
+	for c := range r.Clients {
+		if c.IsSpectator {
+			continue
+		}
+		count++
+		if !r.GameState.Answered[c.Username] {
+			return false
+		}
+	}
+	return count > 0
 }
 
 // HandleMapPaint processes country painting in WORLD_MAP mode.
 func (r *Room) HandleMapPaint(client *Client, payload interface{}) {
-	// Spectators cannot paint
+	r.mu.Lock()
 	if client.IsSpectator {
+		r.mu.Unlock()
 		return
 	}
 
-	r.mu.Lock()
-
-	if r.GameState.GameMode != "WORLD_MAP" {
+	if r.GameState.GameMode != "WORLD_MAP" || (client.Principal != "" && (!r.Clients[client] || r.roundEnding || !r.GameState.RoundActive || r.GameState.Status != "in_progress")) {
 		r.mu.Unlock()
 		return
 	}
@@ -137,6 +114,10 @@ func (r *Room) HandleMapPaint(client *Client, payload interface{}) {
 	json.Unmarshal(data, &paintData)
 
 	input := strings.TrimSpace(paintData.CountryCode)
+	if input == "" || len(input) > 128 {
+		r.mu.Unlock()
+		return
+	}
 
 	// Try to find country by name first
 	countryCode, countryName := game.Data.FindCountryByName(input)
@@ -169,16 +150,18 @@ func (r *Room) HandleMapPaint(client *Client, payload interface{}) {
 
 	log.Printf("Player %s painted %s (%s) in room %s", client.Username, countryName, countryCode, r.ID)
 
-	// Sync to Redis
-	if redisClient.Client != nil {
-		ctx := context.Background()
-		redisClient.PaintCountry(ctx, r.ID, countryCode, client.Username)
-	}
-
 	paintedCountries := cloneStringStringMap(r.GameState.PaintedCountries)
 	playerColors := cloneStringStringMap(r.GameState.PlayerColors)
 	scores := cloneStringIntMap(r.GameState.Scores)
+	complete := len(paintedCountries) >= game.Data.GetTotalCountries() && game.Data.GetTotalCountries() > 0
 	r.mu.Unlock()
+
+	// Sync to Redis
+	if redisClient.Client != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		redisClient.PaintCountry(ctx, r.ID, countryCode, client.Username)
+	}
 
 	// Broadcast paint event
 	r.BroadcastMessage("country_painted", map[string]interface{}{
@@ -190,4 +173,7 @@ func (r *Room) HandleMapPaint(client *Client, payload interface{}) {
 		"scores":            scores,
 	})
 	r.BroadcastStateSnapshot()
+	if complete {
+		r.EndGame()
+	}
 }

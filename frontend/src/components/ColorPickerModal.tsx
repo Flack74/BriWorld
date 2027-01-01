@@ -37,9 +37,9 @@ export const ColorPickerModal = ({
 
   return (
     <Dialog open={open} modal={true}>
-      <DialogContent className="sm:max-w-md p-0 overflow-hidden border-0 bg-transparent shadow-none" hideClose>
-        <div className="glass-card-strong rounded-3xl p-8">
-          <DialogHeader className="mb-6">
+      <DialogContent className="w-[calc(100vw-24px)] max-w-md max-h-[calc(100dvh-24px)] overflow-y-auto p-0 border border-border bg-card shadow-lg rounded-2xl" hideClose>
+        <div className="rounded-2xl p-4 sm:p-6">
+          <DialogHeader className="mb-4">
             <div className="flex items-center justify-center gap-3 mb-2">
               <span className="text-3xl">🎨</span>
               <DialogTitle className="font-display text-2xl font-bold text-foreground">
@@ -58,7 +58,7 @@ export const ColorPickerModal = ({
             )}
           </DialogHeader>
 
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 min-[400px]:grid-cols-4 gap-2">
             {colors.map((colorOption) => (
               <button
                 key={colorOption.name}
@@ -66,15 +66,15 @@ export const ColorPickerModal = ({
                 onMouseEnter={() => setHoveredColor(colorOption.color)}
                 onMouseLeave={() => setHoveredColor(null)}
                 disabled={takenColors.includes(colorOption.color)}
-                className={`group relative flex flex-col items-center gap-2 p-3 rounded-2xl transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-primary/20 ${
+                className={`group relative flex flex-col items-center gap-2 p-2 rounded-xl border border-border min-w-0 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40 ${
                   takenColors.includes(colorOption.color) 
                     ? 'opacity-40 cursor-not-allowed' 
-                    : 'hover:scale-110'
+                    : 'hover:bg-muted'
                 }`}
               >
                 {/* Color circle */}
                 <div
-                  className="w-14 h-14 rounded-full shadow-lg transition-all duration-300 group-hover:shadow-xl flex items-center justify-center ring-4 ring-transparent group-hover:ring-white/50"
+                  className="w-11 h-11 rounded-full flex items-center justify-center ring-2 ring-transparent group-hover:ring-primary/30"
                   style={{ 
                     backgroundColor: colorOption.color,
                     boxShadow: hoveredColor === colorOption.color 

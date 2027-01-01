@@ -31,8 +31,7 @@ export const useGameAutoStart = ({
     const autoStartModes = [
       "FLAG",
       "SILHOUETTE",
-      "EMOJI",
-      "LAST_STANDING",
+      "ATLAS_DISPATCH","SIGNAL_GARDEN","PASSPORT_MARKET","CASEBOOK","DAILY_CIRCUIT",
       "BORDER_LOGIC",
     ];
 

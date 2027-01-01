@@ -1,7 +1,10 @@
 // GameData struct + global instance
 package game
 
-import "math/rand"
+import (
+	"math/rand"
+	"sync"
+)
 
 type CountryData map[string]string
 
@@ -12,6 +15,7 @@ type GameData struct {
 	CountryKeys      []string
 	CountryNameIndex map[string]string
 	Rng              *rand.Rand
+	rngMu            sync.Mutex
 }
 
 const (

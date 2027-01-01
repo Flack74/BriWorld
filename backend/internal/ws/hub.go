@@ -6,19 +6,16 @@ import (
 )
 
 func getMaxPlayersForMode(mode string) int {
-	if mode == "TEAM_BATTLE" {
-		return 10
-	}
 	return 6
 }
 
 type Hub struct {
-	rooms           map[string]*Room
-	register        chan *Client
-	unregister      chan *Client
-	mu              sync.RWMutex
+	rooms            map[string]*Room
+	register         chan *Client
+	unregister       chan *Client
+	mu               sync.RWMutex
 	publicRoomsCache []map[string]interface{}
-	lastCacheTime   int64
+	lastCacheTime    int64
 }
 
 func NewHub() *Hub {
@@ -57,6 +54,9 @@ func (h *Hub) GetOrCreateRoom(roomCode string) *Room {
 
 	room, exists := h.rooms[roomCode]
 	if !exists {
+		if len(h.rooms) >= 200 {
+			return nil
+		}
 		room = NewRoom(roomCode)
 		h.rooms[roomCode] = room
 		go room.Run()
@@ -113,7 +113,7 @@ func (h *Hub) GetPublicRooms(gameMode string) []map[string]interface{} {
 				playerCount++
 			}
 		}
-		
+
 		if room.GameState.RoomType == "PUBLIC" &&
 			(isWaiting || isInProgress) &&
 			playerCount > 0 &&

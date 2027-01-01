@@ -6,9 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log"
 	"mime/multipart"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,10 +30,6 @@ type AvatarHandler struct {
 	cld *cloudinary.Cloudinary
 }
 
-func (h *AvatarHandler) ensureProfileSchema() error {
-	return database.MigrateProfileCustomization(h.db)
-}
-
 func NewAvatarHandler(db *database.GormDB) *AvatarHandler {
 	var cld *cloudinary.Cloudinary
 	var err error
@@ -38,7 +39,7 @@ func NewAvatarHandler(db *database.GormDB) *AvatarHandler {
 	if cloudinaryURL != "" {
 		cld, err = cloudinary.NewFromURL(cloudinaryURL)
 		if err != nil {
-			log.Printf("Warning: Failed to initialize Cloudinary from URL: %v", err)
+			log.Printf("Warning: Cloudinary URL configuration invalid")
 		}
 	}
 
@@ -54,7 +55,7 @@ func NewAvatarHandler(db *database.GormDB) *AvatarHandler {
 		if cloudName != "" && apiKey != "" && apiSecret != "" {
 			cld, err = cloudinary.NewFromParams(cloudName, apiKey, apiSecret)
 			if err != nil {
-				log.Printf("Warning: Failed to initialize Cloudinary from params: %v", err)
+				log.Printf("Warning: Cloudinary configuration invalid")
 			}
 		}
 	}
@@ -78,51 +79,44 @@ func (h *AvatarHandler) parseUserID(c *fiber.Ctx) (uuid.UUID, error) {
 	}
 }
 
-func validateImageFile(file *multipart.FileHeader, maxSize int64) error {
-	if file.Size > maxSize {
-		return fmt.Errorf("file size must be less than %dMB", maxSize/(1024*1024))
+// Limit upload bytes and dimensions before storage. SVG, HTML and arbitrary
+// animation JSON are intentionally unsupported; extension alone is not evidence.
+func validateAssetFile(file *multipart.FileHeader, allowed map[string]bool) (string, string, error) {
+	if file.Size <= 0 || file.Size > 5*1024*1024 {
+		return "", "", fmt.Errorf("choose an image smaller than 5 MB")
 	}
-
-	filename := strings.ToLower(file.Filename)
-	allowedExts := []string{".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".svg"}
-	for _, ext := range allowedExts {
-		if strings.HasSuffix(filename, ext) {
-			return nil
+	src, err := file.Open()
+	if err != nil {
+		return "", "", fmt.Errorf("invalid image")
+	}
+	defer src.Close()
+	var head [512]byte
+	n, _ := io.ReadFull(src, head[:])
+	mime := http.DetectContentType(head[:n])
+	ext := strings.ToLower(filepath.Ext(file.Filename))
+	expected := map[string]string{".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}[ext]
+	if expected == "" || expected != mime {
+		return "", "", fmt.Errorf("choose a valid JPEG, PNG, GIF or WebP image")
+	}
+	if _, err = src.Seek(0, io.SeekStart); err != nil {
+		return "", "", fmt.Errorf("invalid image")
+	}
+	if mime == "image/webp" {
+		// WebP is validated by Cloudinary's image decoding; no raw local WebP fallback.
+	} else {
+		cfg, _, err := image.DecodeConfig(src)
+		if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 4096 || cfg.Height > 4096 || int64(cfg.Width)*int64(cfg.Height) > 16000000 {
+			return "", "", fmt.Errorf("invalid image or dimensions exceed limit")
 		}
 	}
-
-	return fmt.Errorf("only JPG, PNG, WebP, GIF, AVIF, and SVG files are allowed")
-}
-
-func detectAssetKind(file *multipart.FileHeader) (string, int64, string, error) {
-	contentType := strings.ToLower(file.Header.Get("Content-Type"))
-	ext := strings.ToLower(filepath.Ext(file.Filename))
-
-	if ext == ".json" || strings.Contains(contentType, "json") {
-		return "lottie", 5 * 1024 * 1024, "raw", nil
+	kind := "image"
+	if mime == "image/gif" {
+		kind = "gif"
 	}
-	if ext == ".gif" || strings.Contains(contentType, "gif") {
-		return "gif", 25 * 1024 * 1024, "image", nil
+	if !allowed[kind] {
+		return "", "", fmt.Errorf("image type is not allowed")
 	}
-	if strings.HasPrefix(contentType, "image/") || ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp" || ext == ".avif" || ext == ".svg" {
-		return "image", 15 * 1024 * 1024, "image", nil
-	}
-
-	return "", 0, "", fmt.Errorf("unsupported asset type")
-}
-
-func validateAssetFile(file *multipart.FileHeader, allowed map[string]bool) (string, string, error) {
-	assetType, maxSize, resourceType, err := detectAssetKind(file)
-	if err != nil {
-		return "", "", err
-	}
-	if !allowed[assetType] {
-		return "", "", fmt.Errorf("asset type %s is not allowed here", assetType)
-	}
-	if file.Size > maxSize {
-		return "", "", fmt.Errorf("file size exceeds limit for %s", assetType)
-	}
-	return assetType, resourceType, nil
+	return kind, "image", nil
 }
 
 func (h *AvatarHandler) uploadToCloudinary(file *multipart.FileHeader, publicID, folder, resourceType string) (string, error) {
@@ -148,6 +142,9 @@ func (h *AvatarHandler) uploadToCloudinary(file *multipart.FileHeader, publicID,
 		return "", err
 	}
 
+	if safeProfileImageURL(uploadResult.SecureURL) == "" {
+		return "", fmt.Errorf("upload returned invalid image URL")
+	}
 	return uploadResult.SecureURL, nil
 }
 
@@ -177,16 +174,19 @@ func (h *AvatarHandler) uploadAsset(file *multipart.FileHeader, publicID, folder
 		if err == nil {
 			return url, "cloudinary", nil
 		}
-		log.Printf("Warning: cloudinary upload failed, falling back to local storage: %v", err)
+		return "", "", fmt.Errorf("upload service unavailable")
 	}
 
+	if os.Getenv("ENV") != "development" || strings.EqualFold(filepath.Ext(file.Filename), ".webp") {
+		return "", "", fmt.Errorf("upload service unavailable")
+	}
 	cleanFolder := strings.TrimPrefix(filepath.Clean(folder), "/")
 	diskDir := filepath.Join("uploads", cleanFolder)
 	if err := os.MkdirAll(diskDir, 0o755); err != nil {
 		return "", "", fmt.Errorf("failed to create upload directory")
 	}
 
-	filename := fmt.Sprintf("%d%s", time.Now().UnixNano(), strings.ToLower(filepath.Ext(file.Filename)))
+	filename := uuid.NewString() + strings.ToLower(filepath.Ext(file.Filename))
 	diskPath := filepath.Join(diskDir, filename)
 	if err := saveUploadedFile(file, diskPath); err != nil {
 		return "", "", err
@@ -217,13 +217,6 @@ func (h *AvatarHandler) createProfileAsset(userID uuid.UUID, kind, assetType str
 
 // UploadAvatar handles avatar file upload to Cloudinary
 func (h *AvatarHandler) UploadAvatar(c *fiber.Ctx) error {
-	if err := h.ensureProfileSchema(); err != nil {
-		log.Printf("Error ensuring profile schema before avatar upload: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "Profile schema migration failed",
-		})
-	}
-
 	userID, err := h.parseUserID(c)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -323,11 +316,6 @@ func (h *AvatarHandler) DeleteAvatar(c *fiber.Ctx) error {
 }
 
 func (h *AvatarHandler) UploadBanner(c *fiber.Ctx) error {
-	if err := h.ensureProfileSchema(); err != nil {
-		log.Printf("Error ensuring profile schema before banner upload: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Profile schema migration failed"})
-	}
-
 	userID, err := h.parseUserID(c)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid user ID"})
@@ -339,9 +327,8 @@ func (h *AvatarHandler) UploadBanner(c *fiber.Ctx) error {
 	}
 
 	assetType, resourceType, err := validateAssetFile(file, map[string]bool{
-		"image":  true,
-		"gif":    true,
-		"lottie": true,
+		"image": true,
+		"gif":   true,
 	})
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -356,7 +343,7 @@ func (h *AvatarHandler) UploadBanner(c *fiber.Ctx) error {
 	)
 	if err != nil {
 		log.Printf("Error uploading banner: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": fmt.Sprintf("Banner upload failed: %v", err)})
+		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{"error": "Banner upload unavailable"})
 	}
 
 	if err := h.db.DB.Model(&models.User{}).Where("id = ?", userID).Updates(map[string]any{
@@ -364,7 +351,7 @@ func (h *AvatarHandler) UploadBanner(c *fiber.Ctx) error {
 		"banner_type": assetType,
 	}).Error; err != nil {
 		log.Printf("Error updating banner metadata: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": fmt.Sprintf("Failed to save banner metadata: %v", err)})
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save banner metadata"})
 	}
 
 	h.createProfileAsset(userID, "banner", assetType, file, bannerURL, publicID, resourceType, provider, map[string]any{
@@ -406,11 +393,6 @@ func (h *AvatarHandler) DeleteBanner(c *fiber.Ctx) error {
 }
 
 func (h *AvatarHandler) UploadAvatarDecoration(c *fiber.Ctx) error {
-	if err := h.ensureProfileSchema(); err != nil {
-		log.Printf("Error ensuring profile schema before decoration upload: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Profile schema migration failed"})
-	}
-
 	userID, err := h.parseUserID(c)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid user ID"})
@@ -422,9 +404,8 @@ func (h *AvatarHandler) UploadAvatarDecoration(c *fiber.Ctx) error {
 	}
 
 	assetType, resourceType, err := validateAssetFile(file, map[string]bool{
-		"image":  true,
-		"gif":    true,
-		"lottie": true,
+		"image": true,
+		"gif":   true,
 	})
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
@@ -488,11 +469,6 @@ func (h *AvatarHandler) DeleteAvatarDecoration(c *fiber.Ctx) error {
 }
 
 func (h *AvatarHandler) ListProfileAssets(c *fiber.Ctx) error {
-	if err := h.ensureProfileSchema(); err != nil {
-		log.Printf("Error ensuring profile schema before assets list: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Profile schema migration failed"})
-	}
-
 	userID, err := h.parseUserID(c)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid user ID"})
@@ -507,68 +483,7 @@ func (h *AvatarHandler) ListProfileAssets(c *fiber.Ctx) error {
 }
 
 func (h *AvatarHandler) UploadProfileAsset(c *fiber.Ctx) error {
-	if err := h.ensureProfileSchema(); err != nil {
-		log.Printf("Error ensuring profile schema before asset upload: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Profile schema migration failed"})
-	}
-
-	userID, err := h.parseUserID(c)
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid user ID"})
-	}
-
-	file, err := c.FormFile("asset")
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "No file uploaded"})
-	}
-
-	assetType, resourceType, err := validateAssetFile(file, map[string]bool{
-		"image":  true,
-		"gif":    true,
-		"lottie": true,
-	})
-	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
-	}
-
-	kind := c.FormValue("kind", "decoration")
-	if kind == "" {
-		kind = "decoration"
-	}
-	name := c.FormValue("name", file.Filename)
-	target := c.FormValue("target", "avatar")
-	publicID := fmt.Sprintf("briworld/profile-assets/%s/%d", userID.String(), time.Now().UnixNano())
-
-	url, provider, err := h.uploadAsset(file, publicID, "briworld/profile-assets", resourceType)
-	if err != nil {
-		log.Printf("Error uploading profile asset: %v", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to upload asset"})
-	}
-
-	metadataJSON, _ := json.Marshal(map[string]any{
-		"target":            target,
-		"original_filename": file.Filename,
-	})
-
-	row := models.ProfileAsset{
-		UserID:       userID,
-		Kind:         kind,
-		AssetType:    assetType,
-		Name:         name,
-		URL:          url,
-		PublicID:     publicID,
-		ResourceType: resourceType,
-		MimeType:     file.Header.Get("Content-Type"),
-		FileSize:     file.Size,
-		Provider:     provider,
-		MetadataJSON: string(metadataJSON),
-	}
-
-	if err := h.db.DB.Create(&row).Error; err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save asset metadata"})
-	}
-
-	return c.JSON(row)
+	return c.Status(403).JSON(fiber.Map{"error": "Advanced decoration asset uploads are unavailable"})
 }
 
 func (h *AvatarHandler) DeleteProfileAsset(c *fiber.Ctx) error {
@@ -587,7 +502,7 @@ func (h *AvatarHandler) DeleteProfileAsset(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Asset not found"})
 	}
 
-	if asset.Provider == "cloudinary" && h.cld != nil && asset.PublicID != "" {
+	if asset.Provider == "cloudinary" && h.cld != nil && strings.HasPrefix(asset.PublicID, "briworld/profile-assets/"+userID.String()+"/") && asset.ResourceType == "image" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_, err := h.cld.Upload.Destroy(ctx, uploader.DestroyParams{
@@ -599,8 +514,10 @@ func (h *AvatarHandler) DeleteProfileAsset(c *fiber.Ctx) error {
 		}
 	} else if asset.Provider == "local" && strings.HasPrefix(asset.URL, "/uploads/") {
 		localPath := filepath.Clean(strings.TrimPrefix(asset.URL, "/"))
-		if err := os.Remove(localPath); err != nil && !os.IsNotExist(err) {
-			log.Printf("Warning: failed to delete local profile asset: %v", err)
+		if strings.HasPrefix(localPath, "uploads/briworld/profile-assets/") && filepath.Dir(localPath) == "uploads/briworld/profile-assets" {
+			if err := os.Remove(localPath); err != nil && !os.IsNotExist(err) {
+				log.Printf("Warning: failed to delete local profile asset: %v", err)
+			}
 		}
 	}
 

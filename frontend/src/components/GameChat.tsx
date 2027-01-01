@@ -1,8 +1,7 @@
-import { useState, useRef, useEffect } from "react";
-import { MessageCircle, Send, Smile } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import EmojiPicker, { EmojiClickData } from 'emoji-picker-react';
+import { useState, useRef, useEffect, lazy, Suspense } from "react";
+import { MessageCircle, Send, Smile, X } from "lucide-react";
+import type { EmojiClickData } from "emoji-picker-react";
+const EmojiPicker = lazy(() => import("emoji-picker-react"));
 
 interface Message {
   id: string;
@@ -26,6 +25,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reactingToMessage, setReactingToMessage] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
   
   // Mention autocomplete state
   const [showMentions, setShowMentions] = useState(false);
@@ -136,7 +136,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
   };
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if(messageListRef.current) messageListRef.current.scrollTop=messageListRef.current.scrollHeight;
   }, [messages]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -188,199 +188,44 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
     setMessageTimes(prev => [...prev.filter(time => now - time < 10000), now]);
   };
 
-  const renderAvatar = (msg: Message) => {
-    if (msg.avatarUrl) {
-      return (
-        <img
-          src={msg.avatarUrl}
-          alt={msg.sender}
-          className="h-8 w-8 shrink-0 rounded-full object-cover"
-          style={{ backgroundColor: msg.playerColor || "#6b7280" }}
-        />
-      );
-    }
-
-    return (
-      <div
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-        style={{ backgroundColor: msg.playerColor || "#6b7280" }}
-      >
-        {msg.sender.charAt(0).toUpperCase()}
-      </div>
-    );
-  };
-
+  const closePicker=()=>{setShowEmojiPicker(false);setReactingToMessage(null)};
+  const pickerOpen=showEmojiPicker||!!reactingToMessage;
   return (
-    <div className="card-elevated h-full flex flex-col overflow-hidden lg:relative">
-      {/* Header - Hidden on mobile to save space */}
-      <div className="hidden lg:flex p-2 sm:p-3 lg:p-5 items-center gap-1 sm:gap-2 lg:gap-3 border-b border-border/50">
-        <div className="w-6 h-6 sm:w-8 sm:h-8 lg:w-11 lg:h-11 rounded-lg sm:rounded-xl gradient-primary flex items-center justify-center shadow-glow-primary">
-          <MessageCircle className="w-3 h-3 sm:w-4 sm:h-4 lg:w-5 lg:h-5 text-primary-foreground" />
-        </div>
-        <div>
-          <h2 className="text-sm sm:text-base lg:text-lg font-bold text-foreground">Game Chat</h2>
-          <p className="text-[10px] sm:text-xs text-muted-foreground hidden lg:block">Chat with players</p>
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-2 space-y-2">
-        {messages.map((msg, index) => (
-          <div 
-            key={msg.id} 
-            className="animate-fade-in group"
-            style={{ animationDelay: `${index * 50}ms` }}
-          >
-            <div className="relative flex items-center gap-2 rounded-xl p-2 transition-colors hover:bg-muted/30">
-              {renderAvatar(msg)}
-              <div className="min-w-0 flex flex-1 items-center gap-2">
-                <span
-                  className="shrink-0 self-center text-sm font-semibold leading-none"
-                  style={{ color: msg.color === "correct" ? undefined : (msg.playerColor || "#fbbf24") }}
-                >
-                  {msg.sender}
-                </span>
-                <div className="min-w-0 flex-1 self-center rounded-2xl bg-muted/60 px-3 py-2 text-sm text-foreground">
-                  <p className="break-words leading-normal">{msg.text}</p>
-                </div>
-              </div>
-
-              {/* Reaction button */}
-              <button
-                type="button"
-                onClick={() => setReactingToMessage(reactingToMessage === msg.id ? null : msg.id)}
-                className="shrink-0 self-center opacity-0 text-xs text-muted-foreground transition-opacity hover:text-foreground group-hover:opacity-100"
-              >
-                <Smile className="w-3 h-3" />
-              </button>
-            </div>
-            
-            {/* Reaction Picker */}
-            {reactingToMessage === msg.id && (
-              <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4" onClick={() => setReactingToMessage(null)}>
-                <div className="bg-popover border border-border rounded-lg shadow-xl overflow-visible" onClick={(e) => e.stopPropagation()}>
-                  <EmojiPicker
-                    onEmojiClick={(emojiData) => onReactionEmojiClick(msg.id, emojiData)}
-                    width={Math.min(300, window.innerWidth - 32)}
-                    height={Math.min(400, window.innerHeight - 100)}
-                    previewConfig={{ showPreview: false }}
-                  />
-                </div>
-              </div>
-            )}
-            
-            {/* Display Reactions */}
-            {msg.reactions && Object.keys(msg.reactions).length > 0 && (
-              <div className="ml-10 mt-1 flex flex-wrap gap-1">
-                {Object.entries(msg.reactions).map(([emoji, users]) => (
-                  <button
-                    key={emoji}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-muted/50 hover:bg-muted rounded text-xs"
-                    onClick={() => handleReaction(msg.id, emoji)}
-                  >
-                    <span>{emoji}</span>
-                    <span className="text-[10px] text-muted-foreground">{users.length}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+    <section className="bw-game-chat" aria-label="Game chat">
+      <div className="bw-rail-heading"><MessageCircle size={19}/><div><strong>Game chat</strong><small>Talk with the room</small></div></div>
+      <div className="bw-chat-messages" role="log" aria-label="Room messages" aria-live="polite" ref={messageListRef}>
+        {!messages.length&&<div className="bw-rail-empty"><MessageCircle size={25}/><p>Say hello to the room.</p></div>}
+        {messages.map(msg=><div key={msg.id} className="bw-chat-message">
+          <span className="bw-chat-avatar" style={msg.playerColor?{backgroundColor:msg.playerColor}:undefined}>{msg.avatarUrl?<img src={msg.avatarUrl} alt="" onError={e=>{e.currentTarget.style.display="none";}}/>:msg.sender.charAt(0).toUpperCase()}</span>
+          <div className="bw-chat-message-content">
+            <div className="bw-chat-message-meta"><strong title={msg.sender}>{msg.sender}</strong><button type="button" className="bw-icon-button" aria-label={`React to message from ${msg.sender}`} onClick={()=>{setShowEmojiPicker(false);setReactingToMessage(reactingToMessage===msg.id?null:msg.id);}}><Smile size={15}/></button></div>
+            <p>{msg.text}</p>
+            {msg.reactions&&Object.keys(msg.reactions).length>0&&<div className="bw-chat-reactions">{Object.entries(msg.reactions).map(([emoji,users])=><button type="button" key={emoji} onClick={()=>handleReaction(msg.id,emoji)} aria-label={`React ${emoji} (${users.length})`}>{emoji} <span>{users.length}</span></button>)}</div>}
           </div>
-        ))}
-        <div ref={messagesEndRef} />
+        </div>)}
+        <div ref={messagesEndRef}/>
       </div>
-
-      <form onSubmit={handleSubmit} className="border-t border-border/50 bg-muted/30 p-2">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Input
-              ref={inputRef}
-              value={input}
-              onChange={handleInputChange}
-              onKeyDown={handleKeyDown}
-              placeholder={isChatMuted ? "Chat muted..." : "Message..."}
-              className="h-10 bg-card border-border/50 pr-12 text-sm focus-visible:ring-primary/50"
-              disabled={isChatMuted}
-            />
-            
-            {/* Mention Autocomplete Dropdown */}
-            {showMentions && filteredPlayers.length > 0 && (
-              <div className="absolute bottom-full left-0 mb-1 w-full max-w-[200px] bg-popover border border-border rounded-lg shadow-lg overflow-hidden z-[200]">
-                {filteredPlayers.map((player, index) => (
-                  <button
-                    key={player}
-                    type="button"
-                    onClick={() => selectMention(player)}
-                    className={`w-full px-3 py-2 text-left text-sm hover:bg-muted transition-colors flex items-center gap-2 ${
-                      index === selectedMentionIndex ? 'bg-muted' : ''
-                    }`}
-                  >
-                    <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-xs font-bold text-primary">
-                      {player.charAt(0).toUpperCase()}
-                    </div>
-                    <span className="text-foreground">{player}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <button 
-              type="button"
-              onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-              className="absolute right-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <Smile className="h-4 w-4" />
-            </button>
-            {showEmojiPicker && (
-              <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4" onClick={() => setShowEmojiPicker(false)}>
-                <div className="bg-popover border border-border rounded-lg shadow-xl overflow-visible" onClick={(e) => e.stopPropagation()}>
-                  <EmojiPicker
-                    onEmojiClick={onEmojiClick}
-                    width={Math.min(320, window.innerWidth - 32)}
-                    height={Math.min(450, window.innerHeight - 100)}
-                    previewConfig={{ showPreview: false }}
-                  />
-                </div>
-              </div>
-            )}
+      {pickerOpen && <div className="bw-chat-picker">
+        <div className="bw-chat-picker-head"><strong>{reactingToMessage?"React to message":"Choose an emoji"}</strong><button className="bw-icon-button" type="button" aria-label="Close emoji picker" onClick={closePicker}><X size={17}/></button></div>
+        <Suspense fallback={<div className="bw-rail-empty">Loading emoji picker…</div>}>
+          <EmojiPicker onEmojiClick={data=>reactingToMessage?onReactionEmojiClick(reactingToMessage,data):onEmojiClick(data)} width="100%" height={Math.min(300,Math.max(120,(window.visualViewport?.height??window.innerHeight)*.46))} previewConfig={{showPreview:false}}/>
+        </Suspense>
+      </div>}
+      <form className="bw-chat-compose" onSubmit={handleSubmit}>
+        {showSpamWarning&&<div className="bw-chat-warning" role="alert">Slow down a little before sending.</div>}
+        {isChatMuted&&muteEndTime&&<div className="bw-chat-warning" role="status">Chat muted for {Math.max(1,Math.ceil((muteEndTime-Date.now())/60000))} min.</div>}
+        <div className="bw-chat-input-row">
+          <div className="bw-chat-input-wrap">
+            <input ref={inputRef} aria-label="Chat message" enterKeyHint="send" autoComplete="off" value={input} onChange={handleInputChange} onKeyDown={handleKeyDown} placeholder={isChatMuted?"Chat muted…":"Message…"} disabled={isChatMuted}/>
+            {showMentions&&filteredPlayers.length>0&&<div className="bw-chat-mentions" aria-label="Mention suggestions">{filteredPlayers.map((player,index)=><button key={player} type="button" className={index===selectedMentionIndex?"is-selected":""} onClick={()=>selectMention(player)}><span>{player.charAt(0).toUpperCase()}</span>{player}</button>)}</div>}
           </div>
-          <Button 
-            type="submit" 
-            size="icon" 
-            className="h-10 w-10 shrink-0 gradient-primary shadow-glow-primary btn-primary-glow"
-            disabled={isChatMuted || !input.trim()}
-          >
-            <Send className="h-4 w-4" />
-          </Button>
+          <button type="button" className="bw-icon-button" aria-label="Choose emoji" aria-expanded={showEmojiPicker} onClick={()=>{setReactingToMessage(null);setShowEmojiPicker(!showEmojiPicker);}}><Smile size={18}/></button>
+          <button type="submit" className="bw-primary bw-chat-send" aria-label="Send message" disabled={isChatMuted||!input.trim()}><Send size={17}/></button>
         </div>
       </form>
-      
-      {/* Spam Warning Banner */}
-      {showSpamWarning && (
-        <div className="absolute bottom-full left-0 right-0 mb-1 animate-in slide-in-from-bottom duration-300">
-          <div className="bg-gradient-to-r from-orange-500 to-red-500 text-white px-2 py-1 rounded-lg shadow-lg border border-orange-300">
-            <div className="flex items-center gap-1 justify-center">
-              <span className="text-sm">⚠️</span>
-              <div className="text-center">
-                <div className="text-xs font-bold">Slow down mate, are you okay?</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-      
-      {/* Chat Mute Banner */}
-      {isChatMuted && muteEndTime && (
-        <div className="absolute bottom-full left-0 right-0 mb-1">
-          <div className="bg-gradient-to-r from-red-600 to-red-700 text-white px-2 py-1 rounded-lg shadow-lg border border-red-400">
-            <div className="flex items-center gap-1 justify-center">
-              <span className="text-sm">🔇</span>
-              <div className="text-center">
-                <div className="text-xs font-bold">Chat muted for {Math.ceil((muteEndTime - Date.now()) / 60000)} min</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
+
 };
 
 export default GameChat;

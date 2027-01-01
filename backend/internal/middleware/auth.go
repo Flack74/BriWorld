@@ -1,52 +1,40 @@
 package middleware
 
 import (
+	"briworld/internal/database"
+	"briworld/internal/models"
 	"briworld/internal/utils"
-	"log"
-	"strings"
-
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
+	"strings"
 )
 
 func AuthMiddleware(secret string) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		authHeader := c.Get("Authorization")
-		if authHeader == "" {
-			log.Printf("Auth failed: Missing authorization header")
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Missing authorization header",
-			})
+		reject := func() error { return c.Status(401).JSON(fiber.Map{"error": "Invalid or expired account token"}) }
+		parts := strings.Fields(c.Get("Authorization"))
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			return reject()
 		}
-
-		parts := strings.Split(authHeader, " ")
-		if len(parts) != 2 || parts[0] != "Bearer" {
-			log.Printf("Auth failed: Invalid authorization format")
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Invalid authorization format",
-			})
-		}
-
 		claims, err := utils.ValidateJWT(parts[1], secret)
-		if err != nil {
-			log.Printf("Auth failed: Invalid token - %v", err)
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Invalid or expired token",
-			})
+		if err != nil || claims.Email == "" {
+			return reject()
 		}
-
-		userID, err := uuid.Parse(claims.UserID)
-		if err != nil {
-			log.Printf("Auth failed: Invalid user ID format - %v", err)
-			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{
-				"error": "Invalid user ID format",
-			})
+		id, err := uuid.Parse(claims.UserID)
+		if err != nil || id == uuid.Nil {
+			return reject()
 		}
-
-		c.Locals("user_id", userID)
-		c.Locals("username", claims.Username)
-		c.Locals("email", claims.Email)
-
+		db := database.GetDB()
+		if db == nil {
+			return c.SendStatus(503)
+		}
+		var user models.User
+		if db.DB.Select("id", "username", "email", "is_active").Where("id = ? AND is_active = ?", id, true).First(&user).Error != nil || !user.IsActive || !strings.EqualFold(user.Email, claims.Email) {
+			return reject()
+		}
+		c.Locals("user_id", user.ID)
+		c.Locals("username", user.Username)
+		c.Locals("email", user.Email)
 		return c.Next()
 	}
 }

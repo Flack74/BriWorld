@@ -1,4 +1,6 @@
-import { useState, useEffect } from "react";
+import {Button} from "@/components/ui/button";
+import {isPartyMode} from "@/constants/gameModes";
+import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useToast } from "@/hooks/use-toast";
 import { useWebSocket } from "@/hooks/useWebSocket";
@@ -25,12 +27,12 @@ import { GameOverModal } from "@/components/GameOverModal";
 import { CongratsModal } from "@/components/CongratsModal";
 import { WorldMapCompletionModal } from "@/components/WorldMapCompletionModal";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
-import { WorldMapLayout } from "@/components/WorldMapLayout";
+const WorldMapLayout = lazy(()=>import("@/components/WorldMapLayout").then(m=>({default:m.WorldMapLayout})));
 import { QuizModeLayout } from "@/components/QuizModeLayout";
 import { GameConfig } from "@/types/game";
 import { getOrCreateGuestUsername } from "@/lib/guestUsername";
 
-const API_BASE = import.meta.env.VITE_API_URL;
+import {API_BASE} from "@/lib/apiBase";
 
 const getStoredConfig = (): GameConfig | null => {
   const gameMode = sessionStorage.getItem("gameMode");
@@ -61,7 +63,7 @@ const Game = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const config = (location.state as GameConfig | null) || getStoredConfig();
+  const config=useMemo(()=> (location.state as GameConfig|null)||getStoredConfig(),[location.state]);
 
   useEffect(() => {
     if (!config) {
@@ -191,10 +193,12 @@ const Game = () => {
   const {
     ws,
     isConnected,
+ connectionError,
     gameState,
     roomUpdate,
     messages,
     sendAnswer,
+    sendPartyAction,
     sendChatMessage,
     startGame,
     selectColor,
@@ -373,7 +377,7 @@ const Game = () => {
 
         if (message.type === "answer_submitted") {
           const answerData = message.payload;
-          if (answerData.is_correct && answerData.player !== config.username) {
+          if (answerData.is_correct && answerData.player !== config.username && answerData.country_name) {
             toast({
               title: `${answerData.player} guessed ${answerData.country_name}! 🎉`,
               duration: 2000,
@@ -461,6 +465,7 @@ const Game = () => {
     return () => clearTimeout(timer);
   }, [gameState, roomUpdate, isConnected, toast, navigate]);
 
+  if(connectionError) return <main className="min-h-screen grid place-items-center p-4"><div className="max-w-md rounded-xl border p-6 space-y-4"><h1 className="text-xl font-semibold">Could not join room</h1><p>{connectionError}</p><button className="rounded-md bg-primary text-primary-foreground px-4 py-2" onClick={()=>{sessionStorage.removeItem("currentRoomCode");navigate("/lobby");}}>Return to lobby</button></div></main>;
   // return guard AFTER hooks
   if (!config) {
     return null;
@@ -503,11 +508,12 @@ const Game = () => {
   if (actualGameMode === "WORLD_MAP") {
     return (
       <>
-        <WorldMapLayout
+        <Suspense fallback={<div role="status" className="p-6 text-muted-foreground">Loading map…</div>}><WorldMapLayout
           roomCode={roomCode}
           roomType={config.roomType}
           gameStats={gameStats}
           totalCountriesFound={totalCountriesFound}
+          timeRemaining={gameState?.time_remaining}
           guessedCountries={guessedCountries}
           userColor={
             gameState?.player_colors?.[config.username] || selectedColor || ""
@@ -520,7 +526,7 @@ const Game = () => {
           onLeave={() => setShowLeaveDialog(true)}
           onSubmitAnswer={handleSubmitAnswer}
           onSendMessage={sendChatMessage}
-        />
+        /></Suspense>
 
         {/* Banners */}
         <SuccessBanner show={showSuccessBanner} country={lastAnswer?.country} />
@@ -575,22 +581,29 @@ const Game = () => {
         chatMessages={chatMessages}
         onLeave={() => setShowLeaveDialog(true)}
         onSubmitAnswer={handleSubmitAnswer}
+        onPartyAction={sendPartyAction}
         onSendMessage={sendChatMessage}
       />
 
+      {isPartyMode(actualGameMode) && gameState?.party?.phase === "done" && (
+       <div className="fixed bottom-[max(16px,env(safe-area-inset-bottom))] right-4 z-30 flex gap-2 rounded-xl border bg-background p-2 shadow-lg">
+        <Button variant="outline" onClick={handleBackToLobby}>Lobby</Button>
+        <Button onClick={handlePlayAgain}>Play again</Button>
+       </div>
+      )}
       {/* Banners */}
       <SuccessBanner show={showSuccessBanner} country={lastAnswer?.country} />
       <TimeoutBanner show={showTimeoutBanner} country={timeoutCountry} />
 
       {/* Loading Spinner */}
       <LoadingSpinner
-        show={!gameState?.question && isConnected}
+        show={!(isPartyMode(actualGameMode)?gameState?.party:gameState?.question) && isConnected}
         message="Loading next round..."
       />
 
       {/* Modals */}
       <GameOverModal
-        show={showGameOver}
+        show={showGameOver && !isPartyMode(actualGameMode)}
         gameStats={gameStats}
         totalRounds={config.rounds || 10}
         onPlayAgain={handlePlayAgain}

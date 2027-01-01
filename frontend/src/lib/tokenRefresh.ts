@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v2';
+import {API_BASE} from './apiBase';
 
 export const refreshToken = async (): Promise<string | null> => {
   try {

@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { waitFor } from '@testing-library/dom';
+jest.mock('@/lib/audioManager',()=>({__esModule:true,default:{getInstance:()=>({playGameComplete:jest.fn()})}}));
 import { useGameModals } from '../useGameModals';
 
 describe('useGameModals', () => {

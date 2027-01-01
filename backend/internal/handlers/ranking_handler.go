@@ -32,12 +32,24 @@ func NewRankingHandler(db *gorm.DB, jwtSecret string) *RankingHandler {
 }
 
 type leaderboardEntry struct {
-	models.User
-	Position int64 `json:"position"`
+	ID          uuid.UUID `json:"id"`
+	Username    string    `json:"username"`
+	AvatarURL   string    `json:"avatar_url,omitempty"`
+	Rating      int       `json:"rating"`
+	Rank        string    `json:"rank"`
+	RankTier    int       `json:"rank_tier"`
+	TotalGames  int       `json:"total_games"`
+	TotalWins   int       `json:"total_wins"`
+	TotalPoints int       `json:"total_points"`
+	Position    int64     `json:"position"`
+}
+
+func publicLeaderboardEntry(u models.User, position int64) leaderboardEntry {
+	return leaderboardEntry{ID: u.ID, Username: u.Username, AvatarURL: safeProfileImageURL(u.AvatarURL), Rating: u.Rating, Rank: u.Rank, RankTier: u.RankTier, TotalGames: u.TotalGames, TotalWins: u.TotalWins, TotalPoints: u.TotalPoints, Position: position}
 }
 
 func leaderboardScope(db *gorm.DB) *gorm.DB {
-	return db.Where("(total_games > 0 OR total_points > 0 OR rating > 1000)")
+	return db.Where("is_active = ?", true).Where("(total_games > 0 OR total_points > 0 OR rating > 1000)")
 }
 
 func (h *RankingHandler) resolveViewerID(c *fiber.Ctx) uuid.UUID {
@@ -47,7 +59,7 @@ func (h *RankingHandler) resolveViewerID(c *fiber.Ctx) uuid.UUID {
 	}
 
 	claims, err := utils.ValidateJWT(strings.TrimSpace(authHeader[7:]), h.jwtSecret)
-	if err != nil {
+	if err != nil || claims.Email == "" {
 		return uuid.Nil
 	}
 
@@ -56,6 +68,10 @@ func (h *RankingHandler) resolveViewerID(c *fiber.Ctx) uuid.UUID {
 		return uuid.Nil
 	}
 
+	var viewer models.User
+	if viewerID == uuid.Nil || h.db.Select("id", "email", "is_active").Where("id = ? AND is_active = ?", viewerID, true).First(&viewer).Error != nil || !strings.EqualFold(viewer.Email, claims.Email) {
+		return uuid.Nil
+	}
 	return viewerID
 }
 
@@ -82,10 +98,7 @@ func (h *RankingHandler) GetLeaderboard(c *fiber.Ctx) error {
 
 	leaderboard := make([]leaderboardEntry, 0, len(users))
 	for index, user := range users {
-		leaderboard = append(leaderboard, leaderboardEntry{
-			User:     user,
-			Position: int64(index + 1),
-		})
+		leaderboard = append(leaderboard, publicLeaderboardEntry(user, int64(index+1)))
 	}
 
 	response := fiber.Map{"leaderboard": leaderboard}
@@ -106,10 +119,7 @@ func (h *RankingHandler) GetLeaderboard(c *fiber.Ctx) error {
 				).
 				Count(&position)
 
-			response["current_user"] = leaderboardEntry{
-				User:     viewer,
-				Position: position + 1,
-			}
+			response["current_user"] = publicLeaderboardEntry(viewer, position+1)
 		}
 	}
 

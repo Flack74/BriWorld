@@ -1,8 +1,5 @@
-import React, { useRef, useEffect } from "react";
+import { Check, ArrowUpRight } from "lucide-react";
 import { GameMode } from "../../types/lobby";
-import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
 
 interface Props {
   modes: GameMode[];
@@ -10,58 +7,25 @@ interface Props {
   onSelect: (id: string) => void;
 }
 
-export const ModeCarousel: React.FC<Props> = ({
-  modes,
-  selectedMode,
-  onSelect,
-}) => {
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const container = scrollRef.current;
-    if (!container) return;
-
-    const handleWheel = (e: WheelEvent) => {
-      if (e.deltaY !== 0) {
-        e.preventDefault();
-        container.scrollLeft += e.deltaY;
-      }
-    };
-
-    container.addEventListener("wheel", handleWheel, { passive: false });
-    return () => container.removeEventListener("wheel", handleWheel);
-  }, []);
-
+export function ModeCarousel({ modes, selectedMode, onSelect }: Props) {
   return (
-    <div className="space-y-3">
-      <Label className="text-sm font-semibold">Select Game Mode</Label>
-      <div 
-        className="flex gap-3 overflow-x-auto pb-3 pt-1 px-1 scroll-smooth snap-x snap-mandatory"
-        ref={scrollRef}
-        style={{
-          scrollbarWidth: 'thin',
-          scrollbarColor: 'hsl(var(--primary)) transparent'
-        }}
-      >
-        {modes.map((mode) => (
-          <Card
-            key={mode.id}
-            className={cn(
-              "flex-shrink-0 w-44 cursor-pointer transition-all duration-300 snap-center",
-              selectedMode === mode.id 
-                ? "ring-2 ring-primary shadow-lg shadow-primary/50" 
-                : "hover:shadow-md"
-            )}
-            onClick={() => onSelect(mode.id)}
-          >
-            <CardContent className="p-4 text-center space-y-2">
-              <div className="text-4xl mb-1">{mode.icon}</div>
-              <h3 className="font-bold text-base leading-tight">{mode.title}</h3>
-              <p className="text-xs text-muted-foreground line-clamp-2">{mode.description}</p>
-            </CardContent>
-          </Card>
-        ))}
+    <section aria-label="Game modes">
+      <div className="bw-section-head bw-mode-heading">
+        <div><div className="bw-eyebrow">GAME COLLECTION</div><h2>Choose your game</h2></div>
+        <span className="bw-count">{modes.length} available</span>
       </div>
-    </div>
+      <div className="bw-mode-grid">
+        {modes.map((mode, index) => {
+          const selected = selectedMode === mode.id;
+          return (
+            <button type="button" key={mode.id} className={"bw-mode-card" + (selected ? " is-selected" : "")} aria-pressed={selected} onClick={() => onSelect(mode.id)}>
+              <span className="bw-mode-card-top"><span className="bw-mode-symbol" data-color={index % 6} aria-hidden="true">{mode.icon}</span><span className="bw-mode-check">{selected ? <Check size={16}/> : <ArrowUpRight size={16}/>}</span></span>
+              <span className="bw-mode-title">{mode.title}</span>
+              <span className="bw-mode-copy">{mode.description}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
-};
+}
