@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useEffect, useState, useRef } from "react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { LottieRenderer } from "@/components/LottieRenderer";
@@ -29,36 +29,41 @@ export function BannerEditorDialog({
   const [offsetX, setOffsetX] = useState(initialOffsetX);
   const [offsetY, setOffsetY] = useState(initialOffsetY);
   const [saving, setSaving] = useState(false);
+  const savingRef=useRef(false);
+  const [error,setError]=useState("");
 
   useEffect(() => {
     if (open) {
-      setScale(initialScale);
+      setError("");setScale(initialScale);
       setOffsetX(initialOffsetX);
       setOffsetY(initialOffsetY);
     }
   }, [open, initialOffsetX, initialOffsetY, initialScale]);
 
   const handleSave = async () => {
-    setSaving(true);
+    if(savingRef.current)return;
+    savingRef.current=true;setSaving(true);setError("");
     try {
       await onSave({ scale, offsetX, offsetY });
       onClose();
+    } catch(err) {
+      setError(err instanceof Error?err.message:"Failed to save banner layout. Try again.");
     } finally {
-      setSaving(false);
+      savingRef.current=false;setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto max-w-4xl border-border/60 bg-card/95 p-0 backdrop-blur-xl">
+    <Dialog open={open} onOpenChange={next=>{if(!next&&!savingRef.current)onClose();}}>
+      <DialogContent hideClose={saving} className="max-h-[90vh] overflow-y-auto max-w-4xl border-border/60 bg-card/95 p-0 backdrop-blur-xl">
         <div className="overflow-hidden rounded-3xl">
           <div className="border-b border-border/50 bg-[radial-gradient(circle_at_top_left,#1d3658_0%,#121e2b_50%,#0a1018_100%)] p-6 text-white">
             <DialogHeader>
               <DialogTitle className="text-2xl font-black">Adjust Banner</DialogTitle>
             </DialogHeader>
-            <p className="mt-2 text-sm text-white/70">
+            <DialogDescription className="mt-2 text-sm text-white/70">
               Scale and reposition your banner image or GIF without reuploading it.
-            </p>
+            </DialogDescription>
           </div>
 
           <div className="grid gap-6 p-6 lg:grid-cols-[1fr_300px]">
@@ -115,10 +120,11 @@ export function BannerEditorDialog({
               </div>
 
               <div className="flex flex-col gap-3">
+                {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button onClick={handleSave} disabled={saving || !bannerUrl} className="h-auto rounded-2xl px-5 py-3 text-sm font-bold">
                   {saving ? "Saving..." : "Save Banner Layout"}
                 </Button>
-                <Button variant="outline" onClick={onClose} className="h-auto rounded-2xl px-5 py-3 text-sm font-bold">
+                <Button variant="outline" onClick={onClose} disabled={saving} className="h-auto rounded-2xl px-5 py-3 text-sm font-bold">
                   Cancel
                 </Button>
               </div>

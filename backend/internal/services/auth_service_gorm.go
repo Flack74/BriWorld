@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 type AuthServiceGorm struct {
@@ -25,7 +26,22 @@ func (s *AuthServiceGorm) RegisterUser(ctx context.Context, username, email, pas
 		PasswordHash: passwordHash,
 	}
 
-	if err := s.db.DB.WithContext(ctx).Create(user).Error; err != nil {
+	if err := s.db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := database.LockAccountIdentity(tx, "email", email); err != nil {
+			return err
+		}
+		if err := database.LockAccountIdentity(tx, "username", username); err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&models.User{}).Where("LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)", email, username).Count(&count).Error; err != nil {
+			return err
+		}
+		if count != 0 {
+			return database.ErrIdentityTaken
+		}
+		return tx.Create(user).Error
+	}); err != nil {
 		return nil, fmt.Errorf("failed to create user: %w", err)
 	}
 
@@ -33,8 +49,8 @@ func (s *AuthServiceGorm) RegisterUser(ctx context.Context, username, email, pas
 }
 
 func (s *AuthServiceGorm) LoginUser(ctx context.Context, email, password string) (*models.User, error) {
-	var user models.User
-	if err := s.db.DB.WithContext(ctx).Where("email = ?", email).First(&user).Error; err != nil {
+	user, err := database.FindAccountByEmail(s.db.DB.WithContext(ctx), email)
+	if err != nil {
 		return nil, fmt.Errorf("user not found")
 	}
 
@@ -42,7 +58,7 @@ func (s *AuthServiceGorm) LoginUser(ctx context.Context, email, password string)
 		return nil, fmt.Errorf("invalid password")
 	}
 
-	return &user, nil
+	return user, nil
 }
 
 func (s *AuthServiceGorm) GetUserByID(ctx context.Context, id uuid.UUID) (*models.User, error) {

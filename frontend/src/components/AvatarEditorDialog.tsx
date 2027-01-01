@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 
@@ -7,7 +7,7 @@ interface AvatarEditorDialogProps {
   open: boolean;
   file: File | null;
   onClose: () => void;
-  onSave: (file: File) => Promise<void> | void;
+  onSave: (file: File) => Promise<boolean | void> | boolean | void;
 }
 
 export function AvatarEditorDialog({
@@ -20,6 +20,9 @@ export function AvatarEditorDialog({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [error,setError]=useState("");
+  const [aspect,setAspect]=useState(1);
+  const savingRef=useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const frameRef = useRef<HTMLDivElement | null>(null);
 
@@ -37,6 +40,7 @@ export function AvatarEditorDialog({
     if (open) {
       setZoom(1);
       setOffset({ x: 0, y: 0 });
+      setAspect(1);setError("");
     }
   }, [open, file]);
 
@@ -63,23 +67,23 @@ export function AvatarEditorDialog({
 
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.src = previewUrl;
-
-    await new Promise((resolve, reject) => {
-      img.onload = resolve;
-      img.onerror = reject;
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("This image could not be decoded."));
+      img.src = previewUrl;
     });
 
-    const frameRect = frameRef.current.getBoundingClientRect();
-    const baseScale = Math.max(frameRect.width / img.width, frameRect.height / img.height);
+    const frameRect = {width:frameRef.current.clientWidth,height:frameRef.current.clientHeight};
+    if(!frameRect.width||!frameRect.height)return null;
+    const baseScale = Math.max(frameRect.width / img.naturalWidth, frameRect.height / img.naturalHeight);
 
     return {
       img,
       frameWidth: frameRect.width,
       frameHeight: frameRect.height,
       displayScale: baseScale * zoom,
-      displayWidth: img.width * baseScale * zoom,
-      displayHeight: img.height * baseScale * zoom,
+      displayWidth: img.naturalWidth * baseScale * zoom,
+      displayHeight: img.naturalHeight * baseScale * zoom,
     };
   };
 
@@ -116,28 +120,33 @@ export function AvatarEditorDialog({
   };
 
   const handleSave = async () => {
-    const croppedFile = await generateCroppedFile();
-    if (!croppedFile) return;
-    setSaving(true);
+    if(savingRef.current)return;
+    savingRef.current=true;
+    setSaving(true);setError("");
     try {
-      await onSave(croppedFile);
+      const croppedFile = await generateCroppedFile();
+      if (!croppedFile) throw new Error("Unable to prepare this image. Try another file.");
+      const saved=await onSave(croppedFile);
+      if(saved===false)throw new Error("Upload failed. Your crop is preserved; try again.");
       onClose();
+    } catch(err) {
+      setError(err instanceof Error?err.message:"Unable to save the avatar. Try again.");
     } finally {
-      setSaving(false);
+      savingRef.current=false;setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto max-w-2xl border-border/60 bg-card/95 p-0 backdrop-blur-xl">
+    <Dialog open={open} onOpenChange={next=>{if(!next&&!savingRef.current)onClose();}}>
+      <DialogContent hideClose={saving} className="max-h-[90vh] overflow-y-auto max-w-2xl border-border/60 bg-card/95 p-0 backdrop-blur-xl">
         <div className="overflow-hidden rounded-3xl">
           <div className="border-b border-border/50 bg-[radial-gradient(circle_at_top_left,#1d3658_0%,#121e2b_50%,#0a1018_100%)] p-6 text-white">
             <DialogHeader>
               <DialogTitle className="text-2xl font-black">Frame Your Avatar</DialogTitle>
             </DialogHeader>
-            <p className="mt-2 text-sm text-white/70">
+            <DialogDescription className="mt-2 text-sm text-white/70">
               Zoom in or out, drag the image, and choose the exact section before saving.
-            </p>
+            </DialogDescription>
           </div>
 
           <div className="grid gap-6 p-6 lg:grid-cols-[1fr_280px]">
@@ -151,14 +160,16 @@ export function AvatarEditorDialog({
                 if (touch) handlePointerMove(touch.clientX, touch.clientY);
               }}
               onTouchEnd={finishDrag}
+              onTouchCancel={finishDrag}
             >
               <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(transparent_49%,rgba(255,255,255,0.05)_50%,transparent_51%)] bg-[length:100%_36px]" />
-              <div ref={frameRef} className="relative h-72 w-72 overflow-hidden rounded-full border-4 border-white/80 shadow-[0_30px_80px_rgba(0,0,0,0.45)]">
+              <div ref={frameRef} className="relative aspect-square w-full max-w-72 touch-none overflow-hidden rounded-full border-4 border-white/80 shadow-[0_30px_80px_rgba(0,0,0,0.45)]">
                 {previewUrl && (
                   <img
                     src={previewUrl}
                     alt="Avatar preview"
-                    className="absolute left-1/2 top-1/2 h-full w-full max-w-none select-none object-cover"
+                    className="absolute left-1/2 top-1/2 max-w-none select-none touch-none"
+                    onLoad={event=>{const img=event.currentTarget;if(img.naturalHeight>0)setAspect(img.naturalWidth/img.naturalHeight);}}
                     draggable={false}
                     onMouseDown={(event) => handlePointerDown(event.clientX, event.clientY)}
                     onTouchStart={(event) => {
@@ -166,6 +177,8 @@ export function AvatarEditorDialog({
                       if (touch) handlePointerDown(touch.clientX, touch.clientY);
                     }}
                     style={{
+                      width: aspect>=1?`${aspect*100}%`:"100%",
+                      height:aspect>=1?"100%":`${100/aspect}%`,
                       transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px)) scale(${zoom})`,
                       cursor: dragging ? "grabbing" : "grab",
                     }}
@@ -198,6 +211,7 @@ export function AvatarEditorDialog({
               </div>
 
               <div className="flex flex-col gap-3">
+                {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button
                   onClick={handleSave}
                   className="h-auto rounded-2xl px-5 py-3 text-sm font-bold"
@@ -208,6 +222,7 @@ export function AvatarEditorDialog({
                 <Button
                   variant="outline"
                   onClick={onClose}
+                  disabled={saving}
                   className="h-auto rounded-2xl px-5 py-3 text-sm font-bold"
                 >
                   Cancel

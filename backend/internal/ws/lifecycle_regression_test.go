@@ -219,3 +219,20 @@ func TestFinalResultPublishedBeforeRematch(t *testing.T) {
 		t.Fatalf("final result overwritten by rematch: %+v", msg)
 	}
 }
+
+func TestRenamedAccountCannotOccupyTwoSlots(t *testing.T) {
+	r := NewRoom("RENAMED")
+	defer r.cancel()
+	r.GameState.RoomType = "PRIVATE"
+	r.GameState.Status = domain.RoomInProgress
+	a := fixtureMember(r, "old-name")
+	a.Principal = "user:fixture"
+	r.memberships[a.Username] = a.Principal
+	other := &Client{Username: "new-name", Principal: a.Principal, Send: make(chan []byte, 32)}
+	if r.AddClient(other) {
+		t.Fatal("same account admitted with second display name")
+	}
+	if len(r.memberships) != 1 || len(r.GameState.Scores) != 1 {
+		t.Fatal("duplicate identity mutated roster")
+	}
+}

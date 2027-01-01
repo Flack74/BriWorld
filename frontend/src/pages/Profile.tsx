@@ -151,7 +151,7 @@ export default function Profile() {
   };
 
   const handleAvatarUpload = async (file: File) => {
-    if (!validProfileImage(file)) { setFlashMessage("error", imageError); return; }
+    if (!validProfileImage(file)) { setFlashMessage("error", imageError); return false; }
     try {
       setError("");
       const response = await api.uploadAvatar(file) as { avatar_url?: string; avatar_type?: string };
@@ -168,8 +168,10 @@ export default function Profile() {
       setMediaVersion((prev) => prev + 1);
       await fetchProfile();
       setPendingAvatarFile(null);
+      return true;
     } catch (err) {
-      setFlashMessage("error", "Failed to upload avatar");
+      setFlashMessage("error", err instanceof Error ? err.message : "Failed to upload avatar");
+      return false;
     }
   };
 

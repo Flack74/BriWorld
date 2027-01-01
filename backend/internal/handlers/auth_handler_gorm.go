@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"briworld/internal/database"
 	"briworld/internal/mailer"
 	"briworld/internal/models"
 	"briworld/internal/services"
 	"briworld/internal/utils"
 	"context"
+	"errors"
 	"github.com/google/uuid"
 	"strings"
 	"time"
@@ -55,8 +57,8 @@ func (h *AuthHandlerGorm) Register(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid request"})
 	}
 
-	req.Username = utils.SanitizeInput(req.Username)
-	req.Email = utils.SanitizeInput(req.Email)
+	req.Username = strings.TrimSpace(req.Username)
+	req.Email = strings.TrimSpace(req.Email)
 
 	if !validAccountUsername(req.Username) {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid username"})
@@ -76,7 +78,10 @@ func (h *AuthHandlerGorm) Register(c *fiber.Ctx) error {
 
 	user, err := h.authService.RegisterUser(ctx, req.Username, req.Email, passwordHash)
 	if err != nil {
-		return c.Status(409).JSON(fiber.Map{"error": "User already exists"})
+		if errors.Is(err, database.ErrIdentityTaken) {
+			return c.Status(409).JSON(fiber.Map{"error": "Username or email already in use"})
+		}
+		return c.Status(503).JSON(fiber.Map{"error": "Registration temporarily unavailable"})
 	}
 
 	if h.mailer != nil {
@@ -112,7 +117,7 @@ func (h *AuthHandlerGorm) Login(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid request"})
 	}
 
-	req.Email = utils.SanitizeInput(req.Email)
+	req.Email = strings.TrimSpace(req.Email)
 	if len(req.Email) > 255 || len(req.Password) > 72 {
 		return c.Status(401).JSON(fiber.Map{"error": "Invalid credentials"})
 	}
