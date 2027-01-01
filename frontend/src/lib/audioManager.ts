@@ -1,203 +1,130 @@
-import { getMusicUrl } from './api';
+import { audioUrl, EFFECTS, EFFECT_SETTINGS, EffectKind, resolveMusicTrack, selectedEffect, selectedMusicTrack, volume } from "./audioCatalog";
 
+type SoundSlot = { id: string; audio: HTMLAudioElement };
 class AudioManager {
   private static instance: AudioManager;
-  private backgroundMusic: HTMLAudioElement | null = null;
-  private notificationSound: HTMLAudioElement | null = null;
-  private correctAnswerSound: HTMLAudioElement | null = null;
-  private gameCompleteSound: HTMLAudioElement | null = null;
-  private countdownSound: HTMLAudioElement | null = null;
-  private isNotificationPlaying = false;
-  private isCorrectAnswerPlaying = false;
-  private isGameCompletePlaying = false;
-  private isCountdownPlaying = false;
-
-  private constructor() {
-    this.notificationSound = new Audio(getMusicUrl('/Music/SFX/briworld-notification.wav'));
-    this.correctAnswerSound = new Audio(getMusicUrl('/Music/SFX/briworld-correct_answer.wav'));
-    this.gameCompleteSound = new Audio(getMusicUrl('/Music/SFX/briworld-game-complete.mp3'));
-    this.countdownSound = new Audio(getMusicUrl('/Music/SFX/briworld-last-3s-countdown-sound-.mp3'));
-  }
+  private background: SoundSlot | null = null;
+  private effects = new Map<EffectKind, SoundSlot>();
+  private preview: HTMLAudioElement | null = null;
+  private resumeAfterPreview: SoundSlot | null = null;
 
   static getInstance(): AudioManager {
-    if (!AudioManager.instance) {
-      AudioManager.instance = new AudioManager();
+    return AudioManager.instance ??= new AudioManager();
+  }
+  private makeAudio(path:string,preload:"auto"|"none"="none"):HTMLAudioElement {
+    const audio = new Audio();
+    audio.preload=preload;
+    audio.src=audioUrl(path);
+    return audio;
+  }
+  private stop(audio:HTMLAudioElement) {
+    audio.pause();
+    try { audio.currentTime=0; } catch { /* metadata not loaded */ }
+  }
+  private tryPlay(audio:HTMLAudioElement) {
+    // Autoplay can be denied until the next genuine user interaction.
+    void audio.play().catch(()=>{});
+  }
+  setBackgroundMusic(value:string) {
+    const track=resolveMusicTrack(value);
+    localStorage.setItem("bgMusicTrack",track.id);
+    if(this.isGlobalMuted() || localStorage.getItem("bgMusicEnabled")==="false") {
+      this.stopBackgroundMusic();return;
     }
-    return AudioManager.instance;
-  }
-
-  setBackgroundMusic(track: string) {
-    const globalMuted = localStorage.getItem('audioMuted') === 'true';
-    if (globalMuted) return;
-    
-    // If already playing the same track, don't restart
-    if (this.backgroundMusic && this.backgroundMusic.src.endsWith(track)) {
-      return;
-    }
-    
-    if (this.backgroundMusic) {
-      this.backgroundMusic.pause();
-      this.backgroundMusic = null;
-    }
-    
-    const volume = parseFloat(localStorage.getItem('bgMusicVolume') || '0.3');
-    const bgMusicEnabled = localStorage.getItem('bgMusicEnabled') !== 'false';
-    
-    if (bgMusicEnabled && track) {
-      // Save the track to localStorage
-      localStorage.setItem('bgMusicTrack', track);
-      
-      this.backgroundMusic = new Audio(track);
-      this.backgroundMusic.loop = true;
-      this.backgroundMusic.volume = volume;
-      this.backgroundMusic.play().catch((err) => {
-        console.log('Background music autoplay prevented. Will play on user interaction.');
-      });
-    }
-  }
-
-  playNotification() {
-    if (this.isNotificationPlaying || !this.notificationSound) return;
-    
-    const enabled = localStorage.getItem('notificationEnabled') !== 'false';
-    const globalMuted = localStorage.getItem('audioMuted') === 'true';
-    const volume = parseFloat(localStorage.getItem('sfxVolume') || '0.5');
-    
-    if (!enabled || globalMuted) return;
-    
-    this.isNotificationPlaying = true;
-    this.notificationSound.volume = volume;
-    this.notificationSound.currentTime = 0;
-    this.notificationSound.play().catch((err) => {
-      this.isNotificationPlaying = false;
-    });
-    
-    this.notificationSound.onended = () => {
-      this.isNotificationPlaying = false;
-    };
-  }
-
-  playCorrectAnswer() {
-    if (this.isCorrectAnswerPlaying || !this.correctAnswerSound) return;
-    
-    const enabled = localStorage.getItem('correctAnswerEnabled') !== 'false';
-    const globalMuted = localStorage.getItem('audioMuted') === 'true';
-    const volume = parseFloat(localStorage.getItem('sfxVolume') || '0.5');
-    
-    if (!enabled || globalMuted) return;
-    
-    this.isCorrectAnswerPlaying = true;
-    this.correctAnswerSound.volume = volume;
-    this.correctAnswerSound.currentTime = 0;
-    this.correctAnswerSound.play().catch((err) => {
-      this.isCorrectAnswerPlaying = false;
-    });
-    
-    this.correctAnswerSound.onended = () => {
-      this.isCorrectAnswerPlaying = false;
-    };
-  }
-
-  pauseBackgroundMusic() {
-    if (this.backgroundMusic) {
-      this.backgroundMusic.pause();
-    }
-  }
-
-  resumeBackgroundMusic() {
-    if (this.backgroundMusic) {
-      this.backgroundMusic.play().catch((err) => {
-      });
-    }
-  }
-
-  stopBackgroundMusic() {
-    if (this.backgroundMusic) {
-      this.backgroundMusic.pause();
-      this.backgroundMusic = null;
-    }
-  }
-
-  setBackgroundVolume(volume: number) {
-    if (this.backgroundMusic) {
-      this.backgroundMusic.volume = volume;
-    }
-    localStorage.setItem('bgMusicVolume', volume.toString());
-  }
-
-  setSFXVolume(volume: number) {
-    if (this.notificationSound) this.notificationSound.volume = volume;
-    if (this.correctAnswerSound) this.correctAnswerSound.volume = volume;
-    if (this.gameCompleteSound) this.gameCompleteSound.volume = volume;
-    localStorage.setItem('sfxVolume', volume.toString());
-  }
-
-  playGameComplete() {
-    if (this.isGameCompletePlaying || !this.gameCompleteSound) return;
-    
-    const enabled = localStorage.getItem('gameCompleteEnabled') !== 'false';
-    const globalMuted = localStorage.getItem('audioMuted') === 'true';
-    const volume = parseFloat(localStorage.getItem('sfxVolume') || '0.5');
-    
-    if (!enabled || globalMuted) return;
-    
-    this.isGameCompletePlaying = true;
-    this.gameCompleteSound.volume = volume;
-    this.gameCompleteSound.currentTime = 0;
-    this.gameCompleteSound.play().catch((err) => {
-      this.isGameCompletePlaying = false;
-    });
-    
-    this.gameCompleteSound.onended = () => {
-      this.isGameCompletePlaying = false;
-    };
-  }
-
-  playCountdown() {
-    if (this.isCountdownPlaying || !this.countdownSound) return;
-    
-    const globalMuted = localStorage.getItem('audioMuted') === 'true';
-    const volume = parseFloat(localStorage.getItem('sfxVolume') || '0.5');
-    
-    if (globalMuted) return;
-    
-    this.isCountdownPlaying = true;
-    this.countdownSound.volume = volume;
-    this.countdownSound.currentTime = 0;
-    this.countdownSound.play().catch((err) => {
-      this.isCountdownPlaying = false;
-    });
-    
-    this.countdownSound.onended = () => {
-      this.isCountdownPlaying = false;
-    };
-  }
-
-  stopCountdown() {
-    if (this.countdownSound) {
-      this.countdownSound.pause();
-      this.countdownSound.currentTime = 0;
-      this.isCountdownPlaying = false;
-    }
-  }
-
-  setGlobalMute(muted: boolean) {
-    localStorage.setItem('audioMuted', muted.toString());
-    if (muted) {
+    if(this.background?.id!==track.id) {
       this.stopBackgroundMusic();
-    } else {
-      // Restart background music if it was enabled
-      const bgMusicEnabled = localStorage.getItem('bgMusicEnabled') !== 'false';
-      if (bgMusicEnabled) {
-        const bgTrack = localStorage.getItem('bgMusicTrack') || getMusicUrl('/Music/briworld-background-1.mp3');
-        this.setBackgroundMusic(bgTrack);
-      }
+      const audio=this.makeAudio(track.path);
+      audio.loop=true;
+      this.background={id:track.id,audio};
+    }
+    const audio=this.background.audio;
+    audio.volume=volume("bgMusicVolume",.3);
+    if(audio.paused && !this.preview)this.tryPlay(audio);
+  }
+  resumeSelectedMusic() {
+    if(!this.isGlobalMuted() && localStorage.getItem("bgMusicEnabled")!=="false")this.setBackgroundMusic(selectedMusicTrack().id);
+  }
+  pauseBackgroundMusic() {this.background?.audio.pause();}
+  resumeBackgroundMusic() {this.resumeSelectedMusic();}
+  stopBackgroundMusic() {
+    if(this.background)this.stop(this.background.audio);
+    this.background=null;
+    this.resumeAfterPreview=null;
+  }
+  setBackgroundVolume(value:number) {
+    localStorage.setItem("bgMusicVolume",String(Math.max(0,Math.min(1,value))));
+    if(this.background)this.background.audio.volume=volume("bgMusicVolume",.3);
+  }
+  setSFXVolume(value:number) {
+    localStorage.setItem("sfxVolume",String(Math.max(0,Math.min(1,value))));
+    for(const slot of this.effects.values())slot.audio.volume=volume("sfxVolume",.5);
+  }
+  /** Only preload the chosen small effects, never every available track. */
+  prepareEffects() {
+    if(this.isGlobalMuted())return;
+    for(const kind of Object.keys(EFFECTS) as EffectKind[]){
+      if(localStorage.getItem(EFFECT_SETTINGS[kind].enabled)!=="false")this.effectSlot(kind);
     }
   }
-
-  isGlobalMuted(): boolean {
-    return localStorage.getItem('audioMuted') === 'true';
+  private effectSlot(kind:EffectKind) {
+    const choice=selectedEffect(kind);
+    let slot=this.effects.get(kind);
+    if(slot?.id!==choice.id){
+      if(slot)this.stop(slot.audio);
+      slot={id:choice.id,audio:this.makeAudio(choice.path,"auto")};
+      this.effects.set(kind,slot);
+    }
+    return slot.audio;
   }
+  setEffectChoice(kind:EffectKind,id:string) {
+    if(!EFFECTS[kind].some(c=>c.id===id))return;
+    localStorage.setItem(EFFECT_SETTINGS[kind].choice,id);
+    this.stopEffect(kind);
+    this.effects.delete(kind);
+  }
+  setEffectEnabled(kind:EffectKind,enabled:boolean) {
+    localStorage.setItem(EFFECT_SETTINGS[kind].enabled,String(enabled));
+    if(!enabled)this.stopEffect(kind);
+  }
+  private playEffect(kind:EffectKind,offset=0) {
+    if(this.isGlobalMuted()|| localStorage.getItem(EFFECT_SETTINGS[kind].enabled)==="false")return;
+    const audio=this.effectSlot(kind);
+    if(!audio.paused && !audio.ended)return;
+    audio.volume=volume("sfxVolume",.5);
+    try {audio.currentTime=offset;} catch { /* allow start from the beginning */ }
+    this.tryPlay(audio);
+  }
+  playNotification(){this.playEffect("notification");}
+  playCorrectAnswer(){this.playEffect("correct");}
+  playGameComplete(){this.playEffect("complete");}
+  playCountdown(secondsRemaining=3){this.playEffect("countdown",Math.max(0,3-Math.min(3,secondsRemaining)));}
+  stopEffect(kind:EffectKind){const slot=this.effects.get(kind);if(slot)this.stop(slot.audio);}
+  stopCountdown(){this.stopEffect("countdown");}
+  /** Preview honours the master mute; it does not change the selection. */
+  previewEffect(kind:EffectKind,id:string,onEnd?:()=>void){
+    const choice=EFFECTS[kind].find(c=>c.id===id);
+    if(!choice||this.isGlobalMuted())return false;
+    this.stopPreview();
+    const audio=this.makeAudio(choice.path);
+    audio.volume=volume("sfxVolume",.5);
+    if(this.background && !this.background.audio.paused){this.resumeAfterPreview=this.background;this.background.audio.pause();}
+    this.preview=audio;
+    const finish=()=>{if(this.preview===audio){this.stopPreview();onEnd?.();}};
+    audio.onended=finish;audio.onerror=finish;
+    void audio.play().catch(finish);
+    return true;
+  }
+  stopPreview(){
+    const old=this.preview;this.preview=null;
+    if(old){old.onended=null;old.onerror=null;this.stop(old);}
+    const resume=this.resumeAfterPreview;this.resumeAfterPreview=null;
+    if(resume&&this.background===resume&&!this.isGlobalMuted()&&localStorage.getItem("bgMusicEnabled")!=="false")this.tryPlay(resume.audio);
+  }
+  setGlobalMute(muted:boolean) {
+    localStorage.setItem("audioMuted",String(muted));
+    if(muted){this.stopPreview();this.stopBackgroundMusic();for(const kind of this.effects.keys())this.stopEffect(kind);}
+    else this.resumeSelectedMusic();
+  }
+  isGlobalMuted(){return localStorage.getItem("audioMuted")==="true";}
 }
-
 export default AudioManager;
