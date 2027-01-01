@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/apiBase";
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { GameConfig } from '@/types/game';
@@ -18,7 +19,7 @@ export const useRoomManagement = ({ config, ws }: UseRoomManagementProps) => {
       return finalCode;
     }
     // Request from backend
-    fetch('/api/v2/rooms', {
+    fetch(`${API_BASE}/rooms`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

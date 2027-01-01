@@ -8,6 +8,7 @@ import (
 	"briworld/internal/middleware"
 	"briworld/internal/services"
 	"briworld/internal/ws"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -40,12 +41,14 @@ func SetupRoutes(app *fiber.App, gormDB *database.GormDB, cfg *config.Config, m 
 	// Static files (game data only)
 	app.Static("/static", "./static")
 	app.Static("/Music", "./Music")
+	app.Use("/uploads", func(c *fiber.Ctx) error { c.Set("X-Content-Type-Options", "nosniff"); return c.Next() })
 	app.Static("/uploads", "./uploads")
 
 	app.Get("/api/v2/rooms", handlers.GetPublicRooms)
 	app.Post("/api/v2/rooms", handlers.CreateRoom)
 
 	api := app.Group("/api/v2")
+	handlers.RegisterFriendRoutes(api, gormDB.DB, cfg.JWT.Secret)
 
 	api.Get("/health", func(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{
@@ -54,8 +57,6 @@ func SetupRoutes(app *fiber.App, gormDB *database.GormDB, cfg *config.Config, m 
 			"version": "v2",
 		})
 	})
-
-	api.Get("/emoji/clues", handlers.GetEmojiCluesHandler)
 
 	auth := api.Group("/auth")
 	auth.Use(limiter.New(limiter.Config{
@@ -75,17 +76,18 @@ func SetupRoutes(app *fiber.App, gormDB *database.GormDB, cfg *config.Config, m 
 
 	profile := api.Group("/user")
 	profile.Use(middleware.AuthMiddleware(cfg.JWT.Secret))
+	uploadLimit := limiter.New(limiter.Config{Max: 5, Expiration: time.Minute, KeyGenerator: func(c *fiber.Ctx) string { return fmt.Sprint(c.Locals("user_id")) }})
 	profile.Get("/profile", profileHandler.GetProfile)
 	profile.Put("/profile", profileHandler.UpdateProfile)
 	profile.Put("/profile/customization", profileHandler.SaveCustomization)
-	profile.Post("/avatar", avatarHandler.UploadAvatar)
+	profile.Post("/avatar", uploadLimit, avatarHandler.UploadAvatar)
 	profile.Delete("/avatar", avatarHandler.DeleteAvatar)
-	profile.Post("/banner", avatarHandler.UploadBanner)
+	profile.Post("/banner", uploadLimit, avatarHandler.UploadBanner)
 	profile.Delete("/banner", avatarHandler.DeleteBanner)
-	profile.Post("/avatar-decoration", avatarHandler.UploadAvatarDecoration)
+	profile.Post("/avatar-decoration", uploadLimit, avatarHandler.UploadAvatarDecoration)
 	profile.Delete("/avatar-decoration", avatarHandler.DeleteAvatarDecoration)
 	profile.Get("/profile-assets", avatarHandler.ListProfileAssets)
-	profile.Post("/profile-assets", avatarHandler.UploadProfileAsset)
+	profile.Post("/profile-assets", uploadLimit, avatarHandler.UploadProfileAsset)
 	profile.Delete("/profile-assets/:assetId", avatarHandler.DeleteProfileAsset)
 
 	// Meta system routes
@@ -100,7 +102,19 @@ func SetupRoutes(app *fiber.App, gormDB *database.GormDB, cfg *config.Config, m 
 	api.Get("/user/rank", middleware.AuthMiddleware(cfg.JWT.Secret), rankingHandler.GetUserRank)
 	api.Get("/season", rankingHandler.GetActiveSeason)
 
-	// WebSocket routes
-	app.Use("/ws", ws.UpgradeWebSocket)
+	// Exact allowed browser origins and bounded guest-session issuance.
+	allowed := config.AllowedOrigins(cfg.Env)
+	originGuard := func(c *fiber.Ctx) error {
+		origin := c.Get("Origin")
+		for _, candidate := range allowed {
+			if origin != "" && candidate == origin {
+				return c.Next()
+			}
+		}
+		return c.SendStatus(403)
+	}
+	api.Get("/ws/flag/:room/:round", limiter.New(limiter.Config{Max: 120, Expiration: time.Minute}), ws.ServeRoundFlag)
+	api.Post("/ws/guest-session", originGuard, limiter.New(limiter.Config{Max: 20, Expiration: time.Minute}), ws.IssueGuestSession)
+	app.Use("/ws", originGuard, limiter.New(limiter.Config{Max: 60, Expiration: time.Minute}), ws.UpgradeWebSocket)
 	app.Get("/ws", websocket.New(ws.HandleWebSocket))
 }

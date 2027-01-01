@@ -1,5 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { usePlayers } from '../usePlayers';
+import type {GameState} from '@/types/game';
+const base:GameState={status:'in_progress',current_round:1,total_rounds:10,time_remaining:15,game_mode:'FLAG',room_type:'PRIVATE',scores:{}};
 
 describe('usePlayers', () => {
   it('should return empty array when no game state', () => {
@@ -14,6 +16,7 @@ describe('usePlayers', () => {
 
   it('should transform game state scores to players array', () => {
     const gameState = {
+      ...base,
       scores: { player1: 100, player2: 50 },
       player_colors: { player1: '#ff0000', player2: '#00ff00' }
     };
@@ -33,6 +36,7 @@ describe('usePlayers', () => {
 
   it('should sort players by score descending', () => {
     const gameState = {
+      ...base,
       scores: { player1: 50, player2: 100, player3: 75 }
     };
 

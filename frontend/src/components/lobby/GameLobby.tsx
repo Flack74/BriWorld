@@ -1,411 +1,136 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { RoomTypeSelector } from "./RoomTypeSelector";
 import { ModeCarousel } from "./ModeCarousel";
 import { RoomCodeInput } from "./RoomCodeInput";
 import { RoundsModal } from "@/components/RoundsModal";
 import { LobbyState, RoomType } from "../../types/lobby";
-import { MODE_VISIBILITY, GAME_MODES } from "../../constants/gameModes";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Globe, Gamepad2, Edit2, Users, Play, RefreshCw } from "lucide-react";
-import { MetaStatsWidget } from "@/components/MetaStatsWidget";
+import { MODE_VISIBILITY, GAME_MODES, MODE_GUIDES } from "../../constants/gameModes";
+import { ArrowRight, Edit2, UsersRound, Play, RefreshCw, Settings2, Eye, Compass, Check } from "lucide-react";
 import { getOrCreateGuestUsername } from "@/lib/guestUsername";
+import { ModeBadge } from "@/components/ModeBadge";
 import { api } from "@/lib/api";
 
-interface PublicRoom {
-  id: string;
-  host: string;
-  players: number;
-  maxPlayers: number;
-  mode: string;
-  status?: string;
-}
+interface PublicRoom { id: string; host: string; players: number; maxPlayers: number; mode: string; status?: string; }
+const modeById = (id: string | null | undefined) => id ? Object.values(GAME_MODES).find(mode => mode.id === id) ?? GAME_MODES[id] : undefined;
 
 export const GameLobby: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const isLoggedIn = !!localStorage.getItem("token");
-
-  // Initialize username with unique guest name if not set
   const [username, setUsername] = useState(() => getOrCreateGuestUsername());
-
   const [editingUsername, setEditingUsername] = useState(false);
   const [tempUsername, setTempUsername] = useState(username);
-
-  const [state, setState] = useState<LobbyState>({
-    roomType: "single",
-    selectedMode: null,
-    roomCode: "",
+  const [state, setState] = useState<LobbyState>(() => {
+    const requestedMode = (location.state as {preferredMode?: string} | null)?.preferredMode ?? new URLSearchParams(location.search).get("mode");
+    const requested = modeById(requestedMode);
+    const supportsSolo = requested && MODE_VISIBILITY.single.some(id => GAME_MODES[id]?.id === requested.id);
+    const supportsPrivate = requested && MODE_VISIBILITY.private.some(id => GAME_MODES[id]?.id === requested.id);
+    return {roomType: supportsSolo || !supportsPrivate ? "single" : "private", selectedMode: requested?.id ?? null, roomCode:""};
   });
-  const [selectedRounds, setSelectedRounds] = useState<number>(10);
-  const [selectedTimeout, setSelectedTimeout] = useState<number>(15);
+  const [selectedRounds, setSelectedRounds] = useState(10);
+  const [selectedTimeout, setSelectedTimeout] = useState(15);
   const [showRoundsModal, setShowRoundsModal] = useState(false);
   const [publicRooms, setPublicRooms] = useState<PublicRoom[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [roomError, setRoomError] = useState(false);
 
-  // Fetch real public rooms from API
   const fetchPublicRooms = async () => {
     setIsRefreshing(true);
+    setRoomError(false);
     try {
-      const data = await api.getRooms();
-      // console.log('[LOBBY] Fetched rooms:', data);
-      setPublicRooms(data.rooms || data || []);
-    } catch (error) {
-      console.error('[LOBBY] Failed to fetch public rooms:', error);
+      const data = await api.getRooms() as PublicRoom[] | { rooms?: PublicRoom[] };
+      const rooms = Array.isArray(data) ? data : data?.rooms || [];
+      setPublicRooms(Array.isArray(rooms) ? rooms : []);
+    } catch {
       setPublicRooms([]);
+      setRoomError(true);
     } finally {
       setIsRefreshing(false);
     }
   };
 
   useEffect(() => {
-    fetchPublicRooms();
-    // Refresh every 10 seconds
-    const interval = setInterval(fetchPublicRooms, 10000);
+    if (state.roomType !== "public") return;
+    void fetchPublicRooms();
+    const interval = setInterval(() => { if (!document.hidden) void fetchPublicRooms(); }, 10000);
     return () => clearInterval(interval);
-  }, []);
+  }, [state.roomType]);
 
-  const visibleModes = MODE_VISIBILITY[state.roomType]
-    .map((id) => GAME_MODES[id])
-    .filter(Boolean); // Remove any undefined modes
-
-  // Debug logging kept commented for future lobby troubleshooting.
-  useEffect(() => {
-    // console.log('[LOBBY] Room type:', state.roomType);
-    // console.log('[LOBBY] Visible mode count:', visibleModes.length);
-    // console.log('[LOBBY] Modes:', visibleModes.map(m => m?.title));
-  }, [state.roomType, visibleModes]);
+  const visibleModes = MODE_VISIBILITY[state.roomType].map(id => GAME_MODES[id]).filter(Boolean);
+  const selectedMode = modeById(state.selectedMode);
 
   const handleRoomTypeChange = (roomType: RoomType) => {
-    setState({
-      roomType,
-      selectedMode: null,
-      roomCode: "",
-    });
-    // Auto-refresh public rooms when switching to public tab
-    if (roomType === 'public') {
-      fetchPublicRooms();
-    }
+    const supported = MODE_VISIBILITY[roomType].some(id => GAME_MODES[id]?.id === state.selectedMode);
+    setState({roomType, selectedMode: supported ? state.selectedMode : null, roomCode:""});
   };
 
   const handleModeSelect = (modeId: string) => {
-    setState((prev) => ({ ...prev, selectedMode: modeId }));
-
-    // Don't show rounds modal if joining existing private room
-    if (state.roomType === 'private' && state.roomCode) {
-      return;
-    }
-
-    // Show rounds modal for FLAG mode when creating new room
-    const flagModes = ['FLAG', 'FLAG_QUIZ'];
-    if (flagModes.includes(modeId)) {
-      setShowRoundsModal(true);
-    }
-  };
-
-  const handleRoomCodeChange = (code: string) => {
-    setState((prev) => ({ ...prev, roomCode: code.toUpperCase() }));
+    setState(prev => ({...prev, selectedMode: modeId}));
+    const joining = state.roomType === "private" && state.roomCode;
+    if (!joining && ["FLAG", "FLAG_QUIZ"].includes(modeId)) setShowRoundsModal(true);
   };
 
   const handleSaveUsername = () => {
-    if (tempUsername.trim().length >= 3) {
-      setUsername(tempUsername.trim());
-      localStorage.setItem("username", tempUsername.trim());
-      setEditingUsername(false);
-    }
+    if (tempUsername.trim().length < 3) return;
+    setUsername(tempUsername.trim());
+    localStorage.setItem("username", tempUsername.trim());
+    setEditingUsername(false);
   };
 
-  const getCtaLabel = (): string => {
-    if (state.roomType === "private" && state.roomCode) return "Join Room";
-    if (state.roomType === "single") return "Start Game";
-    if (state.roomType === "private") return "Create Private Room";
-    return "Create Public Room";
-  };
-
-  const buildConfig = (overrides?: Partial<LobbyState>) => {
-    const nextState = { ...state, ...overrides };
-    const selectedModeObj = nextState.selectedMode ? GAME_MODES[nextState.selectedMode] : undefined;
-    const actualModeId = selectedModeObj?.id || nextState.selectedMode;
-
-    return {
-      username,
-      gameMode: actualModeId,
-      rounds: selectedRounds,
-      roomType: nextState.roomType.toUpperCase() as "SINGLE" | "PRIVATE" | "PUBLIC",
-      roomCode: nextState.roomCode || undefined,
-      timeout: selectedTimeout,
-    };
-  };
+  const joining = state.roomType === "private" && !!state.roomCode;
+  const getCtaLabel = () => joining ? "Join room" : state.roomType === "single" ? "Start game" : state.roomType === "private" ? "Create private room" : "Create public room";
 
   const handleStart = (overrides?: Partial<LobbyState>) => {
-    const nextState = { ...state, ...overrides };
-
-    // Validation: Must have mode selected OR joining private room with code
+    const nextState = {...state, ...overrides};
     if (!nextState.selectedMode) return;
-
-    // Validation: Private and Public rooms require at least 2 players (can't be solo)
-    if ((nextState.roomType === 'private' || nextState.roomType === 'public') && !nextState.roomCode) {
-      // Creating new private/public room - this is fine, others will join
-    }
-
-    // Clear any existing room data for single player mode to prevent conflicts
-    if (nextState.roomType === 'single') {
-      sessionStorage.removeItem('currentRoomCode');
-      sessionStorage.removeItem('gameMode');
-      sessionStorage.removeItem('roomType');
-      sessionStorage.removeItem('rounds');
-    }
-    const config = buildConfig(overrides);
-
-    // Navigate to waiting room for multiplayer, directly to game for single player
-    if (nextState.roomType === "single") {
-      navigate("/game", { state: config });
-    } else {
-      // All multiplayer goes to waiting room
-      navigate("/waiting", { state: config });
-    }
+    const actualModeId = modeById(nextState.selectedMode)?.id || nextState.selectedMode;
+    if (!nextState.roomCode) ['currentRoomCode','gameMode','roomType','rounds'].forEach(key => sessionStorage.removeItem(key));
+    const config = {username,gameMode:actualModeId,rounds:selectedRounds,roomType:nextState.roomType.toUpperCase() as "SINGLE" | "PRIVATE" | "PUBLIC",roomCode:nextState.roomCode || undefined,timeout:selectedTimeout};
+    navigate(nextState.roomType === "single" ? "/game" : "/waiting", {state:config});
   };
 
   return (
-    <div className="w-full h-full px-2 sm:px-4 py-2">
-      <div className="w-full max-w-6xl mx-auto">
-        <div className={`w-full ${state.roomType === 'public' ? 'grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4' : 'flex justify-center'}`}>
-          {/* Main Lobby Card */}
-          <div className={state.roomType === 'public' ? 'lg:col-span-2' : 'w-full max-w-3xl'}>
-            <Card className="bg-card/95 backdrop-blur-sm border-border/50 shadow-2xl">
-              <CardHeader className="text-center space-y-1 p-3 sm:p-4 md:p-6">
-                <div className="flex items-center justify-center gap-1.5">
-                  <div className="relative">
-                    <Globe className="w-5 h-5 sm:w-6 sm:h-6 md:w-10 md:h-10 text-primary animate-pulse" />
-                    <Gamepad2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 md:w-5 md:h-5 text-primary absolute -bottom-1 -right-1" />
-                  </div>
-                </div>
-                <CardTitle className="text-base sm:text-lg md:text-3xl font-bold bg-gradient-to-r from-primary via-purple-500 to-pink-500 bg-clip-text text-transparent">
-                  Game Lobby
-                </CardTitle>
-                <CardDescription className="text-[10px] sm:text-xs md:text-sm">
-                  Choose your game mode and start playing
-                </CardDescription>
-              </CardHeader>
-
-              <CardContent className="space-y-2 sm:space-y-3 p-3 sm:p-4 md:p-6">
-                {/* Username Section for Logged Out Users */}
-                {!isLoggedIn && (
-                  <div className="bg-muted/50 rounded-lg p-2 sm:p-3 border border-border/50">
-                    <div className="flex items-center justify-between">
-                      <div className="w-full">
-                        <p className="text-xs sm:text-sm font-medium text-muted-foreground">Playing as</p>
-                        {editingUsername ? (
-                          <div className="flex gap-1 sm:gap-2 mt-1">
-                            <input
-                              type="text"
-                              value={tempUsername}
-                              onChange={(e) => setTempUsername(e.target.value)}
-                              className="flex-1 px-2 sm:px-3 py-1.5 sm:py-2 bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary text-xs sm:text-sm"
-                              placeholder="Enter username"
-                              autoFocus
-                            />
-                            <Button size="sm" onClick={handleSaveUsername} className="text-xs h-8 px-2 sm:px-3">
-                              Save
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setEditingUsername(false);
-                                setTempUsername(username);
-                              }}
-                              className="text-xs h-8 px-2 sm:px-3"
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 mt-1">
-                            <p className="text-sm sm:text-base font-semibold text-foreground">{username}</p>
-                            <button
-                              onClick={() => setEditingUsername(true)}
-                              className="text-muted-foreground hover:text-foreground transition"
-                            >
-                              <Edit2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <RoomTypeSelector
-                  selected={state.roomType}
-                  onChange={handleRoomTypeChange}
-                />
-
-                {state.roomType === 'private' && (
-                  <RoomCodeInput
-                    value={state.roomCode}
-                    onChange={handleRoomCodeChange}
-                  />
-                )}
-
-                <ModeCarousel
-                  modes={visibleModes}
-                  selectedMode={state.selectedMode}
-                  onSelect={handleModeSelect}
-                />
-
-                <Button
-                  className="w-full h-9 sm:h-10 md:h-11 text-sm sm:text-base font-semibold"
-                  onClick={handleStart}
-                  disabled={!state.selectedMode}
-                  size="lg"
-                >
-                  {getCtaLabel()}
-                </Button>
-
-                {!state.selectedMode && (
-                  <p className="text-center text-xs sm:text-sm text-muted-foreground">
-                    Select a game mode to continue
-                  </p>
-                )}
-
-                {state.selectedMode && ['FLAG', 'FLAG_QUIZ'].includes(state.selectedMode) && !(state.roomType === 'private' && state.roomCode) && (
-                  <div className="text-center">
-                    <button
-                      onClick={() => setShowRoundsModal(true)}
-                      className="text-xs sm:text-sm text-primary hover:underline font-medium"
-                    >
-                      🎯 {selectedRounds} Rounds, ⏱️ {selectedTimeout}s per round - Change?
-                    </button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Public Rooms Sidebar - Only show for public room type */}
-          {state.roomType === 'public' && (
-            <div className="lg:col-span-1">
-              <Card className="bg-card/95 backdrop-blur-sm border-border/50 shadow-xl">
-                <CardHeader className="p-3 sm:p-4 pb-2 sm:pb-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <CardTitle className="text-sm sm:text-base md:text-lg font-bold flex items-center gap-1.5">
-                        <Users className="w-4 h-4 text-primary" />
-                        Live Rooms
-                      </CardTitle>
-                      <CardDescription className="text-xs sm:text-sm">
-                        Join active public games
-                      </CardDescription>
-                    </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8"
-                      onClick={fetchPublicRooms}
-                      disabled={isRefreshing}
-                      title="Refresh rooms"
-                    >
-                      <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-                    </Button>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-3 sm:p-4 pt-0 max-h-60 sm:max-h-80 overflow-y-auto">
-                  {publicRooms.length > 0 ? (
-                    <div className="space-y-2">
-                      {publicRooms.map((room) => (
-                        <div
-                          key={room.id}
-                          className="bg-muted/30 rounded-lg p-2 sm:p-3 border border-border/30 hover:bg-muted/50 transition-colors"
-                        >
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className="font-medium text-xs sm:text-sm truncate">{room.host}</span>
-                            <div className="flex items-center gap-1">
-                              <span className="text-[10px] sm:text-xs bg-primary/20 text-primary px-1.5 sm:px-2 py-0.5 rounded">
-                                {GAME_MODES[room.mode]?.title || room.mode}
-                              </span>
-                              {room.status === 'in_progress' && (
-                                <span className="text-[10px] sm:text-xs bg-orange-500/20 text-orange-500 px-1.5 py-0.5 rounded">
-                                  Live
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs text-muted-foreground">
-                              {room.players}/{room.maxPlayers} players
-                            </span>
-                            <div className="flex gap-1">
-                              {room.status === 'in_progress' && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-6 sm:h-7 px-1.5 text-xs"
-                                  onClick={() => {
-                                    navigate(`/spectate/${room.id}`);
-                                  }}
-                                  title="Watch game"
-                                >
-                                  👁️
-                                </Button>
-                              )}
-                              {room.players < room.maxPlayers && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-6 sm:h-7 px-2 text-xs"
-                                  onClick={() => {
-                                    handleStart({
-                                      roomType: 'public',
-                                      roomCode: room.id,
-                                      selectedMode: room.mode,
-                                    });
-                                  }}
-                                >
-                                  <Play className="w-3 h-3 mr-0.5" />
-                                  Join
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-center py-4 sm:py-6">
-                      <Users className="w-8 h-8 sm:w-10 sm:h-10 text-muted-foreground/50 mx-auto mb-2" />
-                      <p className="text-xs sm:text-sm text-muted-foreground">
-                        No active rooms
-                      </p>
-                      <p className="text-[10px] sm:text-xs text-muted-foreground mt-1">
-                        Create a public room!
-                      </p>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-          )}
-        </div>
-
-        {/* Rounds Modal */}
-        <RoundsModal
-          open={showRoundsModal}
-          onClose={() => setShowRoundsModal(false)}
-          onSelectRounds={(rounds) => {
-            // console.log('[LOBBY] Selected rounds:', rounds);
-            setSelectedRounds(rounds);
-          }}
-          onSelectTimeout={(timeout) => {
-            // console.log('[LOBBY] Selected timeout:', timeout);
-            setSelectedTimeout(timeout);
-          }}
-          isLoggedIn={isLoggedIn}
-          selectedTimeout={selectedTimeout}
-          selectedRounds={selectedRounds}
-          onStart={handleStart}
-        />
+    <div className="bw-lobby">
+      <div className="bw-lobby-title">
+        <div><h1>Let's play.</h1><p>Solo, private or public. You choose.</p></div>
+        {!isLoggedIn && <div className="bw-guest">
+          <span className="bw-guest-avatar">{username.charAt(0).toUpperCase()}</span>
+          {editingUsername ? <form className="bw-guest-edit" onSubmit={event=>{event.preventDefault();handleSaveUsername();}}>
+            <input value={tempUsername} onChange={e=>setTempUsername(e.target.value)} aria-label="Guest username" maxLength={30} minLength={3} required autoFocus/>
+            <button type="submit" className="bw-icon-button" aria-label="Save username" disabled={tempUsername.trim().length < 3}><Check size={17}/></button><button type="button" className="bw-text-link" onClick={()=>{setEditingUsername(false);setTempUsername(username);}}>Cancel</button>
+          </form> : <div className="min-w-0"><small>Playing as guest</small><div className="bw-guest-name"><strong title={username}>{username}</strong><button type="button" onClick={()=>setEditingUsername(true)} className="bw-icon-button" aria-label="Edit guest username"><Edit2 size={15}/></button></div></div>}
+        </div>}
       </div>
+      <RoomTypeSelector selected={state.roomType} onChange={handleRoomTypeChange}/>
+      {state.roomType === "private" && <RoomCodeInput value={state.roomCode} onChange={code=>setState(prev=>({...prev,roomCode:code.toUpperCase()}))}/>}
+      <div className="bw-lobby-columns">
+        <div className="min-w-0">
+          <ModeCarousel modes={visibleModes} selectedMode={state.selectedMode} onSelect={handleModeSelect}/>
+          {state.roomType === "public" && <section className="bw-public-rooms">
+            <div className="bw-section-head"><div><span className="bw-eyebrow">MULTIPLAYER</span><h2>Live rooms</h2></div><button type="button" className="bw-icon-button" onClick={()=>void fetchPublicRooms()} disabled={isRefreshing} aria-label="Refresh rooms"><RefreshCw size={18} className={isRefreshing?"animate-spin":""}/></button></div>
+            {publicRooms.length ? <div className="bw-room-list">{publicRooms.map(room=><div className="bw-live-room" key={room.id}>
+              <span className="bw-room-avatar"><UsersRound size={19}/></span>
+              <div className="min-w-0 flex-1"><strong className="block truncate">{room.host}</strong><small>{modeById(room.mode)?.title || room.mode} · {room.players}/{room.maxPlayers} players</small></div>
+              {room.status === 'in_progress' && <><span className="bw-live-indicator">Live</span><button className="bw-icon-button" aria-label="Watch game" onClick={()=>navigate(`/spectate/${room.id}`)}><Eye size={18}/></button></>}
+              {room.players < room.maxPlayers && <button className="bw-secondary" onClick={()=>handleStart({roomType:"public",roomCode:room.id,selectedMode:room.mode})}><Play size={14}/>Join</button>}
+            </div>)}</div> : <div className="bw-empty-room"><UsersRound size={25}/><p>{isRefreshing?"Finding public rooms…":roomError?"Couldn't load public rooms. Try refreshing.":"No active rooms yet. Start one and invite others to play."}</p></div>}
+          </section>}
+        </div>
+        <aside className="bw-lobby-setup" data-has-selection={!!selectedMode} aria-label="Game setup">
+          <div className="bw-setup-details">
+            <div className="bw-eyebrow">YOUR SELECTION</div>
+            <div className="bw-setup-title">{selectedMode ? <><ModeBadge mode={selectedMode.id} size="small"/><strong>{selectedMode.title}</strong></> : <strong>Choose a game</strong>}</div>
+            <p>{selectedMode?.description || "Pick a game from the collection to get started."}</p>
+            <div className="bw-setup-meta"><span>{state.roomType === "single" ? "Solo play" : state.roomType === "private" ? "Private room" : "Public room"}</span>{state.roomCode && <span>Code · {state.roomCode}</span>}</div>
+          </div>
+          {selectedMode&&<details className="bw-mode-guide" key={selectedMode.id}><summary>How to play <span aria-hidden="true">+</span></summary><ol>{(MODE_GUIDES[selectedMode.id]??MODE_GUIDES.FLAG).map((rule,index)=><li key={rule}><span>{index+1}</span><p>{rule}</p></li>)}</ol></details>}
+          {selectedMode && ["FLAG","FLAG_QUIZ"].includes(selectedMode.id) && !joining && <button type="button" className="bw-round-control" onClick={()=>setShowRoundsModal(true)}><Settings2 size={17}/><span>{selectedRounds} rounds · {selectedTimeout}s</span><span>Change</span></button>}
+          <button className="bw-primary bw-setup-cta" type="button" onClick={()=>handleStart()} disabled={!selectedMode}><span>{getCtaLabel()}</span><ArrowRight size={18}/></button>
+          <small className="bw-setup-hint">{selectedMode ? state.roomType === "private" && !state.roomCode ? "Share your room code with friends before starting." : state.roomType === "public" ? "Other players can join your room." : "Play at your own pace." : "Choose a game to unlock play."}</small>
+        </aside>
+      </div>
+      <RoundsModal open={showRoundsModal} onClose={()=>setShowRoundsModal(false)} onSelectRounds={setSelectedRounds} onSelectTimeout={setSelectedTimeout} isLoggedIn={isLoggedIn} selectedTimeout={selectedTimeout} selectedRounds={selectedRounds} onStart={()=>handleStart()}/>
     </div>
   );
 };

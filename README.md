@@ -1,315 +1,62 @@
 # BriWorld
+BriWorld is a geography-first browser party arcade. Play solo, create a private room with friends, or join a public room. The Go server owns match state, scoring, hidden choices, and phase transitions; React renders each player's state.
 
-BriWorld is a real-time, server-authoritative geography game built with Go on the backend and React on the frontend. Players can practice solo, open public rooms, or play in private rooms while the backend owns the room state, timers, scoring, round progression, and reconnection flow.
+## Play
 
-The current codebase is broader than the currently shipped player flow. This README reflects the repository as it exists now, not every experiment or disabled path that still lives in source.
+| Game | Format | What you do |
+|---|---|---|
+| World Map | Solo / 2–6 | Untimed solo exploration or a three-minute multiplayer territory race. |
+| Flag Quiz | Solo / 2–6 | Identify flags; all players can answer, with a bounded speed bonus. Solo practice clues and choices. |
+| Silhouette | Solo / 2–6 | Identify a country from its outline. |
+| Border Logic | Solo / 2–6 | Deduce a country from an unambiguous neighbor set. |
+| Atlas Dispatch | Solo / 2–6 | Share private route information, vote on viable routes and solve seeded mission variations. |
+| Signal Garden | Solo / 2–6 | Lock connected matching tiles in a changing 6×6 board; collisions split points. Solo rounds feature a bonus symbol. |
+| Passport Market | Solo / 2–6 | Reserve country cards to fulfill a secret travel contract within a limited budget. |
+| The Casebook | Solo / 2–6 | Inspect private evidence and resolve a uniquely solvable logic puzzle. |
+| Split Decision | 2–6 | Vote privately and predict the other players' distribution; reveal together. |
+| Atlas Daily Circuit | Solo | Three daily, UTC-seeded geography puzzles and a shareable scorecard. |
 
-## What BriWorld Does
+Friends: registered accounts can look up an exact username, request/accept friendship, manage blocks, and invite accepted friends from a private waiting room. Invitations expire in ten minutes; the room code is returned only to the intended recipient on acceptance. No voice chat.
 
-- Runs live multiplayer geography games over WebSocket
-- Supports solo and room-based play
-- Persists user accounts, stats, ranks, profile media, and profile customization
-- Serves a modern responsive frontend with profile avatar/banner editing and animated decoration support
-- Combines PostgreSQL for durable data with Redis-backed runtime support
+Retired games have been removed from the active engine and selection flow; historical account data is retained. Solo and new experimental games are casual and don't increase competitive rating during the initial playtesting period.
 
-## Current Product Surface
+## Architecture
+- Go 1.25 / Fiber / WebSocket, GORM + PostgreSQL, optional Redis runtime support.
+- React + TypeScript + Vite, lazy-loaded page and game components, responsive light/dark arena.
+- `backend/internal/game`: classic geography data and puzzle generation.
+- `backend/internal/party`: deterministic game engines; snapshots are viewer-specific.
+- `backend/internal/ws`: verified guest/account identity, bounded queues and messages, room membership, server round IDs, timers, and per-viewer party snapshots.
+- `backend/internal/handlers/friends.go`: account-scoped friendship and invitation operations.
+- `frontend/src/modes/party`: six new game interfaces.
+- `frontend/public/data`: pinned map geometry and licence/source notes.
 
-### Active Game Modes
+## Development
+Run the backend with a local PostgreSQL database; Redis is optional. Use the example env files, never commit real secrets. The default backend port is 8085; Vite dev starts on 5173.
 
-These are the modes currently exposed in the main frontend selection flow and supported by the live join/runtime path:
-
-- `FLAG`
-- `WORLD_MAP`
-- `SILHOUETTE`
-- `LAST_STANDING`
-- `BORDER_LOGIC`
-
-### Present In Code, But Not Fully Live
-
-The repository still contains mode and feature code that is disabled, incomplete, or intentionally not exposed in the main flow:
-
-- `EMOJI`
-- `CAPITAL_RUSH`
-- `TEAM_BATTLE`
-- `AUDIO`
-
-Do not assume a mode is production-ready just because backend generators or constants exist for it. The active frontend mode list and the WebSocket join validation are the real source of truth.
-
-## Architecture At A Glance
-
-```text
-React + TypeScript frontend
-  -> REST for auth, profile, leaderboard, meta, uploads, room setup
-  -> WebSocket for live gameplay
-
-Go + Fiber backend
-  -> room lifecycle
-  -> authoritative state mutation
-  -> question generation
-  -> scoring, timers, reconnects, broadcasts
-
-PostgreSQL + Redis + static assets/uploads
-```
-
-### Backend Responsibilities
-
-- Boot the Fiber application and infrastructure
-- Load static geography/game data
-- Register HTTP and WebSocket routes
-- Own room state, player state, timers, and scoring
-- Generate questions for supported modes
-- Persist users, stats, achievements, profile media metadata, and customization
-
-### Frontend Responsibilities
-
-- Handle navigation, forms, and account flows
-- Create or join rooms
-- Connect to the gameplay WebSocket
-- Render server-driven room/game state
-- Manage profile editing, avatar/banner uploads, and decoration previews
-- Adapt the experience across desktop, tablet, and mobile
-
-## Tech Stack
-
-### Backend
-
-- Go `1.25`
-- Fiber `v2`
-- Fiber WebSocket
-- GORM + PostgreSQL
-- `pgx`
-- Redis `v9`
-- JWT auth
-- Cloudinary support for media uploads, with local upload fallback in development
-
-### Frontend
-
-- React `18`
-- TypeScript
-- Vite `5`
-- React Router `6`
-- TanStack Query `5`
-- Tailwind CSS
-- Radix UI
-- Framer Motion
-- GSAP
-- Lottie Web
-
-## Repository Layout
-
-```text
-BriWorld/
-├── backend/
-│   ├── cmd/server/              # backend entrypoint
-│   ├── internal/bootstrap/      # app construction and startup
-│   ├── internal/config/         # env/config loading
-│   ├── internal/database/       # DB setup and migrations
-│   ├── internal/game/           # mode config, loaders, question generation
-│   ├── internal/handlers/       # HTTP handlers
-│   ├── internal/http/           # route registration
-│   ├── internal/middleware/     # auth and request middleware
-│   ├── internal/models/         # DB models
-│   ├── internal/services/       # auth/profile/meta services
-│   ├── internal/ws/             # multiplayer room runtime
-│   └── static/                  # game data and generated assets
-├── frontend/
-│   ├── src/components/          # UI components and editors
-│   ├── src/constants/           # game mode and profile decoration config
-│   ├── src/contexts/            # theme and shared providers
-│   ├── src/hooks/               # websocket/game/player/chat hooks
-│   ├── src/lib/                 # API client and helpers
-│   ├── src/modes/               # mode-specific UI renderers
-│   ├── src/pages/               # route pages
-│   └── src/types/               # shared frontend contracts
-├── README.md
-└── UNDERSTANDING_BRIWORLD.md
-```
-
-## Runtime Flow
-
-### 1. Account And Lobby Setup
-
-- The frontend handles auth and profile setup over REST
-- A player chooses a mode and room type in the lobby
-- For solo play, the frontend can request room creation before gameplay
-
-### 2. WebSocket Join
-
-The frontend opens `/ws` with room and player context in query params, including:
-
-- room code
-- username
-- session id
-- mode
-- room type
-- rounds
-- timeout
-- auth token when available
-
-The backend validates the request, checks mode compatibility, restores reconnect state when possible, and attaches the player to the authoritative room runtime.
-
-### 3. Server-Authoritative Gameplay
-
-- The backend starts rounds and timers
-- Players submit answers, paints, and chat messages
-- The backend validates and mutates state
-- Updated room or snapshot messages are broadcast to all connected clients
-
-### 4. Reconnect And Recovery
-
-Room snapshots are stored server-side so players can recover a room after refresh or connection loss. The frontend also keeps minimal local session context so it can reconnect cleanly.
-
-## Frontend Routes
-
-Current routes visible in `frontend/src/App.tsx` include:
-
-- `/`
-- `/login`
-- `/register`
-- `/forgot-password`
-- `/reset-password`
-- `/about`
-- `/lobby`
-- `/profile`
-- `/leaderboard`
-- `/waiting`
-- `/game`
-- `/settings`
-
-## Backend Surface
-
-Important runtime routes and systems currently include:
-
-- `GET /api/v2/health`
-- auth routes for register, login, refresh, forgot-password, reset-password
-- profile routes for profile data and customization
-- avatar, banner, avatar-decoration upload/delete routes
-- profile asset library routes at `/api/v2/user/profile-assets`
-- achievements, rank, mastery, and daily challenge routes
-- leaderboard and season routes
-- WebSocket gameplay route at `/ws`
-
-The backend also serves:
-
-- built frontend assets from `./web-dist`
-- static assets from `/static`
-- music assets from `/Music`
-- locally uploaded media from `/uploads`
-
-## Profile And Media System
-
-The profile page currently supports:
-
-- username editing
-- animated avatar uploads, including GIF avatars
-- banner uploads for image, GIF, and Lottie JSON
-- saved banner transform settings for scale and positioning
-- animated avatar decoration presets
-- custom avatar decoration uploads
-- stat cards for points, wins, games, streaks, and countries mastered
-
-Media uploads use Cloudinary when configured. If Cloudinary is unavailable, the backend falls back to local file storage under `/uploads`, which is proxied by Vite during development.
-
-## Local Development
-
-### Prerequisites
-
-- Go
-- Node.js and npm
-- PostgreSQL
-- Redis
-
-### Backend Setup
-
-```bash
+```sh
 cd backend
-cp .env.example .env
 go test ./...
+go test -race ./internal/ws ./internal/game ./internal/party ./internal/handlers ./internal/middleware
 go run ./cmd/server
 ```
 
-### Frontend Setup
-
-```bash
+```sh
 cd frontend
-cp .env.example .env
-npm install
+npm ci
+npx tsc --noEmit -p tsconfig.app.json
+npm test -- --runInBand
 npm run build
 npm run dev
 ```
 
-### Default Local URLs
+## Deployment and security
+- Set database and JWT settings in Render's environment, never in Git. `backend/render.yaml` now contains secret placeholders. Rotate any previously exposed credentials; a clean current file does not remove historical copies.
+- Production browser origins are exact HTTPS origins, including `https://bri-world.vercel.app` and the existing Render app. Additional exact trusted origins can be configured via `ALLOWED_ORIGINS`; wildcards are ignored.
+- Set `FRONTEND_URL` to the trusted production website for password recovery. Delivery needs SMTP configuration; no email is sent from tests.
+- Authentication checks active accounts, validates guest JWTs separately and validates actions against room membership and round IDs. Custom uploads restrict type and size. New party choices/briefs are private until the appropriate reveal.
+- A single free Render instance is the current architecture. Six active players per room is the cap until realistic staged load testing establishes headroom; no production stress testing. Room state is in memory; a service restart terminates active matches.
+- Friends schema migration is additive and doesn't reset accounts, ranks or game history.
+- The existing browser auth is stateless; full instant revocation of previously issued access tokens needs a future session migration.
 
-- frontend: `http://localhost:5173`
-- backend: `http://localhost:8080`
-- API via Vite proxy: `/api`
-- WebSocket via Vite proxy: `/ws`
-
-The Vite dev server also proxies `/uploads` so locally stored avatar, banner, and decoration media resolve correctly in development.
-
-## Environment Notes
-
-### Backend
-
-See `backend/.env.example` for the current baseline. The main categories are:
-
-- database
-- server and CORS
-- JWT
-- Redis
-- SMTP
-- Cloudinary
-- game defaults
-
-### Frontend
-
-See `frontend/.env.example` for the current baseline. The main variables are:
-
-- `VITE_API_URL`
-- `VITE_WS_URL`
-- app metadata
-- feature flags
-- default room settings
-- audio flags
-
-## Useful Commands
-
-### Backend
-
-```bash
-cd backend
-make dev
-make build
-make test-unit
-```
-
-### Frontend
-
-```bash
-cd frontend
-npm run dev
-npm run build
-npm test
-```
-
-## Quality Checks
-
-These are the practical checks that match the current repo setup:
-
-```bash
-cd backend && go test ./...
-cd frontend && npm run build
-```
-
-`npm run lint` may also be useful during frontend work if you are touching UI code.
-
-## Read Next
-
-- [UNDERSTANDING_BRIWORLD.md](https://github.com/Flack74/BriWorld/blob/main/UNDERSTANDING_BRIWORLD.md)
-- [backend/README.md](https://github.com/Flack74/BriWorld/blob/main/backend/README.md)
-
-
-<div align="center">
-⭐ Star this repo if you find it useful!  
-Built with ❤️ by Flack
-</div>
+## Verification
+Go tests cover the classic dataset, all six party lifecycles, deterministic solvability and private state, room identity/authorization, duplicate scoring, race conditions, local two-player WebSocket synchronization, and friendship requests/invitations. React tests verify mode interaction, profile/room components and friends flows. Browser tests should cover real mobile widths, landscape, short desktop windows and keyboard-sized viewports. The intended design is lightweight and friendly rather than relying on visual effects to create fun.

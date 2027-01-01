@@ -108,12 +108,12 @@ func TestEndRoundNotActive(t *testing.T) {
 	}
 }
 
-func TestEndRoundLastStandingSingleAdvancesOnCorrectAnswer(t *testing.T) {
+func TestEndRoundFlagSingleAdvancesOnCorrectAnswer(t *testing.T) {
 	room := NewRoom("TEST123")
 	defer room.cancel()
 
 	room.GameState.Status = domain.RoomInProgress
-	room.GameState.GameMode = "LAST_STANDING"
+	room.GameState.GameMode = "FLAG"
 	room.GameState.RoomType = "SINGLE"
 	room.GameState.RoundActive = true
 	room.GameState.CurrentRound = 1
@@ -142,44 +142,25 @@ func TestEndRoundLastStandingSingleAdvancesOnCorrectAnswer(t *testing.T) {
 	}
 }
 
-func TestEndRoundLastStandingSingleEndsOnMissedAnswer(t *testing.T) {
+func TestFinalRoundEndsGameEvenWithoutCorrectAnswer(t *testing.T) {
 	room := NewRoom("TEST123")
 	defer room.cancel()
-
 	room.GameState.Status = domain.RoomInProgress
-	room.GameState.GameMode = "LAST_STANDING"
+	room.GameState.GameMode = "FLAG"
 	room.GameState.RoomType = "SINGLE"
 	room.GameState.RoundActive = true
-	room.GameState.CurrentRound = 1
+	room.GameState.CurrentRound = 3
 	room.GameState.TotalRounds = 3
-	room.GameState.Question = &game.Question{
-		Type:        "flag",
-		CountryName: "France",
-		CountryCode: "FR",
-	}
+	room.GameState.Question = &game.Question{Type: "flag", CountryName: "France", CountryCode: "FR"}
 	room.GameState.Scores["alice"] = 0
-
 	go room.EndRound()
-	time.Sleep(100 * time.Millisecond)
-
+	time.Sleep(1200 * time.Millisecond)
 	room.mu.RLock()
-	eliminated := room.GameState.EliminatedPlayers["alice"]
-	room.mu.RUnlock()
-	if !eliminated {
-		t.Fatal("expected player to be eliminated after missing the round")
-	}
-
-	time.Sleep(2100 * time.Millisecond)
-
-	room.mu.RLock()
-	status := room.GameState.Status
-	room.mu.RUnlock()
-
-	if status != domain.RoomCompleted {
-		t.Fatalf("status = %v, want %v", status, domain.RoomCompleted)
+	defer room.mu.RUnlock()
+	if room.GameState.Status != domain.RoomCompleted {
+		t.Fatalf("status = %v", room.GameState.Status)
 	}
 }
-
 func TestRestartGame(t *testing.T) {
 	room := NewRoom("TEST123")
 	defer room.cancel()

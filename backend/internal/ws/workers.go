@@ -65,7 +65,7 @@ func (p *GameStartWorkerPool) processGameStart(job *GameStartJob) {
 	r.mu.Unlock()
 
 	// Send game_started immediately in background
-	go r.BroadcastMessage("game_started", r.GameState)
+	r.BroadcastMessage("game_started", r.BuildStatePayload())
 	// Start first round in background
 	go r.StartRound()
 }

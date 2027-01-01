@@ -1,74 +1,36 @@
-import { GameMode, RoomType } from '../types/lobby';
-
-interface GameModeConfig {
-  id: string;
-  title: string;
-  description: string;
-  icon: string;
-  roomTypes: RoomType[];
-}
-
-// EXPLORATION MODES - No rounds, no timers, no round state
-const EXPLORATION_MODES = [];
-
-// ROUND-BASED MODES - Have rounds, timers, round state
-// const ROUND_BASED_MODES = ['FLAG', 'WORLD_MAP', 'CAPITAL_RUSH', 'SILHOUETTE', 'EMOJI', 'TEAM_BATTLE', 'LAST_STANDING', 'BORDER_LOGIC']; // 'AUDIO' - TODO: Will be added later
-// Emoji mode is intentionally disabled for now, but kept in code for future reuse.
-const ROUND_BASED_MODES = ['FLAG', 'WORLD_MAP', 'SILHOUETTE', 'LAST_STANDING', 'BORDER_LOGIC']; // 'CAPITAL_RUSH', 'EMOJI', 'TEAM_BATTLE' - TODO: Will be added later
-
-export const isExplorationMode = (mode: string): boolean => EXPLORATION_MODES.includes(mode);
-export const isRoundBasedMode = (mode: string): boolean => ROUND_BASED_MODES.includes(mode);
-
-const GAME_MODE_CONFIG: GameModeConfig[] = [
-  // Classic Modes
-  { id: "FLAG", title: "Flag Quiz", description: "Identify countries by their flags", icon: "🚩", roomTypes: ["single", "private", "public"] },
-  { id: "WORLD_MAP", title: "World Map", description: "Paint countries on the map", icon: "🗺️", roomTypes: ["single", "private", "public"] },
-  // { id: "CAPITAL_RUSH", title: "Capital Rush", description: "Name capitals or countries", icon: "🏛️", roomTypes: ["single", "private", "public"] }, // TODO: Will be added later
-  { id: "SILHOUETTE", title: "Silhouette", description: "Guess country by outline", icon: "🗾", roomTypes: ["single", "private", "public"] },
-  // { id: "EMOJI", title: "Emoji Puzzle", description: "Decode country emoji sequences", icon: "😀", roomTypes: ["single", "private", "public"] }, // Intentionally hidden for now
-
-  // Speed & Reaction Modes
-  { id: "LAST_STANDING", title: "Last Standing", description: "Wrong answer = eliminated", icon: "💀", roomTypes: ["single", "private", "public"] },
-
-  // Knowledge & Deduction Modes
-  { id: "BORDER_LOGIC", title: "Border Logic", description: "Guess country by neighbors", icon: "🧠", roomTypes: ["single", "private", "public"] },
-
-  // Team Modes (Multiplayer only)
-  // { id: "TEAM_BATTLE", title: "Team Battle", description: "Red vs Blue team competition", icon: "⚔️", roomTypes: ["private", "public"] }, // TODO: Will be added later
-
-  // Creative Modes
-  // { id: "AUDIO", title: "Audio Mode", description: "Guess by national anthems", icon: "🎵", roomTypes: ["single", "private", "public"] }, // TODO: Will be added later
+import { GameMode, RoomType } from "../types/lobby";
+type ModeConfig = GameMode & {roomTypes: RoomType[]; family: "classic"|"party"|"daily"};
+const all: RoomType[]=["single","private","public"];
+const definitions: ModeConfig[]=[
+ {id:"FLAG",title:"Flag Quiz",description:"Recognize flags in fast, friendly rounds",icon:"🚩",roomTypes:all,family:"classic"},
+ {id:"WORLD_MAP",title:"World Map",description:"Claim countries and explore the atlas",icon:"🗺️",roomTypes:all,family:"classic"},
+ {id:"SILHOUETTE",title:"Silhouette",description:"Solve outlines with optional clues",icon:"🌏",roomTypes:all,family:"classic"},
+ {id:"BORDER_LOGIC",title:"Border Logic",description:"Deduce a country from its neighbors",icon:"🧭",roomTypes:all,family:"classic"},
+ {id:"ATLAS_DISPATCH",title:"Atlas Dispatch",description:"Coordinate a mission and choose your route",icon:"🛤️",roomTypes:all,family:"party"},
+ {id:"SIGNAL_GARDEN",title:"Signal Garden",description:"Predict rivals and claim symbolic clusters",icon:"🌱",roomTypes:all,family:"party"},
+ {id:"PASSPORT_MARKET",title:"Passport Market",description:"Draft cards and fulfill secret travel contracts",icon:"🎟️",roomTypes:all,family:"party"},
+ {id:"CASEBOOK",title:"The Casebook",description:"Uncover clues and solve a logic mystery",icon:"🔎",roomTypes:all,family:"party"},
+ {id:"SPLIT_DECISION",title:"Split Decision",description:"Predict your friends' choices",icon:"⚖️",roomTypes:["private","public"],family:"party"},
+ {id:"DAILY_CIRCUIT",title:"Atlas Daily Circuit",description:"Three daily geography puzzles; compare scorecards",icon:"📅",roomTypes:["single"],family:"daily"},
 ];
+export const GAME_MODES = Object.fromEntries(definitions.map(({roomTypes,...m})=>[m.id==="FLAG"?"FLAG_QUIZ":m.id,m])) as Record<string,GameMode & {family?:ModeConfig["family"]}>;
+export const MODE_VISIBILITY = Object.fromEntries((["single","private","public"] as RoomType[]).map(x=>[x,definitions.filter(m=>m.roomTypes.includes(x)).map(m=>m.id==="FLAG"?"FLAG_QUIZ":m.id)])) as Record<RoomType,string[]>;
+export const PARTY_MODES=new Set(definitions.filter(d=>d.family!=="classic").map(d=>d.id));
+export const isPartyMode=(mode:string)=>PARTY_MODES.has(mode);
+export const isExplorationMode=(mode:string)=>mode==="WORLD_MAP";
+export const isRoundBasedMode=(mode:string)=>definitions.some(m=>m.id===mode&&mode!=="WORLD_MAP");
 
-const generateGameModes = (): Record<string, GameMode> => {
-  return GAME_MODE_CONFIG.reduce((acc, mode) => {
-    const key = mode.id === "FLAG" ? "FLAG_QUIZ" : mode.id;
-    acc[key] = {
-      id: mode.id,
-      title: mode.title,
-      description: mode.description,
-      icon: mode.icon,
-    };
-    return acc;
-  }, {} as Record<string, GameMode>);
+// Read before playing, not a mandatory tutorial. The server remains the
+// authority for validation and scoring; these are concise player instructions.
+export const MODE_GUIDES: Record<string, string[]> = {
+ FLAG:["Recognize the flag and type the country. Solo games also offer answer choices.","Every correct answer earns 70 points, plus up to 30 for speed. Every player can answer before time expires."],
+ WORLD_MAP:["Name any unclaimed country to color it on the map.","Solo: explore at your own pace. Multiplayer: claim as many countries as possible in three minutes."],
+ SILHOUETTE:["Identify the outline, not its size or orientation.","Correct answers score 70–100 points. Solo players can use region hints and answer choices."],
+ BORDER_LOGIC:["The list contains every land neighbor of one country.","Name the country that matches all borders."],
+ ATLAS_DISPATCH:["Read your mission brief: checkpoint, closed connection and abstract fuel budget.","Share private clues with your crew, then vote for the best route. The captain breaks tied votes."],
+ SIGNAL_GARDEN:["Select a connected group of at least two matching symbols. Your preview shows its points.","Solo: featured signals earn a bonus. With friends: choosing the same cluster splits its points."],
+ PASSPORT_MARKET:["Collect countries that satisfy your secret contract while spending travel points wisely.","With friends, use reservation priority or choose a backup when your first card is contested."],
+ CASEBOOK:["Use the briefing and spend evidence tokens to discover clues. Keep optional notes in the deduction grid.","Lock the correct suspect and place. Saving unused evidence tokens earns a bonus."],
+ SPLIT_DECISION:["Pick one of two dilemmas, then predict how many OTHER players will pick A.","Reveal the room’s choices together. You score for accurate predictions, not for choosing the popular answer."],
+ DAILY_CIRCUIT:["Three puzzles: flag, map pin and country deduction. A new set arrives each UTC day.","Each correct answer is worth 100 points. Replay privately or share the scorecard with friends."],
 };
-
-const generateModeVisibility = (): Record<RoomType, string[]> => {
-  const visibility: Record<RoomType, string[]> = {
-    single: [],
-    private: [],
-    public: [],
-  };
-
-  GAME_MODE_CONFIG.forEach(mode => {
-    const key = mode.id === "FLAG" ? "FLAG_QUIZ" : mode.id;
-    mode.roomTypes.forEach(roomType => {
-      visibility[roomType].push(key);
-    });
-  });
-
-  return visibility;
-};
-
-export const GAME_MODES = generateGameModes();
-export const MODE_VISIBILITY = generateModeVisibility();

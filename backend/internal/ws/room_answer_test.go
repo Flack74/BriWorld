@@ -1,8 +1,8 @@
 package ws
 
 import (
-	"briworld/internal/game"
 	"briworld/internal/domain"
+	"briworld/internal/game"
 	"encoding/json"
 	"testing"
 	"time"
@@ -217,5 +217,13 @@ func BenchmarkHandleAnswer(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		room.GameState.Answered = make(map[string]bool)
 		room.HandleAnswer(client, payload)
+	}
+}
+
+func TestQuizSpeedBonusBounded(t *testing.T) {
+	for _, tc := range []struct{ remaining, limit, want int }{{15, 15, 100}, {5, 15, 80}, {0, 15, 70}, {60, 60, 100}, {20, 60, 80}, {99, 15, 100}, {-1, 15, 70}} {
+		if got := quizCorrectPoints(tc.remaining, tc.limit); got != tc.want {
+			t.Fatalf("points(%d,%d)=%d want %d", tc.remaining, tc.limit, got, tc.want)
+		}
 	}
 }

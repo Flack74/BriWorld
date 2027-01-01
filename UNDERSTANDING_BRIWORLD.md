@@ -1,3 +1,5 @@
+> **Current release note:** The game registry and current architecture are described in [README.md](README.md). This historical walkthrough predates the six-party-game expansion, removal of retired modes, security changes and friends system; do not treat old mode lists or old authentication flows below as current behavior.
+
 # Understanding BriWorld
 
 This document is a working architecture guide for the current BriWorld codebase. It is meant to help a new engineer understand how the system actually behaves today, where the main runtime boundaries are, and which parts are authoritative when behavior seems unclear.

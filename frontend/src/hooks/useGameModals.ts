@@ -21,12 +21,13 @@ export const useGameModals = ({ ws, gameState, isActualReconnect, gameStats }: U
     
     if (!wasReconnected && isActualReconnect && gameState.status === 'in_progress') {
       setIsReconnecting(true);
-      setTimeout(() => {
+      const timer=setTimeout(() => {
         setIsReconnecting(false);
         setWasReconnected(true);
       }, 500);
+      return ()=>clearTimeout(timer);
     }
-  }, [gameState, wasReconnected, isActualReconnect]);
+  }, [gameState?.status, wasReconnected, isActualReconnect]);
 
   // Handle game completion
   useEffect(() => {
@@ -52,7 +53,8 @@ export const useGameModals = ({ ws, gameState, isActualReconnect, gameStats }: U
   // Check for all countries found (197)
   useEffect(() => {
     if (gameStats.correct >= 197) {
-      setTimeout(() => setShowCongratsModal(true), 3500);
+      const timer=setTimeout(() => setShowCongratsModal(true), 3500);
+      return ()=>clearTimeout(timer);
     }
   }, [gameStats.correct]);
 

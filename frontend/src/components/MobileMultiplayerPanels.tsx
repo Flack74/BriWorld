@@ -1,7 +1,6 @@
-import { useState } from "react";
-import { MessageCircle, Trophy, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { useEffect, useRef, useState } from "react";
+import { MessageCircle, Trophy } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import Leaderboard from "@/components/Leaderboard";
 import GameChat from "@/components/GameChat";
 import { GameChatMessage, LeaderboardPlayer } from "@/types/game";
@@ -14,72 +13,34 @@ interface MobileMultiplayerPanelsProps {
   bottomOffsetClass?: string;
 }
 
-export const MobileMultiplayerPanels = ({
-  players,
-  chatMessages,
-  onSendMessage,
-  showPlayerColors = false,
-  bottomOffsetClass = "bottom-20",
-}: MobileMultiplayerPanelsProps) => {
-  const [activePanel, setActivePanel] = useState<"leaderboard" | "chat" | null>(null);
-
-  const togglePanel = (panel: "leaderboard" | "chat") => {
-    setActivePanel((current) => (current === panel ? null : panel));
-  };
-
-  return (
-    <>
-      <div className="lg:hidden flex-shrink-0 px-2 pb-2 bg-background border-t border-border/30">
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            variant={activePanel === "leaderboard" ? "default" : "outline"}
-            className="w-full"
-            onClick={() => togglePanel("leaderboard")}
-          >
-            <Trophy className="w-4 h-4 mr-2" />
-            Leaderboard
-          </Button>
-          <Button
-            variant={activePanel === "chat" ? "default" : "outline"}
-            className="w-full"
-            onClick={() => togglePanel("chat")}
-          >
-            <MessageCircle className="w-4 h-4 mr-2" />
-            Chat
-          </Button>
-        </div>
-      </div>
-
-      {activePanel && (
-        <div className={`lg:hidden fixed inset-x-2 ${bottomOffsetClass} top-20 z-40`}>
-          <Card className="h-full p-3 shadow-2xl border-border/70 bg-background/95 backdrop-blur">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-semibold">
-                {activePanel === "leaderboard" ? "Leaderboard" : "Game Chat"}
-              </h3>
-              <Button variant="ghost" size="icon" onClick={() => setActivePanel(null)}>
-                <X className="w-4 h-4" />
-              </Button>
-            </div>
-
-            <div className="h-[calc(100%-3rem)] overflow-hidden">
-              {activePanel === "leaderboard" ? (
-                <Leaderboard
-                  players={players}
-                  messageCount={chatMessages.length}
-                  showPlayerColors={showPlayerColors}
-                />
-              ) : (
-                <GameChat
-                  messages={chatMessages}
-                  onSendMessage={onSendMessage}
-                  players={players.map((player) => player.name)}
-                />
-              )}
-            </div>
-          </Card>
-        </div>
-      )}
-    </>
-  );
-};
+export function MobileMultiplayerPanels({players,chatMessages,onSendMessage,showPlayerColors=false}:MobileMultiplayerPanelsProps) {
+  const [activePanel,setActivePanel]=useState<"leaderboard"|"chat"|null>(null);
+  const [vh,setVh]=useState(()=>typeof window==="undefined"?720:window.visualViewport?.height??window.innerHeight);
+  const [vTop,setVTop]=useState(0);
+  const triggerRef=useRef<HTMLButtonElement|null>(null);
+  const titleRef=useRef<HTMLHeadingElement|null>(null);
+  useEffect(()=>{
+    const update=()=>{
+      setVh(window.visualViewport?.height??window.innerHeight);
+      setVTop(window.visualViewport?.offsetTop??0);
+      if(window.innerWidth>=1240&&window.innerHeight>=600)setActivePanel(null);
+    };
+    window.addEventListener("resize",update);
+    window.visualViewport?.addEventListener("resize",update);
+    window.visualViewport?.addEventListener("scroll",update);
+    return()=>{window.removeEventListener("resize",update);window.visualViewport?.removeEventListener("resize",update);window.visualViewport?.removeEventListener("scroll",update);};
+  },[]);
+  const sheetHeight=Math.min(vh*.86,Math.max(160,vh-12));
+  return <>
+    <div className="bw-arena-dock" aria-label="Multiplayer panels">
+      <button type="button" className="bw-dock-button" onClick={event=>{triggerRef.current=event.currentTarget;setActivePanel("leaderboard")}} aria-haspopup="dialog"><Trophy size={18}/><span>Scores</span><small>{players.length}</small></button>
+      <button type="button" className="bw-dock-button" onClick={event=>{triggerRef.current=event.currentTarget;setActivePanel("chat")}} aria-haspopup="dialog"><MessageCircle size={18}/><span>Chat</span><small>{chatMessages.length}</small></button>
+    </div>
+    <Sheet open={!!activePanel} onOpenChange={open=>{if(!open)setActivePanel(null);}}>
+      <SheetContent side="bottom" className="bw-arena-sheet" style={{height:sheetHeight,top:vTop+vh-sheetHeight,bottom:"auto"}} onOpenAutoFocus={event=>{event.preventDefault();titleRef.current?.focus({preventScroll:true});}} onCloseAutoFocus={event=>{event.preventDefault();triggerRef.current?.focus({preventScroll:true});}}>
+        <SheetHeader className="bw-arena-sheet-header"><SheetTitle tabIndex={-1} ref={titleRef}>{activePanel==="leaderboard"?"Room scores":"Game chat"}</SheetTitle><SheetDescription>{activePanel==="leaderboard"?"Live scores in this match":"Talk with the other players."}</SheetDescription></SheetHeader>
+        <div className="bw-arena-sheet-content">{activePanel==="leaderboard"?<Leaderboard players={players} messageCount={chatMessages.length} showPlayerColors={showPlayerColors}/>:activePanel==="chat"?<GameChat messages={chatMessages} onSendMessage={onSendMessage} players={players.map(p=>p.name)}/>:null}</div>
+      </SheetContent>
+    </Sheet>
+  </>;
+}

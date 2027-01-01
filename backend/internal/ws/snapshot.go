@@ -74,7 +74,7 @@ func (sb *SnapshotBuilder) Build(r *Room, client *Client) map[string]interface{}
 		"current_round":        r.GameState.CurrentRound,
 		"total_rounds":         r.GameState.TotalRounds,
 		"round_time_limit":     r.GameState.RoundTimeLimit,
-		"question":             r.GameState.Question,
+		"question":             r.publicQuestionLocked(),
 		"scores":               scores,
 		"round_deadline":       deadline,
 		"game_mode":            r.GameState.GameMode,
@@ -91,6 +91,6 @@ func (sb *SnapshotBuilder) Build(r *Room, client *Client) map[string]interface{}
 		"player_banners":       playerBanners,
 		"current_count":        len(r.Clients),
 		"time_remaining":       r.GameState.TimeRemaining,
-		"answered":             r.GameState.Answered,
+		"answered":             cloneStringBoolMap(r.GameState.Answered),
 	}
 }

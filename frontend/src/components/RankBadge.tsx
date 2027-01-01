@@ -23,7 +23,7 @@ export default function RankBadge({ rank, tier, size = 'md' }: RankBadgeProps) {
       style={{
         backgroundColor: `${color}20`,
         border: `2px solid ${color}`,
-        color: color,
+        color: "var(--bw-ink,hsl(var(--foreground)))",
       }}
     >
       <span>{name}</span>

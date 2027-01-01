@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { GameState } from '@/types/game';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { useState } from "react";
+import { Flag, ImageOff } from "lucide-react";
+import type { GameState } from "@/types/game";
+import { flagImage } from "@/lib/promptImage";
+import { ClassicQuestionControls } from "./ClassicQuestionControls";
 
 interface FlagModeProps {
   gameState: GameState;
@@ -11,76 +12,24 @@ interface FlagModeProps {
   roomType: string;
 }
 
-export function FlagMode({ gameState, username, onSubmitAnswer }: FlagModeProps) {
-  const [answer, setAnswer] = useState('');
-
-  const handleSubmit = () => {
-    if (!answer.trim()) return;
-    onSubmitAnswer(answer);
-    setAnswer('');
-  };
-
-  // Check if player already answered correctly this round
-  const hasAnsweredCorrectly = gameState.answered?.[username] || false;
-
-  if (!gameState.question) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center">
-          <div className="text-6xl mb-4 animate-pulse">⏳</div>
-          <p className="text-muted-foreground">Loading next flag...</p>
-        </div>
+function FlagPrompt({image}:{image:string|undefined}){
+  const [failed,setFailed]=useState(false);
+  if(!image||failed)return <div role="status" className="flex flex-col items-center gap-2 text-muted-foreground"><ImageOff className="h-9 w-9"/><p>Flag could not load. Wait for the next prompt.</p></div>;
+  return <img src={image} alt="Identify this country’s national flag" onError={()=>setFailed(true)} className="max-h-full max-w-full object-contain rounded-md shadow-sm border border-border/70"/>;
+}
+export function FlagMode({gameState,username,onSubmitAnswer}:FlagModeProps){
+  if(!gameState.question)return <div className="text-center p-6 text-muted-foreground" role="status">Preparing your flag…</div>;
+  const roundKey=gameState.round_id??gameState.current_round;
+  const image=flagImage(gameState.question);
+  return <article className="bw-classic-stage" data-classic="flag">
+    <section className="bw-classic-prompt">
+      <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><Flag className="h-4 w-4" aria-hidden="true"/>Flag challenge</div>
+      <h2 className="mt-1 text-xl sm:text-2xl font-bold tracking-tight">Which country uses this flag?</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Identify the flag before time runs out. Everyone can score; faster correct answers earn a small bonus.</p>
+      <div className="bw-prompt-art">
+        <FlagPrompt key={image??roundKey} image={image}/>
       </div>
-    );
-  }
-
-  return (
-    <div className="w-full max-w-3xl mx-auto space-y-3 px-2">
-      <div className="w-full h-52 sm:h-60">
-        <div className="relative bg-card/95 backdrop-blur-sm rounded-3xl shadow-2xl border border-border/50 overflow-hidden h-full flex flex-col">
-          {/* Flag Image */}
-          {gameState.question.flag_code && (
-            <div className="flex-1 p-3 sm:p-4 flex items-center justify-center min-h-0">
-              <div className="relative w-full h-full flex items-center justify-center">
-                <img
-                  src={`https://flagcdn.com/w640/${gameState.question.flag_code.toLowerCase()}.png`}
-                  alt="Flag"
-                  className="max-w-full max-h-full object-contain rounded-xl shadow-lg border-2 border-white/10"
-                  onError={(e) => {
-                    e.currentTarget.src = '/placeholder-flag.png';
-                  }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Prompt */}
-          <div className="px-4 sm:px-6 pb-3 flex-shrink-0">
-            <h2 className="text-center text-base sm:text-lg font-bold text-foreground">
-              Identify this flag!
-            </h2>
-          </div>
-        </div>
-      </div>
-
-      <div className="w-full flex flex-col sm:flex-row gap-2">
-        <Input
-          value={answer}
-          onChange={(e) => setAnswer(e.target.value)}
-          onKeyPress={(e) => e.key === 'Enter' && !hasAnsweredCorrectly && handleSubmit()}
-          placeholder="Type country name..."
-          className="flex-1 rounded-full px-4 text-base shadow-inner border-2 focus:border-blue-500 transition-colors h-12"
-          autoFocus
-          disabled={hasAnsweredCorrectly}
-        />
-        <Button
-          onClick={handleSubmit}
-          disabled={hasAnsweredCorrectly || !answer.trim()}
-          className="rounded-full px-6 bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white font-bold shadow-lg text-base h-12 sm:min-w-[120px]"
-        >
-          {hasAnsweredCorrectly ? '✓ Correct' : '🚀 Submit Answer'}
-        </Button>
-      </div>
-    </div>
-  );
+    </section>
+    <ClassicQuestionControls key={roundKey} gameState={gameState} username={username} onSubmitAnswer={onSubmitAnswer} allowChoices/>
+  </article>;
 }

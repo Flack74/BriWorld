@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/apiBase";
 import { useEffect, useState } from 'react';
 import { CountryMastery } from '@/types/meta';
 
@@ -5,7 +6,7 @@ export function CountryMasteryList() {
   const [masteries, setMasteries] = useState<CountryMastery[]>([]);
 
   useEffect(() => {
-    fetch('/api/v2/mastery', {
+    fetch(`${API_BASE}/mastery`, {
       headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
     })
       .then(res => res.json())

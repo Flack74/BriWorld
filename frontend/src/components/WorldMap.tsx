@@ -1,14 +1,14 @@
-import { ZoomIn, ZoomOut } from "lucide-react";
+import { ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState, useRef, useEffect } from "react";
 import * as d3 from 'd3';
 import { feature } from 'topojson-client';
 
-type WorldAtlasFeature = GeoJSON.Feature<GeoJSON.Geometry, GeoJSON.GeoJsonProperties> & {
+type WorldAtlasFeature = {type:"Feature";geometry:unknown;properties:Record<string,unknown>|null;
   id?: string | number;
 };
 
-type WorldAtlasCollection = GeoJSON.FeatureCollection<GeoJSON.Geometry, GeoJSON.GeoJsonProperties>;
+type WorldAtlasCollection = {type:"FeatureCollection";features:WorldAtlasFeature[]};
 
 interface RecentGuess {
   country: string;
@@ -50,6 +50,8 @@ export const WorldMap = ({
   const [isTouching, setIsTouching] = useState(false);
   const [touchStart, setTouchStart] = useState({ x: 0, y: 0 });
   const [mapLoaded, setMapLoaded] = useState(false);
+ const [mapError,setMapError]=useState(false);
+ const [reload,setReload]=useState(0);
   const svgRef = useRef<SVGSVGElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -61,50 +63,31 @@ export const WorldMap = ({
       return;
     }
 
-    // Load world topology
-    fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
-      .then(res => {
-        return res.json();
-      })
-      .then((topology: { objects: { countries: unknown } }) => {
-        const countries = feature(topology as never, topology.objects.countries as never) as WorldAtlasCollection;
-        
-        const width = 960;
-        const height = 700;
-        
-        const projection = d3.geoMercator()
-          .scale(150)
-          .center([0, 20])
-          .translate([width / 2, height / 2]);
-        
-        const path = d3.geoPath().projection(projection);
-        
-        const svgElement = d3.select(svg);
-        svgElement.selectAll('*').remove();
-        
-        svgElement
-          .attr('width', width)
-          .attr('height', height)
-          .attr('viewBox', `0 0 ${width} ${height}`)
-          .attr('preserveAspectRatio', 'xMidYMid meet')
-          .style('width', '100%')
-          .style('height', '100%');
-        
-        svgElement.selectAll('path')
-          .data(countries.features)
-          .enter()
-          .append('path')
-          .attr('d', path)
-          .attr('id', (d) => String((d as WorldAtlasFeature).id ?? ''))
-          .attr('fill', '#ececec')
-          .attr('stroke', '#333')
-          .attr('stroke-width', 0.5);
-        
-        setMapLoaded(true);
-      })
-      .catch(err => {
-      });
-  }, []);
+    const controller=new AbortController();
+    setMapLoaded(false);setMapError(false);
+    // The pinned Natural Earth data is served locally, with extra small-country
+    // geometry from 50m. No runtime CDN dependency.
+    Promise.all(["/data/world-countries-110m.json","/data/world-small-countries-50m.json"].map(async url=>{
+      const res=await fetch(url,{signal:controller.signal});if(!res.ok)throw new Error("Map unavailable");return res.json();
+    })).then((topologies:{objects:{countries:unknown}}[])=>{
+      if(controller.signal.aborted)return;
+      const countries=topologies.flatMap(topology=>(feature(topology as never,topology.objects.countries as never) as WorldAtlasCollection).features);
+      const width=960,height=700;
+      const projection=d3.geoMercator().scale(150).center([0,20]).translate([width/2,height/2]);
+      const path=d3.geoPath().projection(projection);
+      const svgElement=d3.select(svg);svgElement.selectAll("*").remove();
+      svgElement.attr("width",width).attr("height",height).attr("viewBox",`0 0 ${width} ${height}`).attr("preserveAspectRatio","xMidYMid meet").style("width","100%").style("height","100%");
+      svgElement.selectAll("path").data(countries).enter().append("path")
+       .attr("d",path).attr("data-country-id",(d:WorldAtlasFeature)=>String(d.id??""))
+       .attr("fill","hsl(var(--muted-foreground) / .38)").attr("stroke","hsl(var(--background))").attr("stroke-width",.55);
+      // Tuvalu is below the source's 50m polygon resolution. A small labeled
+      // point represents it for play without misrepresenting territory size.
+      const point=projection([179.2,-8.5]);
+      if(point){svgElement.append("circle").datum({id:"798"}).attr("data-country-id","798").attr("cx",point[0]).attr("cy",point[1]).attr("r",2.8).attr("fill","hsl(var(--muted-foreground) / .38)").attr("stroke","hsl(var(--background))").append("title").text("Tuvalu (point marker)");}
+      setMapLoaded(true);
+    }).catch(()=>{if(!controller.signal.aborted)setMapError(true);});
+    return ()=>controller.abort();
+  }, [reload]);
 
   // Update painted countries effect
   useEffect(() => {
@@ -144,19 +127,19 @@ export const WorldMap = ({
       'YE': '887', 'ZM': '894', 'ZW': '716'
     };
 
-    const paths = d3.select(svg).selectAll('path');
+    const paths = d3.select(svg).selectAll('[data-country-id]');
     if (paths.empty()) {
       return;
     }
     // Reset all countries
-    paths.attr('fill', '#ececec').attr('opacity', 1);
+    paths.attr('fill', 'hsl(var(--muted-foreground) / .38)').attr('opacity', 1).attr('stroke','hsl(var(--background))').attr('stroke-width',.55);
     
     // Paint all painted countries
     Object.entries(paintedCountries).forEach(([code, playerName]) => {
       const numericId = countryMap[code];
       const playerColor = playerColors[playerName];
       if (numericId && playerColor) {
-        const matchedPaths = d3.select(svg).selectAll('path')
+        const matchedPaths = d3.select(svg).selectAll('[data-country-id]')
           .filter((d) => String((d as WorldAtlasFeature).id ?? '') === numericId);
         
         if (!matchedPaths.empty()) {
@@ -177,7 +160,7 @@ export const WorldMap = ({
       if (!paintedCountries[code]) {
         const numericId = countryMap[code];
         if (numericId) {
-          d3.select(svg).selectAll('path')
+          d3.select(svg).selectAll('[data-country-id]')
             .filter((d) => String((d as WorldAtlasFeature).id ?? '') === numericId)
             .attr('fill', userColor)
             .attr('opacity', 0.8);
@@ -189,7 +172,7 @@ export const WorldMap = ({
     if (currentCountry) {
       const numericId = countryMap[currentCountry];
       if (numericId) {
-        d3.select(svg).selectAll('path')
+        d3.select(svg).selectAll('[data-country-id]')
           .filter((d) => String((d as WorldAtlasFeature).id ?? '') === numericId)
           .attr('fill', '#fbbf24')
           .attr('opacity', 1)
@@ -242,21 +225,24 @@ export const WorldMap = ({
         {/* Zoom Controls */}
         <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
           <button
-            onClick={() => setZoom(prev => Math.min(prev + 0.2, 3))}
+            aria-label="Zoom map in" onClick={() => setZoom(prev => Math.min(prev + 0.2, 3))}
             className="glass-card-strong p-2 rounded-xl hover:bg-card/100 transition-all"
             title="Zoom In"
           >
             <ZoomIn className="w-5 h-5" />
           </button>
           <button
-            onClick={() => setZoom(prev => Math.max(prev - 0.2, 0.5))}
+            aria-label="Zoom map out" onClick={() => setZoom(prev => Math.max(prev - 0.2, 0.5))}
             className="glass-card-strong p-2 rounded-xl hover:bg-card/100 transition-all"
             title="Zoom Out"
           >
             <ZoomOut className="w-5 h-5" />
           </button>
+          <Button size="icon" variant="outline" className="h-10 w-10" aria-label="Reset map view" onClick={()=>{setPan({x:0,y:0});setZoom(1)}}><RotateCcw size={17}/></Button>
         </div>
 
+        {mapError&&<div role="alert" className="absolute inset-0 grid place-content-center gap-3 text-center z-20 bg-background"><p>Map could not load.</p><Button onClick={()=>setReload(x=>x+1)}>Retry map</Button></div>}
+        {!mapLoaded&&!mapError&&<div role="status" className="absolute inset-0 grid place-content-center z-10 text-muted-foreground">Loading map…</div>}
         {/* World Map SVG - Interactive with zoom/pan on SVG only, container fixed */}
         <div 
           ref={containerRef}

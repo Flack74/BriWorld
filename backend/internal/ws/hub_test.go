@@ -355,33 +355,28 @@ func TestHubPublicRoomFiltering(t *testing.T) {
 	}
 }
 
-// TestHubTeamBattleMaxPlayers tests that TEAM_BATTLE mode allows more players
-func TestHubTeamBattleMaxPlayers(t *testing.T) {
+// Six active players is the limit for every supported mode.
+func TestHubPartyCapacity(t *testing.T) {
 	hub := NewHub()
-
-	room := hub.GetOrCreateRoom("TEAM1")
+	room := hub.GetOrCreateRoom("PARTY1")
 	defer room.cancel()
-
 	room.mu.Lock()
 	room.GameState.RoomType = "PUBLIC"
-	room.GameState.GameMode = "TEAM_BATTLE"
+	room.GameState.GameMode = "SIGNAL_GARDEN"
 	room.GameState.Status = domain.RoomWaiting
-	// Add 8 clients (should still be listed as max is 10 for team battle)
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 5; i++ {
 		room.Clients[&Client{Send: make(chan []byte, 10)}] = true
 	}
 	room.mu.Unlock()
-
-	publicRooms := hub.GetPublicRooms("")
-
-	if len(publicRooms) != 1 {
-		t.Errorf("TEAM_BATTLE room with 8 players should be listed, got %d rooms", len(publicRooms))
+	rooms := hub.GetPublicRooms("SIGNAL_GARDEN")
+	if len(rooms) != 1 || rooms[0]["maxPlayers"] != 6 {
+		t.Fatalf("expected a five-player room with capacity six: %v", rooms)
 	}
-
-	if len(publicRooms) > 0 {
-		if publicRooms[0]["maxPlayers"] != 10 {
-			t.Errorf("TEAM_BATTLE maxPlayers = %v, want 10", publicRooms[0]["maxPlayers"])
-		}
+	room.mu.Lock()
+	room.Clients[&Client{Send: make(chan []byte, 10)}] = true
+	room.mu.Unlock()
+	if len(hub.GetPublicRooms("SIGNAL_GARDEN")) != 0 {
+		t.Fatal("full room advertised")
 	}
 }
 

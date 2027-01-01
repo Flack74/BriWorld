@@ -19,7 +19,7 @@ var globalDB *GormDB
 
 func NewGorm(dsn string) (*GormDB, error) {
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Error),
+		Logger:                                   logger.Default.LogMode(logger.Error),
 		DisableForeignKeyConstraintWhenMigrating: true,
 	})
 	if err != nil {
@@ -29,8 +29,9 @@ func NewGorm(dsn string) (*GormDB, error) {
 	// Set connection pool settings
 	sqlDB, err := db.DB()
 	if err == nil {
-		sqlDB.SetMaxIdleConns(20)
-		sqlDB.SetMaxOpenConns(100)
+		sqlDB.SetMaxIdleConns(3)
+		sqlDB.SetMaxOpenConns(12)
+		sqlDB.SetConnMaxIdleTime(2 * time.Minute)
 		sqlDB.SetConnMaxLifetime(5 * time.Minute)
 	}
 
@@ -66,7 +67,7 @@ func NewGorm(dsn string) (*GormDB, error) {
 			return nil, fmt.Errorf("failed to migrate sessions: %w", err)
 		}
 	}
-	
+
 	// Migrate meta system tables
 	if err := db.AutoMigrate(&models.DailyChallenge{}, &models.ChallengeCompletion{}, &models.Season{}, &models.SeasonRank{}, &models.CountryMastery{}, &models.Achievement{}, &models.UserAchievement{}, &models.CustomRoomRule{}); err != nil {
 		if !isAlreadyExistsError(err) {

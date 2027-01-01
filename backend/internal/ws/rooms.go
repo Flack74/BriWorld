@@ -2,9 +2,11 @@ package ws
 
 import (
 	"briworld/internal/game"
+	"briworld/internal/party"
 	"context"
 	"log"
 	"sync"
+	"time"
 )
 
 // Room represents a game room where players compete in real-time.
@@ -17,6 +19,13 @@ type Room struct {
 	Unregister         chan *Client
 	GameState          *game.State
 	Owner              string
+	memberships        map[string]string
+	authenticatedUsers map[string]string
+	roundEpoch         uint64
+	partyEngine        party.Engine
+	partyDeadline      time.Time
+	partyVersion       uint64
+	roundEnding        bool
 	mu                 sync.RWMutex
 	ctx                context.Context
 	cancel             context.CancelFunc
@@ -29,15 +38,17 @@ func NewRoom(id string) *Room {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Room{
-		ID:          id,
-		Clients:     make(map[*Client]bool),
-		Broadcast:   make(chan []byte, 256),
-		Register:    make(chan *Client, 16),
-		Unregister:  make(chan *Client, 16),
-		GameState:   game.NewState(),
-		ctx:         ctx,
-		cancel:      cancel,
-		isCleanedUp: false,
+		ID:                 id,
+		Clients:            make(map[*Client]bool),
+		memberships:        make(map[string]string),
+		authenticatedUsers: make(map[string]string),
+		Broadcast:          make(chan []byte, 256),
+		Register:           make(chan *Client, 16),
+		Unregister:         make(chan *Client, 16),
+		GameState:          game.NewState(),
+		ctx:                ctx,
+		cancel:             cancel,
+		isCleanedUp:        false,
 	}
 }
 
@@ -75,10 +86,11 @@ func (r *Room) broadcastToClients(message []byte) {
 	defer r.mu.RUnlock()
 
 	for client := range r.Clients {
-		select {
-		case client.Send <- message:
-		default:
-			log.Printf("Client %s send buffer full, skipping message", client.Username)
+		if !client.safeSend(message) {
+			// A client that misses a reliable event must reconnect for a fresh snapshot.
+			if client.Conn != nil {
+				client.Conn.Close()
+			}
 		}
 	}
 }

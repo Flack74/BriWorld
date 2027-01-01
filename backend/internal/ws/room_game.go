@@ -24,17 +24,21 @@ func (r *Room) StartGame(username string) {
 	}
 
 	// Validate minimum players for multiplayer rooms
-	if (r.GameState.RoomType == "PRIVATE" || r.GameState.RoomType == "PUBLIC") && len(r.Clients) < 2 {
+	count := 0
+	var ownerClient *Client
+	for c := range r.Clients {
+		if !c.IsSpectator {
+			count++
+		}
+		if c.Username == username {
+			ownerClient = c
+		}
+	}
+	if (r.GameState.RoomType == "PRIVATE" || r.GameState.RoomType == "PUBLIC") && count < 2 {
 		log.Printf("Cannot start multiplayer game in room %s: only %d player(s)", r.ID, len(r.Clients))
 		r.mu.Unlock()
-		// Send error to owner
-		for client := range r.Clients {
-			if client.Username == username {
-				r.SendToClient(client, "start_game_error", map[string]interface{}{
-					"error": "You need at least 2 players to start a multiplayer game!",
-				})
-				break
-			}
+		if ownerClient != nil {
+			r.SendToClient(ownerClient, "start_game_error", map[string]interface{}{"error": "You need at least 2 players to start a multiplayer game!"})
 		}
 		return
 	}
@@ -45,14 +49,21 @@ func (r *Room) StartGame(username string) {
 	r.mu.Unlock()
 
 	// Send an authoritative state immediately before the first round starts.
-	go r.BroadcastMessage("game_started", r.BuildStatePayload())
-	go r.BroadcastStateSnapshot()
+	r.BroadcastMessage("game_started", r.BuildStatePayload())
+	r.BroadcastStateSnapshot()
 	// Start first round in background
 	go r.StartRound()
 }
 
 // StartRound begins a new round with a new question.
 func (r *Room) StartRound() {
+	r.mu.RLock()
+	isParty := IsPartyMode(r.GameState.GameMode)
+	r.mu.RUnlock()
+	if isParty {
+		r.startParty()
+		return
+	}
 	r.mu.Lock()
 
 	if r.GameState.Status != domain.RoomInProgress {
@@ -60,14 +71,30 @@ func (r *Room) StartRound() {
 		return
 	}
 
+	if r.GameState.RoundActive {
+		r.mu.Unlock()
+		return
+	}
 	r.GameState.CurrentRound++
+	r.roundEpoch++
+	epoch := r.roundEpoch
+	r.roundEnding = false
 	r.GameState.RoundActive = true
 	r.GameState.Answered = make(map[string]bool)
 
 	// WORLD_MAP mode doesn't need questions
 	if r.GameState.GameMode == "WORLD_MAP" {
-		r.GameState.TimeRemaining = 0
+		duration := 0
+		if r.GameState.RoomType != "SINGLE" {
+			duration = 180
+			r.GameState.TotalRounds = 1
+			r.GameState.RoundTimeLimit = duration
+		}
+		r.GameState.TimeRemaining = duration
 		r.mu.Unlock()
+		if duration > 0 {
+			go r.startCountdownTimer(duration, epoch)
+		}
 		log.Printf("World Map mode started in room %s", r.ID)
 		r.BroadcastMessage("round_started", r.BuildStatePayload())
 		r.BroadcastStateSnapshot()
@@ -96,20 +123,19 @@ func (r *Room) StartRound() {
 
 	r.mu.Unlock()
 
-	log.Printf("Round %d started in room %s: %s",
-		r.GameState.CurrentRound, r.ID, question.CountryName)
+	log.Printf("Round started in room %s", r.ID)
 
 	r.BroadcastMessage("round_started", r.BuildStatePayload())
 	r.BroadcastStateSnapshot()
 
 	// Start countdown timer if timed mode
 	if timeLimit > 0 {
-		go r.startCountdownTimer(timeLimit)
+		go r.startCountdownTimer(timeLimit, epoch)
 	}
 }
 
 // startCountdownTimer runs the countdown for a round.
-func (r *Room) startCountdownTimer(duration int) {
+func (r *Room) startCountdownTimer(duration int, epoch uint64) {
 	ticker := time.NewTicker(1 * time.Second)
 	defer ticker.Stop()
 
@@ -118,7 +144,10 @@ func (r *Room) startCountdownTimer(duration int) {
 	// Store deadline in Redis for sync
 	if redisClient.Client != nil {
 		ctx := context.Background()
-		redisClient.SetTimerDeadline(ctx, r.ID, r.GameState.CurrentRound, deadline)
+		r.mu.RLock()
+		round := r.GameState.CurrentRound
+		r.mu.RUnlock()
+		redisClient.SetTimerDeadline(ctx, r.ID, round, deadline)
 	}
 
 	for {
@@ -126,23 +155,34 @@ func (r *Room) startCountdownTimer(duration int) {
 		case <-ticker.C:
 			r.mu.Lock()
 
-			if !r.GameState.RoundActive {
+			if !r.GameState.RoundActive || r.roundEnding || r.roundEpoch != epoch {
 				r.mu.Unlock()
 				return
 			}
 
 			r.GameState.TimeRemaining--
 			timeRemaining := r.GameState.TimeRemaining
+			if timeRemaining <= 0 {
+				r.roundEnding = true
+			}
 			r.mu.Unlock()
 
 			// Broadcast time update
 			r.BroadcastMessage("timer_update", map[string]interface{}{
 				"time_remaining": timeRemaining,
+				"round_id":       epoch,
 			})
 
 			// End round when time expires
 			if timeRemaining <= 0 {
-				r.EndRound()
+				r.mu.RLock()
+				isMap := r.GameState.GameMode == "WORLD_MAP"
+				r.mu.RUnlock()
+				if isMap {
+					r.EndGame()
+				} else {
+					r.endRoundEpoch(epoch)
+				}
 				return
 			}
 
@@ -154,21 +194,27 @@ func (r *Room) startCountdownTimer(duration int) {
 
 // EndRound concludes the current round and determines next action.
 func (r *Room) EndRound() {
+	r.mu.RLock()
+	epoch := r.roundEpoch
+	r.mu.RUnlock()
+	r.endRoundEpoch(epoch)
+}
+func (r *Room) endRoundEpoch(epoch uint64) {
 	r.mu.Lock()
 
-	if !r.GameState.RoundActive {
+	if !r.GameState.RoundActive || r.roundEpoch != epoch {
 		r.mu.Unlock()
 		return
 	}
 
 	r.GameState.RoundActive = false
+	r.roundEnding = false
 	correctAnswer := ""
 	if r.GameState.Question != nil {
 		correctAnswer = r.GameState.Question.CountryName
 	}
 	currentRound := r.GameState.CurrentRound
 	totalRounds := r.GameState.TotalRounds
-	gameMode := r.GameState.GameMode
 	scores := cloneStringIntMap(r.GameState.Scores)
 
 	r.mu.Unlock()
@@ -189,102 +235,35 @@ func (r *Room) EndRound() {
 	})
 	r.BroadcastStateSnapshot()
 
-	// Handle LAST_STANDING elimination
-	if gameMode == "LAST_STANDING" {
-		r.mu.Lock()
-		roomType := r.GameState.RoomType
-		if roomType == "SINGLE" {
-			survivedRound := false
-			for username := range r.GameState.Scores {
-				if r.GameState.EliminatedPlayers[username] {
-					continue
-				}
-				if r.GameState.Answered[username] {
-					survivedRound = true
-					break
-				}
-				r.GameState.EliminatedPlayers[username] = true
-			}
-			r.mu.Unlock()
-
-			if !survivedRound {
-				time.Sleep(2 * time.Second)
-				r.EndGame()
-				return
-			}
-
-			if currentRound >= totalRounds {
-				time.Sleep(1 * time.Second)
-				r.EndGame()
-				return
-			}
-
-			time.Sleep(2 * time.Second)
-			r.StartRound()
-			return
-		}
-
-		r.mu.Unlock()
-
-		// Mark players who didn't answer correctly as eliminated
-		r.mu.Lock()
-		if r.GameState.EliminatedPlayers == nil {
-			r.GameState.EliminatedPlayers = make(map[string]bool)
-		}
-
-		for username := range r.GameState.Scores {
-			// Skip already eliminated players
-			if r.GameState.EliminatedPlayers[username] {
-				continue
-			}
-			// Eliminate players who didn't answer correctly this round
-			if !r.GameState.Answered[username] {
-				r.GameState.EliminatedPlayers[username] = true
-				log.Printf("Player %s eliminated in room %s (no correct answer)", username, r.ID)
-			}
-		}
-
-		// Count active players
-		activePlayers := 0
-		for username := range r.GameState.Scores {
-			if !r.GameState.EliminatedPlayers[username] {
-				activePlayers++
-			}
-		}
-		r.mu.Unlock()
-
-		r.handleLastStandingElimination()
-
-		// End game if 1 or 0 players remain
-		if activePlayers <= 1 {
-			time.Sleep(2 * time.Second)
-			r.EndGame()
-			return
-		}
-
-		// Continue to next round if multiple players remain
-		time.Sleep(2 * time.Second)
-		r.StartRound()
-		return
-	}
-
 	// Check if game is complete
 	if currentRound >= totalRounds {
 		time.Sleep(1 * time.Second)
-		r.EndGame()
+		if r.sameEpoch(epoch) {
+			r.EndGame()
+		}
 	} else {
 		// Start next round after delay
 		time.Sleep(2 * time.Second)
-		r.StartRound()
+		if r.sameEpoch(epoch) {
+			r.StartRound()
+		}
 	}
 }
 
 // EndGame concludes the game and updates player statistics.
 func (r *Room) EndGame() {
 	r.mu.Lock()
+	if r.GameState.Status == domain.RoomCompleted || r.GameState.Status == domain.RoomClosed {
+		r.mu.Unlock()
+		return
+	}
 	r.GameState.Status = domain.RoomCompleted
 	r.GameState.RoundActive = false
+	r.roundEnding = false
+	r.roundEpoch++
 
+	mode := r.GameState.GameMode
+	roomType := r.GameState.RoomType
 	// Calculate final scores
 	scores := make(map[string]int)
 	for username, score := range r.GameState.Scores {
@@ -296,9 +275,17 @@ func (r *Room) EndGame() {
 	log.Printf("Game ended in room %s. Final scores: %v", r.ID, scores)
 
 	// Update player stats in database
-	go r.UpdatePlayerStats(scores)
+	if !IsPartyMode(mode) && roomType != "SINGLE" {
+		go r.UpdatePlayerStats(scores)
+	}
 
 	// Broadcast game completion
 	r.BroadcastMessage("game_completed", r.BuildStatePayload())
 	r.BroadcastStateSnapshot()
+}
+
+func (r *Room) sameEpoch(epoch uint64) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.roundEpoch == epoch && !r.isCleanedUp && r.GameState.Status == domain.RoomInProgress
 }

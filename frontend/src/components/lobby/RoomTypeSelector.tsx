@@ -1,37 +1,21 @@
-import React from "react";
 import { RoomType } from "../../types/lobby";
-import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import { User, Users, Globe } from "lucide-react";
+import { UserRound, UsersRound, Globe2 } from "lucide-react";
 
 interface Props {
   selected: RoomType;
   onChange: (type: RoomType) => void;
 }
 
-export const RoomTypeSelector: React.FC<Props> = ({ selected, onChange }) => {
-  const options: { value: RoomType; label: string; icon: React.ReactNode }[] = [
-    { value: "single", label: "Single Player", icon: <User className="w-4 h-4" /> },
-    { value: "private", label: "Private Room", icon: <Users className="w-4 h-4" /> },
-    { value: "public", label: "Public Room", icon: <Globe className="w-4 h-4" /> },
-  ];
+const options = [
+  { value: "single" as const, label: "Solo", description: "At your pace", Icon: UserRound },
+  { value: "private" as const, label: "With friends", description: "Invite by code", Icon: UsersRound },
+  { value: "public" as const, label: "Public", description: "Meet players", Icon: Globe2 },
+];
 
-  return (
-    <div className="space-y-3">
-      <Label className="text-sm font-semibold">Choose Room Type</Label>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        {options.map((opt) => (
-          <Button
-            key={opt.value}
-            variant={selected === opt.value ? "default" : "outline"}
-            className="h-12 gap-2"
-            onClick={() => onChange(opt.value)}
-          >
-            {opt.icon}
-            {opt.label}
-          </Button>
-        ))}
-      </div>
-    </div>
-  );
-};
+export function RoomTypeSelector({selected,onChange}: Props) {
+  return <div className="bw-room-selector" role="group" aria-label="Play style">
+    {options.map(({value, label, description, Icon}) => <button key={value} className={"bw-room-option" + (selected === value ? " is-selected" : "")} aria-pressed={selected === value} type="button" onClick={() => onChange(value)}>
+      <Icon size={20} aria-hidden="true"/><span><strong>{label}</strong><small>{description}</small></span>
+    </button>)}
+  </div>;
+}

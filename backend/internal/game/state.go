@@ -25,17 +25,19 @@ type State struct {
 }
 
 type Question struct {
-	Type                  string   `json:"type"`
-	FlagCode              string   `json:"flag_code"`
-	CountryName           string   `json:"country_name"`
-	CountryCode           string   `json:"country_code"`
-	TimeLimit             int      `json:"time_limit"`
-	Emoji                 string   `json:"emoji,omitempty"`
-	Silhouette            string   `json:"silhouette,omitempty"`
-	SilhouetteUnavailable bool     `json:"silhouette_unavailable,omitempty"`
-	Capital               string   `json:"capital,omitempty"`
-	Neighbors             []string `json:"neighbors,omitempty"`
-	Options               []string `json:"options,omitempty"`
+	Type                  string         `json:"type"`
+	FlagCode              string         `json:"flag_code,omitempty"`
+	FlagURL               string         `json:"flag_url,omitempty"`
+	CountryName           string         `json:"country_name"`
+	CountryCode           string         `json:"country_code"`
+	TimeLimit             int            `json:"time_limit"`
+	Emoji                 string         `json:"emoji,omitempty"`
+	Silhouette            string         `json:"silhouette,omitempty"`
+	SilhouetteUnavailable bool           `json:"silhouette_unavailable,omitempty"`
+	Capital               string         `json:"capital,omitempty"`
+	Neighbors             []string       `json:"neighbors,omitempty"`
+	Options               []string       `json:"options,omitempty"`
+	Hints                 *QuestionHints `json:"hints,omitempty"`
 }
 
 func NewState() *State {

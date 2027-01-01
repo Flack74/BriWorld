@@ -1,110 +1,44 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { UserPlus, ArrowLeft } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { BackgroundLayout } from "@/components/BackgroundLayout";
 import { api } from "@/lib/api";
-
+import { BriAuthLayout, BriAuthField, BriAuthError } from "@/components/BriAuthLayout";
 
 const Register = () => {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
-
+    setError("");
     try {
-      await api.register(username, email, password);
-      toast({ title: "Registration successful!", description: "Please log in with your credentials." });
+      await api.register(username.trim(), email.trim(), password);
+      toast({ title: "Account created!", description: "Please sign in with your credentials." });
       navigate("/login");
-    } catch (error: unknown) {
-      const description = error instanceof Error ? error.message : "Registration failed";
-      toast({ title: "Registration failed", description, variant: "destructive" });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  return (
-    <BackgroundLayout>
-      <div className="min-h-screen flex items-center justify-center p-2 sm:p-4">
-        <div className="w-full max-w-md mx-2 sm:mx-4">
-          <Button
-            variant="outline"
-            className="mb-3 sm:mb-4 h-8 sm:h-10 text-xs sm:text-sm"
-            onClick={() => navigate("/")}
-          >
-            <ArrowLeft className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
-            <span className="hidden sm:inline">Back to Home</span>
-            <span className="sm:hidden">Back</span>
-          </Button>
-
-          <Card className="bg-card text-card-foreground">
-            <CardHeader className="text-center p-4 sm:p-6">
-              <CardTitle className="text-xl sm:text-2xl">Join BriWorld</CardTitle>
-              <CardDescription className="text-sm sm:text-base">Create your account to start playing</CardDescription>
-            </CardHeader>
-            <CardContent className="p-4 sm:p-6">
-              <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4">
-                <div className="space-y-1 sm:space-y-2">
-                  <Label htmlFor="username" className="text-sm sm:text-base">Username</Label>
-                  <Input
-                    id="username"
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    required
-                    className="h-10 sm:h-12 text-sm sm:text-base"
-                  />
-                </div>
-                <div className="space-y-1 sm:space-y-2">
-                  <Label htmlFor="email" className="text-sm sm:text-base">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="h-10 sm:h-12 text-sm sm:text-base"
-                  />
-                </div>
-                <div className="space-y-1 sm:space-y-2">
-                  <Label htmlFor="password" className="text-sm sm:text-base">Password</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="h-10 sm:h-12 text-sm sm:text-base"
-                  />
-                </div>
-                <Button type="submit" className="w-full h-10 sm:h-12 text-sm sm:text-base" disabled={loading}>
-                  <UserPlus className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
-                  {loading ? "Creating account..." : "Create Account"}
-                </Button>
-              </form>
-              <div className="mt-3 sm:mt-4 text-center text-xs sm:text-sm">
-                Already have an account?{" "}
-                <Link to="/login" className="text-primary hover:underline">
-                  Sign in
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    </BackgroundLayout>
-  );
+  return <BriAuthLayout label="JOIN THE COMMUNITY" title="Find your place." description="Create a free account to keep your profile and game progress." footer={<span>Already a player? <Link to="/login">Sign in</Link></span>}>
+    <form className="bw-auth-form" onSubmit={handleSubmit} aria-busy={loading}>
+      <BriAuthField label="Username" id="username" type="text" autoComplete="username" minLength={3} maxLength={32} value={username} onChange={e => setUsername(e.target.value)} required hint="Choose a name for your profile and multiplayer rooms." />
+      <BriAuthField label="Email" id="email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
+      <BriAuthField label="Password" id="password" type="password" autoComplete="new-password" minLength={8} value={password} onChange={e => setPassword(e.target.value)} required revealPassword hint="At least 8 characters, including an uppercase letter, number and special character." />
+      <BriAuthError message={error} />
+      <button type="submit" className="bw-primary bw-auth-submit" disabled={loading}>{loading ? "Creating account…" : <>Create account <ArrowRight size={18} aria-hidden /></>}</button>
+    </form>
+  </BriAuthLayout>;
 };
 
 export default Register;

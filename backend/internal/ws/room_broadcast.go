@@ -1,7 +1,9 @@
 package ws
 
 import (
+	"briworld/internal/game"
 	"encoding/json"
+	"fmt"
 	"log"
 )
 
@@ -62,7 +64,9 @@ func (r *Room) BuildStatePayload() map[string]interface{} {
 		"status":            r.GameState.Status,
 		"current_round":     r.GameState.CurrentRound,
 		"total_rounds":      r.GameState.TotalRounds,
-		"question":          r.GameState.Question,
+		"question":          r.publicQuestionLocked(),
+		"round_id":          r.roundEpoch,
+		"round_active":      r.GameState.RoundActive && !r.roundEnding,
 		"scores":            cloneStringIntMap(r.GameState.Scores),
 		"time_remaining":    r.GameState.TimeRemaining,
 		"round_time_limit":  r.GameState.RoundTimeLimit,
@@ -105,7 +109,9 @@ func (r *Room) BroadcastMessage(messageType string, payload interface{}) {
 	case r.Broadcast <- data:
 	default:
 		// Drop message if channel is full to prevent blocking
-		log.Printf("Broadcast channel full for room %s, dropping message", r.ID)
+		// Do not keep clients running against silently lost reliable state.
+		log.Printf("Broadcast channel full for room %s; reconnecting clients", r.ID)
+		go r.disconnectSlowClients()
 	}
 }
 
@@ -138,7 +144,7 @@ func (r *Room) BroadcastRoomUpdate() {
 		"round_time_limit": r.GameState.RoundTimeLimit,
 		"map_mode":         r.GameState.MapMode,
 		"scores":           cloneStringIntMap(r.GameState.Scores),
-		"player_colors":    r.GameState.PlayerColors,
+		"player_colors":    cloneStringStringMap(r.GameState.PlayerColors),
 		"player_avatars":   playerAvatars,
 		"player_banners":   playerBanners,
 	}
@@ -160,9 +166,43 @@ func (r *Room) SendToClient(client *Client, messageType string, payload interfac
 		return
 	}
 
-	select {
-	case client.Send <- data:
-	default:
-		log.Printf("Client %s send buffer full", client.Username)
+	if !client.safeSend(data) {
+		if client.Conn != nil {
+			client.Conn.Close()
+		}
 	}
+}
+
+// Public questions deliberately omit the solution and the identifying flag code.
+func publicQuestion(q *game.Question) *game.Question {
+	if q == nil {
+		return nil
+	}
+	out := *q
+	out.CountryName = ""
+	out.CountryCode = ""
+	out.FlagCode = ""
+	out.Options = append([]string(nil), q.Options...)
+	out.Neighbors = append([]string(nil), q.Neighbors...)
+	return &out
+}
+func (r *Room) disconnectSlowClients() {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for client := range r.Clients {
+		if client.Conn != nil {
+			client.Conn.Close()
+		}
+	}
+}
+
+func (r *Room) publicQuestionLocked() *game.Question {
+	q := publicQuestion(r.GameState.Question)
+	if q != nil && r.GameState.RoomType != "SINGLE" {
+		q.Options = nil
+	}
+	if q != nil && r.GameState.Question.FlagCode != "" {
+		q.FlagURL = fmt.Sprintf("/api/v2/ws/flag/%s/%d", r.ID, r.roundEpoch)
+	}
+	return q
 }

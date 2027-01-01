@@ -1,5 +1,5 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v2';
-const BACKEND_BASE = import.meta.env.VITE_API_URL?.replace('/api/v2', '').replace('/api', '') || '';
+import {API_BASE} from "./apiBase";
+const BACKEND_BASE=API_BASE.replace(/\/api\/v2$/,"");
 
 const getMusicUrl = (path: string) => {
   if (BACKEND_BASE) {
@@ -39,7 +39,7 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      if (response.status === 401) {
+      if (response.status === 401 && !endpoint.startsWith('/auth/')) {
         localStorage.removeItem('token');
         window.location.href = '/login';
       }

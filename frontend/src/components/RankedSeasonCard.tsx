@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/apiBase";
 import { useEffect, useState } from 'react';
 import { SeasonRank } from '@/types/meta';
 
@@ -5,7 +6,7 @@ export function RankedSeasonCard() {
   const [rank, setRank] = useState<SeasonRank | null>(null);
 
   useEffect(() => {
-    fetch('/api/v2/rank', {
+    fetch(`${API_BASE}/rank`, {
       headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
     })
       .then(res => res.json())

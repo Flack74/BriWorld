@@ -1,238 +1,53 @@
-import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft, Github, ExternalLink, Globe, Users, Zap } from 'lucide-react';
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight, Compass, ExternalLink, Gamepad2, Github, Globe2, Heart, UsersRound } from "lucide-react";
+import { BriWorldNav } from "@/components/BriWorldNav";
+import { GAME_MODES } from "@/constants/gameModes";
+import "@/components/briAccount.css";
 
 const About = () => {
-  const navigate = useNavigate();
-
-  return (
-    <div className="relative min-h-screen w-full overflow-hidden bg-gradient-to-br from-slate-900 via-blue-900 to-slate-900">
-      {/* Animated gradient overlay */}
-      <div className="absolute inset-0 bg-gradient-to-br from-primary/10 via-transparent to-accent/10 animate-gradient" />
-      
-      {/* Decorative blobs */}
-      <div className="absolute top-20 right-20 w-96 h-96 bg-primary/20 rounded-full blur-3xl animate-blob" />
-      <div className="absolute bottom-20 left-20 w-96 h-96 bg-accent/20 rounded-full blur-3xl animate-blob animation-delay-2000" />
-
-      {/* Content */}
-      <div className="relative z-10 min-h-screen py-12 px-4">
-        {/* Back Button */}
-        <Button
-          variant="ghost"
-          onClick={() => navigate('/')}
-          className="fixed top-6 left-6 h-12 px-6 rounded-2xl bg-white/5 backdrop-blur-xl border border-white/10 hover:bg-white/10 text-white z-50"
-        >
-          <ArrowLeft className="w-5 h-5 mr-2" />
-          Back to Home
-        </Button>
-
-        <div className="max-w-4xl mx-auto space-y-12 mt-16">
-          {/* Header */}
-          <div className="text-center space-y-4">
-            <h1 className="text-6xl font-bold text-white">
-              About <span className="bg-gradient-to-r from-cyan-300 via-teal-300 to-green-300 bg-clip-text text-transparent">BriWorld</span>
-            </h1>
-            <p className="text-xl text-gray-300">
-              A production-ready, real-time multiplayer geography quiz game
-            </p>
-          </div>
-
-          {/* Main Description */}
-          <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 space-y-4">
-            <h2 className="text-2xl font-bold text-white">What is BriWorld?</h2>
-            <p className="text-gray-300 leading-relaxed">
-              BriWorld is an immersive, real-time multiplayer geography quiz game built with cutting-edge technologies. 
-              Challenge players worldwide, test your geography knowledge, and compete on live leaderboards. 
-              With 5 active game modes, intelligent color management, and persistent player sessions, BriWorld delivers 
-              a lag-free gaming experience powered by WebSocket synchronization.
-            </p>
-          </div>
-
-          {/* Key Features */}
-          <div className="grid md:grid-cols-3 gap-6">
-            <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-6 space-y-3">
-              <div className="flex items-center gap-3">
-                <Users className="w-6 h-6 text-cyan-400" />
-                <h3 className="text-lg font-semibold text-white">Multiplayer</h3>
-              </div>
-              <p className="text-gray-300 text-sm">
-                Up to 6 players per room with real-time WebSocket synchronization and server-authoritative scoring
-              </p>
-            </div>
-
-            <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-6 space-y-3">
-              <div className="flex items-center gap-3">
-                <Zap className="w-6 h-6 text-teal-400" />
-                <h3 className="text-lg font-semibold text-white">5 Game Modes</h3>
-              </div>
-              <p className="text-gray-300 text-sm">
-                Flag Quiz, World Map, Silhouette, Border Logic, and Last Standing
-              </p>
-            </div>
-
-            <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-2xl p-6 space-y-3">
-              <div className="flex items-center gap-3">
-                <Globe className="w-6 h-6 text-green-400" />
-                <h3 className="text-lg font-semibold text-white">Advanced Features</h3>
-              </div>
-              <p className="text-gray-300 text-sm">
-                Fuzzy matching, color management, persistent sessions, and broadcast synchronization
-              </p>
-            </div>
-          </div>
-
-          {/* Tech Stack */}
-          <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 space-y-6">
-            <h2 className="text-2xl font-bold text-white">Technology Stack</h2>
-            
-            <div className="grid md:grid-cols-2 gap-8">
-              <div>
-                <h3 className="text-lg font-semibold text-cyan-300 mb-3">Backend</h3>
-                <ul className="space-y-2 text-gray-300">
-                  <li>• Go 1.25 with Fiber v2 framework</li>
-                  <li>• Neon PostgreSQL (serverless)</li>
-                  <li>• Upstash Redis for caching</li>
-                  <li>• WebSocket real-time communication</li>
-                  <li>• JWT authentication (HS256)</li>
-                  <li>• bcrypt password hashing</li>
-                </ul>
-              </div>
-
-              <div>
-                <h3 className="text-lg font-semibold text-teal-300 mb-3">Frontend</h3>
-                <ul className="space-y-2 text-gray-300">
-                  <li>• React 18 with TypeScript</li>
-                  <li>• Vite for fast builds</li>
-                  <li>• Tailwind CSS + shadcn/ui</li>
-                  <li>• D3.js for map rendering</li>
-                  <li>• Custom WebSocket hooks</li>
-                  <li>• Dark mode support</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          {/* Core Features */}
-          <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 space-y-4">
-            <h2 className="text-2xl font-bold text-white">Core Features</h2>
-            <div className="grid md:grid-cols-2 gap-4">
-              <div className="flex items-start gap-3">
-                <span className="text-green-400 text-xl">✓</span>
-                <div>
-                  <p className="font-semibold text-white">Real-Time Multiplayer</p>
-                  <p className="text-sm text-gray-400">Up to 6 players with instant synchronization</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <span className="text-green-400 text-xl">✓</span>
-                <div>
-                  <p className="font-semibold text-white">Color Management</p>
-                  <p className="text-sm text-gray-400">8 unique colors with server-side validation</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <span className="text-green-400 text-xl">✓</span>
-                <div>
-                  <p className="font-semibold text-white">Fuzzy Matching</p>
-                  <p className="text-sm text-gray-400">Accepts close answers (Levenshtein distance ≤ 2)</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <span className="text-green-400 text-xl">✓</span>
-                <div>
-                  <p className="font-semibold text-white">Persistent Sessions</p>
-                  <p className="text-sm text-gray-400">Auto-reconnect on page refresh with Redis</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <span className="text-green-400 text-xl">✓</span>
-                <div>
-                  <p className="font-semibold text-white">User Profiles</p>
-                  <p className="text-sm text-gray-400">Avatar upload, achievements, statistics</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <span className="text-green-400 text-xl">✓</span>
-                <div>
-                  <p className="font-semibold text-white">Enterprise Security</p>
-                  <p className="text-sm text-gray-400">JWT auth, bcrypt hashing, SQL injection prevention</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Links Section */}
-          <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 space-y-6">
-            <h2 className="text-2xl font-bold text-white">Get Involved</h2>
-            
-            <div className="grid md:grid-cols-2 gap-4">
-              <a 
-                href="https://github.com/Flack74/BriWorld" 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="group"
-              >
-                <Button className="w-full h-14 rounded-2xl bg-gradient-to-r from-gray-700 to-gray-800 hover:from-gray-600 hover:to-gray-700 text-white text-lg font-semibold border-0 transition-all group-hover:shadow-lg group-hover:shadow-gray-500/20">
-                  <Github className="w-5 h-5 mr-3" />
-                  GitHub Repository
-                  <ExternalLink className="w-4 h-4 ml-2 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </Button>
-              </a>
-
-              <a 
-                href="https://github.com/Flack74" 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="group"
-              >
-                <Button className="w-full h-14 rounded-2xl bg-gradient-to-r from-gray-700 to-gray-800 hover:from-gray-600 hover:to-gray-700 text-white text-lg font-semibold border-0 transition-all group-hover:shadow-lg group-hover:shadow-gray-500/20">
-                  <Github className="w-5 h-5 mr-3" />
-                  Developer GitHub
-                  <ExternalLink className="w-4 h-4 ml-2 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </Button>
-              </a>
-
-              <a 
-                href="https://briworld.onrender.com" 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="group"
-              >
-                <Button className="w-full h-14 rounded-2xl bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-600 hover:to-teal-600 text-white text-lg font-semibold border-0 transition-all group-hover:shadow-lg group-hover:shadow-cyan-500/30">
-                  <Globe className="w-5 h-5 mr-3" />
-                  Play Live Demo
-                  <ExternalLink className="w-4 h-4 ml-2 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </Button>
-              </a>
-
-              <a 
-                href="https://flack74.site" 
-                target="_blank" 
-                rel="noopener noreferrer"
-                className="group"
-              >
-                <Button className="w-full h-14 rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white text-lg font-semibold border-0 transition-all group-hover:shadow-lg group-hover:shadow-purple-500/30">
-                  <Globe className="w-5 h-5 mr-3" />
-                  Developer Portfolio
-                  <ExternalLink className="w-4 h-4 ml-2 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </Button>
-              </a>
-            </div>
-          </div>
-
-          {/* Footer */}
-          <div className="text-center space-y-2 pb-8">
-            <p className="text-gray-300">
-              ❤️ Created with love and respect for Briella
-            </p>
-            <p className="text-gray-400 text-sm">
-              Made with care • Built with Go, React, and TypeScript
-            </p>
+  const [loggedIn,setLoggedIn] = useState(() => !!localStorage.getItem("token"));
+  const modes = Object.values(GAME_MODES);
+  function logout() {localStorage.removeItem("token");localStorage.removeItem("refreshToken");localStorage.removeItem("username");setLoggedIn(false);}
+  return <div className="bw-app">
+    <BriWorldNav loggedIn={loggedIn} username={localStorage.getItem("username")} onLogout={logout}/>
+    <main className="bw-account-main">
+      <section className="bw-about-intro">
+        <div>
+          <span className="bw-eyebrow"><Compass size={17} aria-hidden/> ABOUT BRIWORLD</span>
+          <h1>Made for curious players.</h1>
+          <p>BriWorld brings the excitement of geography, strategy and friendly competition to your browser. Discover places, solve puzzles and play together, whether you're exploring solo or competing with friends.</p>
+        </div>
+        <Link to="/lobby" className="bw-primary"><Gamepad2 size={20} aria-hidden/> Find a game <ArrowRight size={17} aria-hidden/></Link>
+      </section>
+      <section className="bw-about-section" aria-labelledby="ways-to-play">
+        <h2 id="ways-to-play" className="bw-about-section-title">Your game night, your way</h2>
+        <div className="bw-about-grid">
+          <article className="bw-about-tile"><Globe2 size={25} aria-hidden/><h3>Explore solo</h3><p>Build your knowledge with classic geography challenges or take on the daily circuit.</p></article>
+          <article className="bw-about-tile"><UsersRound size={25} aria-hidden/><h3>Invite friends</h3><p>Join a private room using a code, or discover public matches for games that support them.</p></article>
+          <article className="bw-about-tile"><Gamepad2 size={25} aria-hidden/><h3>Play your style</h3><p>Choose from quick quizzes, thoughtful puzzles, social prediction and cooperative challenges.</p></article>
+        </div>
+      </section>
+      <section className="bw-about-section" aria-labelledby="game-collection">
+        <span className="bw-eyebrow">THE COLLECTION</span><h2 id="game-collection" className="bw-about-section-title">{modes.length} ways to play</h2>
+        <div className="bw-about-games">{modes.map(mode=><Link to="/lobby" state={{preferredMode:mode.id}} className="bw-about-game" key={mode.id}>
+          <span className="bw-about-game-icon" aria-hidden>{mode.icon}</span><div className="min-w-0"><strong>{mode.title}</strong><p>{mode.description}</p></div><ArrowRight size={16} aria-hidden/>
+        </Link>)}</div>
+      </section>
+      <section className="bw-about-section" aria-labelledby="built-title">
+        <h2 id="built-title" className="bw-about-section-title">Built with care</h2>
+        <div className="bw-about-tile">
+          <p>BriWorld is a Go and React project with TypeScript, real-time WebSocket matches, PostgreSQL, Redis and responsive game interfaces. Multiplayer scores are managed by the server; no app download required.</p>
+          <div className="bw-about-links" style={{marginTop:16}}>
+            <a href="https://github.com/Flack74/BriWorld" target="_blank" rel="noopener noreferrer" className="bw-secondary"><Github size={18} aria-hidden/> Project source <ExternalLink size={15} aria-hidden/></a>
+            <a href="https://github.com/Flack74" target="_blank" rel="noopener noreferrer" className="bw-secondary"><Github size={18} aria-hidden/> Developer <ExternalLink size={15} aria-hidden/></a>
+            <a href="https://flack74.site" target="_blank" rel="noopener noreferrer" className="bw-secondary"><Globe2 size={18} aria-hidden/> Portfolio <ExternalLink size={15} aria-hidden/></a>
           </div>
         </div>
-      </div>
-    </div>
-  );
+      </section>
+      <footer className="bw-about-footer"><Heart size={16} aria-hidden/> Created with love and respect for Briella.</footer>
+    </main>
+  </div>;
 };
 
 export default About;

@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -27,15 +29,15 @@ type DBConfig struct {
 }
 
 type JWTConfig struct {
-	Secret              string
-	Expiry              int
-	RefreshTokenExpiry  int
+	Secret             string
+	Expiry             int
+	RefreshTokenExpiry int
 }
 
 type GameConfig struct {
-	MaxPlayersPerRoom   int
+	MaxPlayersPerRoom    int
 	RoundDurationSeconds int
-	RoundsPerGame       int
+	RoundsPerGame        int
 }
 
 type SMTPConfig struct {
@@ -59,7 +61,7 @@ func Load() *Config {
 	if env == "production" {
 		sslMode = "require"
 	}
-	
+
 	return &Config{
 		DB: DBConfig{
 			Host:     getEnv("DB_HOST", "localhost"),
@@ -75,9 +77,9 @@ func Load() *Config {
 			RefreshTokenExpiry: getEnvInt("REFRESH_TOKEN_EXPIRY", 2592000),
 		},
 		Game: GameConfig{
-			MaxPlayersPerRoom:   getEnvInt("MAX_PLAYERS_PER_ROOM", 6),
+			MaxPlayersPerRoom:    getEnvInt("MAX_PLAYERS_PER_ROOM", 6),
 			RoundDurationSeconds: getEnvInt("ROUND_DURATION_SECONDS", 15),
-			RoundsPerGame:       getEnvInt("ROUNDS_PER_GAME", 10),
+			RoundsPerGame:        getEnvInt("ROUNDS_PER_GAME", 10),
 		},
 		SMTP: SMTPConfig{
 			Host:     getEnv("SMTP_HOST", "smtp.gmail.com"),
@@ -98,8 +100,11 @@ func Load() *Config {
 }
 
 func (c *Config) GetDSN() string {
-	return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		c.DB.Host, c.DB.Port, c.DB.User, c.DB.Password, c.DB.Name, c.DB.SSLMode)
+	u := url.URL{Scheme: "postgres", User: url.UserPassword(c.DB.User, c.DB.Password), Host: net.JoinHostPort(c.DB.Host, c.DB.Port), Path: "/" + c.DB.Name}
+	q := u.Query()
+	q.Set("sslmode", c.DB.SSLMode)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func getEnv(key, defaultValue string) string {

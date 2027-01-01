@@ -1,3 +1,4 @@
+import { API_BASE } from "@/lib/apiBase";
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Trophy, Target, Star } from 'lucide-react';
@@ -17,8 +18,8 @@ export function MetaStatsWidget() {
     if (!token) return;
 
     Promise.all([
-      fetch('/api/v2/rank', { headers: { 'Authorization': `Bearer ${token}` } }),
-      fetch('/api/v2/achievements', { headers: { 'Authorization': `Bearer ${token}` } })
+      fetch(`${API_BASE}/rank`, { headers: { 'Authorization': `Bearer ${token}` } }),
+      fetch(`${API_BASE}/achievements`, { headers: { 'Authorization': `Bearer ${token}` } })
     ])
       .then(([rankRes, achRes]) => Promise.all([rankRes.json(), achRes.json()]))
       .then(([rankData, achData]) => {

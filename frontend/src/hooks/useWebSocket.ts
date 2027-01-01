@@ -1,4 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import {API_BASE} from "@/lib/apiBase";
+import type {PartySnapshot,PartyAction} from "@/modes/party/types";
+import {toast} from "sonner";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   WebSocketMessage,
   GameState,
@@ -18,9 +21,10 @@ function buildWebSocketUrl(params: {
   rounds: number;
   timeout: number;
   token: string;
+ guestToken?: string;
 }): string {
   const explicitWsUrl = import.meta.env.VITE_WS_URL;
-  const apiBase = import.meta.env.VITE_API_URL;
+  const apiBase = API_BASE;
 
   let baseUrl: URL;
 
@@ -46,9 +50,31 @@ function buildWebSocketUrl(params: {
   baseUrl.searchParams.set("type", params.roomType);
   baseUrl.searchParams.set("rounds", String(params.rounds));
   baseUrl.searchParams.set("timeout", String(params.timeout));
-  baseUrl.searchParams.set("token", params.token);
+  if(params.token) baseUrl.searchParams.set("token",params.token);
+ if(params.guestToken) baseUrl.searchParams.set("guest_token",params.guestToken);
 
   return baseUrl.toString();
+}
+
+// Guest identities are signed by the backend, scoped to a display name and
+// kept across waiting/game routes and network reconnects (not account JWTs).
+const guestSessions=new Map<string,Promise<string>>();
+async function getGuestToken(username:string):Promise<string>{
+ const key="briworld-guest-session:"+username;
+ try {const saved=JSON.parse(sessionStorage.getItem(key)||"null");if(saved&&saved.expires>Date.now()+60_000)return saved.token;} catch { /* ignore invalid local cache */ }
+ if(guestSessions.has(key))return guestSessions.get(key)!;
+ const task=(async()=>{
+ const apiBase=API_BASE;
+ const response=await fetch(apiBase+"/ws/guest-session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username})});
+ if(response.status===404)return ""; // old backend during deployment only; new backend still rejects missing credentials
+ if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Unable to create guest session");}
+ const result=await response.json();
+ if(typeof result.token!=="string"||!Number.isFinite(result.expires_in))throw new Error("Invalid guest session");
+ sessionStorage.setItem(key,JSON.stringify({token:result.token,expires:Date.now()+result.expires_in*1000}));
+ return result.token as string;
+ })();
+ guestSessions.set(key,task);
+ try{return await task}finally{guestSessions.delete(key)}
 }
 
 interface UseWebSocketProps {
@@ -63,16 +89,17 @@ interface UseWebSocketProps {
 interface WebSocketHookReturn {
   ws: WebSocket | null;
   isConnected: boolean;
+ connectionError:string|null;
   gameState: GameState | null;
   roomUpdate: RoomUpdate | null;
   messages: ChatMessage[];
   sendMessage: (message: WebSocketOutgoingMessage) => void;
   sendAnswer: (answer: string, responseTime: number) => void;
+  sendPartyAction:(action:PartyAction)=>void;
   sendChatMessage: (message: string) => void;
   startGame: () => void;
   selectColor: (color: string) => void;
   setMapMode: (mode: "FREE") => void;
-  switchTeam: (team: "RED" | "BLUE") => void;
   sendPaintCountry: (countryCode: string) => void;
 }
 
@@ -81,13 +108,19 @@ export const useWebSocket = (
 ): WebSocketHookReturn => {
   const [ws, setWs] = useState<WebSocket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
+ const [connectionError,setConnectionError]=useState<string|null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
+ const [partyState,setPartyState]=useState<PartySnapshot|null>(null);
+ const partyVersion=useRef({round:0,version:0});
+ const renderedState=useMemo(()=>gameState?{...gameState,party:partyState??undefined}:null,[gameState,partyState]);
   const [roomUpdate, setRoomUpdate] = useState<RoomUpdate | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
+ const roundId=useRef(0);
 
   const applySnapshot = (snapshot: GameStateSnapshot) => {
-    setGameState(snapshot as GameState);
+    if(snapshot.round_id!==undefined) {if(snapshot.round_id<roundId.current)return;roundId.current=snapshot.round_id;}
+ setGameState(snapshot as GameState);
     setRoomUpdate({
       players: snapshot.players || Object.keys(snapshot.scores || {}),
       current_count:
@@ -122,31 +155,31 @@ export const useWebSocket = (
       sessionStorage.setItem("sessionId", sessionId);
     }
 
-    const token = localStorage.getItem("token") || "";
-    const wsUrl = buildWebSocketUrl({
-      roomCode,
-      username,
-      sessionId,
-      gameMode,
-      roomType,
-      rounds,
-      timeout,
-      token,
-    });
-
     let websocket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempts = 0;
     let cancelled = false;
 
-    const connect = () => {
+    roundId.current=0;partyVersion.current={round:0,version:0};setPartyState(null);setConnectionError(null);
+ setGameState(null);setRoomUpdate(null);
+ const connect = async () => {
       if (cancelled) return;
 
+      const token=localStorage.getItem("token")||"";
+      let guestToken:string|undefined;
+      try{if(!token)guestToken=await getGuestToken(username)}catch(err){
+        if(cancelled)return;
+        setConnectionError(err instanceof Error?err.message:"Could not connect guest session");
+        reconnectAttempts++;if(reconnectAttempts<4)reconnectTimer=setTimeout(connect,Math.min(1000*reconnectAttempts,5000));return;
+      }
+      if(cancelled)return;
+      const wsUrl=buildWebSocketUrl({roomCode,username,sessionId,gameMode,roomType,rounds,timeout,token,guestToken});
       websocket = new WebSocket(wsUrl);
       wsRef.current = websocket;
 
       websocket.onopen = () => {
         reconnectAttempts = 0;
+ setConnectionError(null);
         setIsConnected(true);
         setWs(websocket);
       };
@@ -156,6 +189,15 @@ export const useWebSocket = (
           const message: WebSocketMessage = JSON.parse(event.data);
 
           switch (message.type) {
+          case "party_state": {
+            const p=message.payload;
+            if(p.round_id<roundId.current||p.round_id<partyVersion.current.round||(p.round_id===partyVersion.current.round&&p.version<partyVersion.current.version))break;
+            roundId.current=p.round_id;partyVersion.current={round:p.round_id,version:p.version};
+            setPartyState(p.state);
+            setGameState(prev=>prev?{...prev,round_id:p.round_id,current_round:p.state.round,total_rounds:p.state.total,time_remaining:p.time_remaining,scores:p.state.scores}:prev);
+            break;
+          }
+          case "party_error": toast.error(message.payload.message);break;
           // 🔥 CRITICAL: Handle authoritative snapshot (fixes desync & blank UI)
           case "state_snapshot": {
             applySnapshot(message.payload as GameStateSnapshot);
@@ -164,21 +206,7 @@ export const useWebSocket = (
 
           // 🖼️ Wait for images before starting timer (fixes flag/silhouette delay)
           case "round_started": {
-            const roundState = message.payload as GameStateSnapshot;
-            const flagCode = roundState.question?.flag_code;
-
-            if (flagCode) {
-              const img = new Image();
-              img.src = `/flags/${flagCode}.png`;
-              img.onload = () => {
-                applySnapshot(roundState);
-              };
-              img.onerror = () => {
-                applySnapshot(roundState);
-              };
-            } else {
-              applySnapshot(roundState);
-            }
+            applySnapshot(message.payload as GameStateSnapshot);
             break;
           }
 
@@ -229,6 +257,7 @@ export const useWebSocket = (
           }
 
           case "timer_update":
+ if(message.payload.round_id!==undefined&&message.payload.round_id!==roundId.current) break;
             setGameState((prev) =>
               prev
                 ? {
@@ -240,7 +269,11 @@ export const useWebSocket = (
             );
             break;
 
+          case "answer_submitted":
+            if(!message.payload.is_correct&&message.payload.player===username)toast.info("Not quite. Try another country.");
+            break;
           case "score_update":
+ if(message.payload.round_id!==undefined&&message.payload.round_id!==roundId.current) break;
             setGameState((prev) =>
               prev ? { ...prev, scores: message.payload.scores } : prev,
             );
@@ -260,22 +293,6 @@ export const useWebSocket = (
           case "game_completed": {
             const finalState = message.payload as GameState;
 
-            // ✅ Correct missed calculation for Last Standing (single + multiplayer)
-            if (finalState.game_mode === "LAST_STANDING") {
-              const total = finalState.total_rounds;
-              const correct = Object.values(finalState.answered || {}).filter(
-                Boolean,
-              ).length;
-              const missed = total - correct;
-
-              (finalState as unknown as { final_stats?: unknown }).final_stats =
-              {
-                correct,
-                missed,
-                total,
-              };
-            }
-
             setGameState(finalState);
             break;
           }
@@ -293,7 +310,7 @@ export const useWebSocket = (
               isSystem: false,
             };
 
-            setMessages((prev) => [...prev, chatMsg]);
+            setMessages((prev) => [...prev.slice(-199), chatMsg]);
             break;
           }
 
@@ -314,7 +331,17 @@ export const useWebSocket = (
             break;
           }
 
+          case "session_invalid":
+          case "room_full":
+          case "room_type_mismatch":
+          case "game_mode_mismatch":
+          case "unsupported_game_mode":
+            cancelled=true;setConnectionError(message.payload.message||"Connection rejected");
+            window.dispatchEvent(new CustomEvent("session_collision",{detail:message.payload}));
+            websocket.close();
+            break;
           case "session_collision":
+            cancelled=true;setConnectionError(message.payload.message||"Display name already in this room");
             window.dispatchEvent(
               new CustomEvent("session_collision", {
                 detail: message.payload,
@@ -385,9 +412,11 @@ export const useWebSocket = (
   const sendAnswer = (answer: string, responseTime: number) => {
     sendMessage({
       type: "submit_answer",
-      payload: { answer, response_time_ms: responseTime },
+      payload: { answer, response_time_ms: responseTime,round_id:roundId.current },
     });
   };
+
+  const sendPartyAction=(action:PartyAction)=>sendMessage({type:"party_action",payload:{round_id:roundId.current,action}});
 
   const sendChatMessage = (message: string) => {
     sendMessage({
@@ -414,13 +443,6 @@ export const useWebSocket = (
     });
   };
 
-  const switchTeam = (team: string) => {
-    sendMessage({
-      type: "switch_team",
-      payload: { team },
-    });
-  };
-
   const sendPaintCountry = (countryCode: string) => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) {
       // console.warn('[WebSocket] Cannot paint - connection not open:', wsRef.current?.readyState);
@@ -436,16 +458,17 @@ export const useWebSocket = (
   return {
     ws,
     isConnected,
-    gameState,
+ connectionError,
+    gameState:renderedState,
     roomUpdate,
     messages,
     sendMessage,
     sendAnswer,
+    sendPartyAction,
     sendChatMessage,
     startGame,
     selectColor,
     setMapMode,
-    switchTeam,
     sendPaintCountry,
   };
 };
