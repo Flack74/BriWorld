@@ -397,7 +397,8 @@
 .bw-icon-button:disabled { opacity:.5; cursor:default; }
 .bw-nav-signin { font-size:13px;font-weight:600; white-space:nowrap; padding-inline:10px; }
 .bw-account-button { border-color: var(--bw-line); }
-.bw-nav-avatar { display:grid; place-items:center;width:29px;height:29px;border-radius:50%;background:var(--bw-accent-soft);color:var(--bw-accent);font-weight:700; }
+.bw-nav-avatar { display:grid; place-items:center;width:29px;height:29px;border-radius:50%;overflow:hidden;flex:none;background:var(--bw-accent-soft);color:var(--bw-accent);font-weight:700; }
+.bw-nav-avatar img { display:block;width:100%;height:100%;object-fit:cover; }
 .bw-primary,.bw-secondary { display:inline-flex; align-items:center; justify-content:center; gap:9px; min-height:44px; padding:11px 16px; font-size:14px; font-weight:600; border:1px solid transparent; border-radius:9px; line-height:1.4; cursor:pointer; transition: background .15s,border-color .15s,color .15s,transform .12s; }
 .bw-primary { background:var(--bw-accent);color:var(--bw-primary-ink); }
 .bw-secondary { border-color:var(--bw-line);background:var(--bw-surface);color:var(--bw-ink); }
@@ -984,4 +985,15 @@ html:has(.bw-arena), body:has(.bw-arena) { overflow:hidden;overscroll-behavior:n
  .bw-arena-sheet:has(.bw-chat-picker) .bw-arena-sheet-header>p{display:none}
  .bw-arena-sheet .bw-game-chat:has(.bw-chat-picker) .bw-chat-messages{flex:0 0 0;padding:0;overflow:hidden}
  .bw-arena-sheet .bw-chat-picker{--bw-emoji-header-padding:3px 5px;flex-basis:min(340px,100%);max-height:min(340px,100%)}
+}
+
+/* Give normal-zoom desktop screens room to breathe without relying on
+   browser magnification. Keep mobile/tablet and the game arena unchanged. */
+@media(min-width:1200px){
+ .bw-container,.bw-nav-inner{width:min(calc(100% - clamp(40px,3.2vw,88px)),1720px)}
+ .bw-profile-main,.bw-global-main{max-width:1560px}
+ .bw-nav-links a{font-size:clamp(14px,1.02vw,17px)}
+ .bw-brand{font-size:clamp(21px,1.5vw,25px)}
+ .bw-brand small{font-size:8px}
+ .bw-nav-avatar{width:32px;height:32px}
 }

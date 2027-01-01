@@ -1,10 +1,12 @@
 import {render,screen,fireEvent,within} from '@testing-library/react';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {MemoryRouter} from 'react-router-dom';
 import {ThemeProvider} from '@/contexts/ThemeContext';
 import Home from './Home';
 import {GAME_MODES} from '@/constants/gameModes';
+jest.mock('@/lib/api',()=>({api:{getProfile:jest.fn()}}));
 jest.mock('@/lib/friendsApi',()=>({friendsApi:{list:jest.fn()}}));
-const renderHome=()=>render(<MemoryRouter><ThemeProvider><Home/></ThemeProvider></MemoryRouter>);
+const renderHome=()=>render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ThemeProvider><Home/></ThemeProvider></MemoryRouter></QueryClientProvider>);
 beforeEach(()=>{localStorage.clear();document.documentElement.classList.remove('dark')});
 test('all ten actual modes retain a real lobby route and matching artwork',()=>{
  renderHome();

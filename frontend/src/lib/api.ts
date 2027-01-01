@@ -34,6 +34,7 @@ class ApiClient {
     endpoint: string,
     options: RequestInit = {}
   ): Promise<T> {
+    const tokenAtRequest = localStorage.getItem('token');
     const url = `${API_BASE}${endpoint}`;
     const response = await fetch(url, {
       ...options,
@@ -44,7 +45,7 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      if (response.status === 401 && !endpoint.startsWith('/auth/')) {
+      if (response.status === 401 && !endpoint.startsWith('/auth/') && !options.signal?.aborted && localStorage.getItem('token') === tokenAtRequest) {
         localStorage.removeItem('token');
         window.location.href = '/login';
       }
@@ -79,8 +80,8 @@ class ApiClient {
   }
 
   // User endpoints
-  async getProfile() {
-    return this.request('/user/profile');
+  async getProfile(signal?: AbortSignal) {
+    return this.request('/user/profile', { signal });
   }
 
   async getAchievements() {

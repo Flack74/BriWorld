@@ -374,3 +374,11 @@
    without opening the keyboard or hiding the question. */
 @media(max-width:740px){.bw-classic-stage:has(.bw-classic-choices) .bw-prompt-art{height:clamp(100px,22dvh,190px)}}
 @media(max-height:500px){.bw-classic-stage:has(.bw-classic-choices) .bw-prompt-art{height:clamp(80px,23dvh,120px)}}
+
+@media(min-width:1200px){
+ .bw-lobby .bw-mode-title{font-size:17px}
+ .bw-lobby .bw-mode-copy{font-size:13px}
+ .bw-lobby .bw-mode-genre{font-size:10px}
+ .bw-profile-main .bw-page-heading p,.bw-global-main .bw-page-heading p{font-size:16px}
+ .bw-profile-main .bw-stat small,.bw-profile-main .bw-edit-row p{font-size:14px}
+}
