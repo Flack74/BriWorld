@@ -18,6 +18,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "@/lib/api";
 import RankBadge from "@/components/RankBadge";
 import { AVATAR_DECORATION_PRESETS } from "@/constants/profileDecorations";
+import { AvatarCosmetic } from "@/components/AvatarCosmetic";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { AvatarEditorDialog } from "@/components/AvatarEditorDialog";
 import { BannerEditorDialog } from "@/components/BannerEditorDialog";
@@ -250,16 +251,16 @@ export default function Profile() {
   };
 
   const handleDecorationPresetSelect = async (presetId: string) => {
-    if (!profile) return;
+    if (!profile || savingDecorationPreset) return;
     setSavingDecorationPreset(presetId);
     try {
       setError("");
       await api.updateProfile({ avatar_decoration_preset: presetId });
-      setProfile({
-        ...profile,
+      setProfile(current => current ? {
+        ...current,
         avatar_decoration_preset: presetId,
         avatar_decoration_url: "",
-      });
+      } : current);
       setFlashMessage("success", "Avatar decoration updated!");
     } catch {
       setFlashMessage("error", "Failed to save avatar decoration");
@@ -413,13 +414,13 @@ export default function Profile() {
               {(profile.avatar_decoration_preset || profile.avatar_decoration_url) && <button type="button" className="bw-secondary" onClick={handleDeleteDecoration}><X size={15}/>Clear</button>}
             </div></div>
           </section>
-          <section className="bw-panel">
+          <section className="bw-panel bw-cosmetics-panel">
             <div className="bw-section-head"><div><span className="bw-eyebrow">MAKE IT YOURS</span><h2>Avatar decorations</h2><p className="text-sm text-muted-foreground mt-1">Choose a preset. Your profile preview updates when it's saved.</p></div><Sparkles size={21} className="text-primary"/></div>
             <div className="bw-preset-filter"><label htmlFor="preset-theme">Filter by theme</label><select id="preset-theme" value={presetFilter} onChange={event=>setPresetFilter(event.target.value)}><option value="all">All decorations</option>{[...new Set(AVATAR_DECORATION_PRESETS.map(preset=>preset.vibe))].sort().map(vibe=><option key={vibe} value={vibe}>{vibe[0].toUpperCase()+vibe.slice(1)}</option>)}</select></div>
             <div className="bw-preset-grid">
               {AVATAR_DECORATION_PRESETS.filter(preset=>presetFilter==="all"||preset.vibe===presetFilter).map(preset=>{
                 const selected=profile.avatar_decoration_preset===preset.id&&!profile.avatar_decoration_url;
-                return <button key={preset.id} type="button" aria-pressed={selected} className={"bw-preset"+(selected?" is-selected":"")} disabled={savingDecorationPreset===preset.id} onClick={()=>void handleDecorationPresetSelect(preset.id)}><span className="bw-preset-art"><span>{preset.emoji}</span></span><strong>{preset.name}</strong><small>{preset.vibe}</small>{selected&&<span className="bw-preset-selected">Selected</span>}</button>;
+                return <button key={preset.id} type="button" aria-pressed={selected} className={"bw-preset"+(selected?" is-selected":"")} disabled={savingDecorationPreset!==null} onClick={()=>void handleDecorationPresetSelect(preset.id)}><span className="bw-preset-art" aria-hidden="true"><span className="bw-preset-preview"><span className="bw-preset-face">{profile.avatar_url ? <img src={withVersion(profile.avatar_url)} alt="" loading="lazy" draggable={false}/> : <UserRound size={30} strokeWidth={1.4}/>}</span><AvatarCosmetic presetId={preset.id}/></span></span><strong>{preset.name}</strong><small>{savingDecorationPreset===preset.id?"Applying…":preset.vibe}</small>{selected&&<span className="bw-preset-selected">Selected</span>}</button>;
               })}
             </div>
           </section>

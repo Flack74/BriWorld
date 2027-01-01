@@ -29,6 +29,6 @@ test('spectator cannot unlock evidence or deduce; reveal shows the solution', ()
   expect(screen.getByRole('button',{name:'Lock deduction'})).toBeDisabled();
   state.phase='reveal';state.data.solution={suspect:'Mira',place:'Dome'};state.data.results=[{player:'Alice',suspect:'Mira',place:'Dome',points:110,correct:true,evidence_used:2}];
   rerender(<Casebook state={state} username="Watcher" timeRemaining={7} onAction={send}/>);
-  expect(screen.getByText('Case solved')).toBeInTheDocument();
+  expect(screen.getByText('Solution revealed')).toBeInTheDocument();
   expect(screen.getByText('+110')).toBeInTheDocument();
 });

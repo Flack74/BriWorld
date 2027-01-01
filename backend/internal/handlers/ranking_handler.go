@@ -69,10 +69,32 @@ func (h *RankingHandler) resolveViewerID(c *fiber.Ctx) uuid.UUID {
 	}
 
 	var viewer models.User
-	if viewerID == uuid.Nil || h.db.Select("id", "email", "is_active").Where("id = ? AND is_active = ?", viewerID, true).First(&viewer).Error != nil || !strings.EqualFold(viewer.Email, claims.Email) {
+	if viewerID == uuid.Nil || h.db.Select("id", "email", "is_active", "session_id").Where("id = ? AND is_active = ?", viewerID, true).First(&viewer).Error != nil || !strings.EqualFold(viewer.Email, claims.Email) || !utils.AccountSessionMatches(claims, viewer.SessionID) {
 		return uuid.Nil
 	}
 	return viewerID
+}
+
+// Use the same ordering and eligibility in my rank and the global list.
+func leaderboardPosition(db *gorm.DB, viewer models.User) (int64, error) {
+	if !viewer.IsActive || (viewer.TotalGames == 0 && viewer.TotalPoints == 0 && viewer.Rating <= 1000) {
+		return 0, nil
+	}
+	var position int64
+	err := leaderboardScope(db.Model(&models.User{})).
+		Where(
+			"(rating > ?) OR (rating = ? AND total_points > ?) OR (rating = ? AND total_points = ? AND total_wins > ?) OR (rating = ? AND total_points = ? AND total_wins = ? AND updated_at < ?) OR (rating = ? AND total_points = ? AND total_wins = ? AND updated_at = ? AND username < ?)",
+			viewer.Rating,
+			viewer.Rating, viewer.TotalPoints,
+			viewer.Rating, viewer.TotalPoints, viewer.TotalWins,
+			viewer.Rating, viewer.TotalPoints, viewer.TotalWins, viewer.UpdatedAt,
+			viewer.Rating, viewer.TotalPoints, viewer.TotalWins, viewer.UpdatedAt, viewer.Username,
+		).
+		Count(&position).Error
+	if err != nil {
+		return 0, err
+	}
+	return position + 1, nil
 }
 
 // GetLeaderboard returns top players by rating
@@ -107,19 +129,9 @@ func (h *RankingHandler) GetLeaderboard(c *fiber.Ctx) error {
 	if viewerID != uuid.Nil {
 		var viewer models.User
 		if err := h.db.First(&viewer, "id = ?", viewerID).Error; err == nil {
-			var position int64
-			leaderboardScope(h.db.Model(&models.User{})).
-				Where(
-					"(rating > ?) OR (rating = ? AND total_points > ?) OR (rating = ? AND total_points = ? AND total_wins > ?) OR (rating = ? AND total_points = ? AND total_wins = ? AND updated_at < ?) OR (rating = ? AND total_points = ? AND total_wins = ? AND updated_at = ? AND username < ?)",
-					viewer.Rating,
-					viewer.Rating, viewer.TotalPoints,
-					viewer.Rating, viewer.TotalPoints, viewer.TotalWins,
-					viewer.Rating, viewer.TotalPoints, viewer.TotalWins, viewer.UpdatedAt,
-					viewer.Rating, viewer.TotalPoints, viewer.TotalWins, viewer.UpdatedAt, viewer.Username,
-				).
-				Count(&position)
-
-			response["current_user"] = publicLeaderboardEntry(viewer, position+1)
+			if position, err := leaderboardPosition(h.db, viewer); err == nil && position > 0 {
+				response["current_user"] = publicLeaderboardEntry(viewer, position)
+			}
 		}
 	}
 
@@ -138,10 +150,10 @@ func (h *RankingHandler) GetUserRank(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "User not found"})
 	}
 
-	// Calculate position
-	var position int64
-	leaderboardScope(h.db.Model(&models.User{})).Where("rating > ?", user.Rating).Count(&position)
-	position++ // Add 1 for current user's position
+	position, err := leaderboardPosition(h.db, user)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to calculate rank"})
+	}
 
 	return c.JSON(fiber.Map{
 		"rating":                user.Rating,

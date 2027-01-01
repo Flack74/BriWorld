@@ -45,8 +45,9 @@ function SplitRound({ state, username, onAction, timeRemaining }: PartyModeProps
   const percentB = votes ? 100 - percentA : 0;
   const latest = data.results?.find(result => result.player === username);
   const ranked = Object.entries(state.scores).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const selectedChoice = data.my_choice ?? choice;
-  const selectedPrediction = data.my_prediction ?? prediction;
+  // Reveal uses the committed server vote, never a timed-out local draft.
+  const selectedChoice = playing ? data.my_choice ?? choice : latest?.abstained ? null : latest?.choice ?? data.my_choice ?? null;
+  const selectedPrediction = playing ? data.my_prediction ?? prediction : latest?.abstained ? null : latest?.prediction ?? data.my_prediction ?? null;
   const canSubmit = !!mine && !locked && playing && selectedChoice !== null && selectedPrediction !== null;
 
   return (

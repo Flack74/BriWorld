@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { RoomUpdate } from '@/types/game';
 
 interface UseColorManagementProps {
@@ -11,47 +11,32 @@ interface UseColorManagementProps {
 }
 
 export const useColorManagement = ({
-  isConnected,
-  gameMode,
-  roomUpdate,
-  username,
-  roomCode,
-  selectColor,
+  isConnected, gameMode, roomUpdate, username, roomCode, selectColor,
 }: UseColorManagementProps) => {
+  const hasJoined = !!roomUpdate?.players?.includes(username);
+  const serverColor = roomUpdate?.player_colors?.[username] || '';
   const [showColorModal, setShowColorModal] = useState(false);
-  const [selectedColor, setSelectedColor] = useState<string>('');
-  const colorSelectedRef = useRef(false);
-
-  // Show color picker for WORLD_MAP when connected (only once)
+  const activeMapPlayer = isConnected && gameMode === 'WORLD_MAP' && hasJoined;
   useEffect(() => {
-    if (isConnected && gameMode === 'WORLD_MAP' && !showColorModal && !colorSelectedRef.current) {
-      const hasServerColor = roomUpdate?.player_colors?.[username];
-      if (!hasServerColor) {
-        setShowColorModal(true);
-      } else {
-        colorSelectedRef.current = true;
-      }
+    // Wait for roster confirmation. Spectators are excluded by the server
+    // and cannot choose a color; presenting a mandatory picker traps them.
+    setShowColorModal(activeMapPlayer && !serverColor);
+    if (activeMapPlayer && serverColor) {
+      sessionStorage.setItem(`color_${roomCode}_${username}`, serverColor);
     }
-  }, [isConnected, gameMode, roomUpdate, username, showColorModal]);
-
-  // Update selected color from server confirmation
-  useEffect(() => {
-    if (roomUpdate?.player_colors?.[username]) {
-      setSelectedColor(roomUpdate.player_colors[username]);
-    }
-  }, [roomUpdate, username]);
+  }, [activeMapPlayer, serverColor, roomCode, username]);
 
   const handleColorSelect = (color: string) => {
-    colorSelectedRef.current = true;
+    if (!activeMapPlayer) return;
     selectColor(color);
-    sessionStorage.setItem(`color_${roomCode}_${username}`, color);
-    setShowColorModal(false);
+    // Keep the picker available until the authoritative roster confirms the
+    // color. The server may reject a simultaneous choice by another player.
   };
 
   return {
-    showColorModal,
+    showColorModal: activeMapPlayer && showColorModal,
     setShowColorModal,
-    selectedColor,
+    selectedColor: serverColor,
     handleColorSelect,
   };
 };

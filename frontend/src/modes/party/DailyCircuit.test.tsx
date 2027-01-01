@@ -57,3 +57,14 @@ test("completed circuit has a truthful copyable scorecard without global leaderb
   expect((screen.getByRole("textbox", { name: "Shareable scorecard" }) as HTMLTextAreaElement).value).toContain("🟩⬜🟩 200/300 points");
   expect(screen.getByRole("button", { name: "Share scorecard" })).toBeInTheDocument();
 });
+
+test("unlocked draft is not an answer when time expires", () => {
+  const state = flagRound();
+  const { rerender } = render(<DailyCircuit state={state} username="Alice" timeRemaining={1} onAction={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /Ireland/ }));
+  const reveal = { ...state, phase: "reveal" as const, data: {...state.data, correct_answer:"France", results: [{kind:"flag",correct:false,points:0,timed_out:true}]} };
+  rerender(<DailyCircuit state={reveal} username="Alice" timeRemaining={8} onAction={jest.fn()} />);
+  expect(screen.getByText("Time's up")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Ireland/ })).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByLabelText("Incorrect answer")).not.toBeInTheDocument();
+});

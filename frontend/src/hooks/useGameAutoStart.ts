@@ -12,77 +12,32 @@ interface UseGameAutoStartProps {
   setWSMapMode: (mode: string) => void;
 }
 
+const autoStartModes = new Set([
+  "FLAG", "SILHOUETTE", "BORDER_LOGIC", "ATLAS_DISPATCH",
+  "SIGNAL_GARDEN", "PASSPORT_MARKET", "CASEBOOK", "DAILY_CIRCUIT",
+]);
+
 export const useGameAutoStart = ({
-  isConnected,
-  gameState,
-  roomUpdate,
-  gameMode,
-  roomType,
-  username,
-  startGame,
-  setWSMapMode,
+  isConnected, gameState, roomUpdate, gameMode, roomType, username,
+  startGame, setWSMapMode,
 }: UseGameAutoStartProps) => {
-  const autoStartedRef = useRef(false);
-  const mapGameStartedRef = useRef(false);
+  // Latest callbacks but primitive readiness dependencies, so frequent
+  // snapshots won't cancel/restart the delay or cause duplicate requests.
+  const actions = useRef({ startGame, setWSMapMode });
+  actions.current = { startGame, setWSMapMode };
+  const status = gameState?.status || roomUpdate?.status;
+  const isMap = gameMode === "WORLD_MAP";
+  const mapReady = !!roomUpdate?.player_colors?.[username] &&
+    (roomType === "SINGLE" || roomUpdate?.owner === username);
+  const ready = isConnected && status === "waiting" &&
+    (isMap ? mapReady : roomType === "SINGLE" && autoStartModes.has(gameMode));
 
-  // Auto-start for single-player timed modes
   useEffect(() => {
-    const status = gameState?.status || roomUpdate?.status;
-    const autoStartModes = [
-      "FLAG",
-      "SILHOUETTE",
-      "ATLAS_DISPATCH","SIGNAL_GARDEN","PASSPORT_MARKET","CASEBOOK","DAILY_CIRCUIT",
-      "BORDER_LOGIC",
-    ];
-
-    if (
-      isConnected &&
-      autoStartModes.includes(gameMode) &&
-      roomType === "SINGLE" &&
-      !autoStartedRef.current &&
-      status === "waiting"
-    ) {
-      // console.log("[AUTO-START] Triggering game start for", gameMode);
-      autoStartedRef.current = true;
-      // Small delay to ensure connection is stable
-      setTimeout(() => {
-        startGame();
-      }, 300);
-    }
-  }, [isConnected, gameMode, roomType, gameState, roomUpdate, startGame]);
-
-  // Auto-start for World Map mode
-  //   useEffect(() => {
-  //     if (gameMode !== "WORLD_MAP" || !roomUpdate || mapGameStartedRef.current)
-  //       return;
-
-  //     const hasColor = roomUpdate.player_colors?.[username];
-  //     const isOwner = roomType === "SINGLE" || roomUpdate.owner === username;
-
-  //     if (hasColor && isOwner && roomUpdate.status === "waiting") {
-  //       mapGameStartedRef.current = true;
-  //       setWSMapMode("FREE");
-  //       setTimeout(() => startGame(), 500);
-  //     }
-  //   }, [roomUpdate, gameMode, roomType, username, startGame, setWSMapMode]);
-  // };
-
-  // Simplified Auto-start for World Map mode
-  useEffect(() => {
-    if (gameMode !== "WORLD_MAP" || !roomUpdate || mapGameStartedRef.current)
-      return;
-
-    const hasColor = roomUpdate.player_colors?.[username];
-    const isOwner = roomType === "SINGLE" || roomUpdate.owner === username;
-
-    if (hasColor && isOwner && roomUpdate.status === "waiting") {
-      mapGameStartedRef.current = true;
-
-      setWSMapMode("FREE");
-
-      setTimeout(() => {
-        startGame();
-      }, 300);
-    }
-  }, [roomUpdate, gameMode, roomType, username, startGame, setWSMapMode]);
+    if (!ready) return;
+    if (isMap) actions.current.setWSMapMode("FREE");
+    const timer = setTimeout(() => actions.current.startGame(), 300);
+    // A disconnect or leaving the route during the delay invalidates the
+    // request; a subsequent valid waiting connection can auto-start again.
+    return () => clearTimeout(timer);
+  }, [ready, isMap, gameMode, roomType, username]);
 };

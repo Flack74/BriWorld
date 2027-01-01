@@ -8,6 +8,9 @@ import (
 	"context"
 	"log"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // RestartGame resets the game state and starts a new game.
@@ -25,6 +28,8 @@ func (r *Room) RestartGame(username string) {
 		r.GameState.Scores[player] = 0
 	}
 	r.GameState.CurrentRound = 0
+	r.GameState.CompletedRounds = 0
+	r.GameState.CorrectRounds = make(map[string]int)
 	r.partyEngine = nil
 	r.partyVersion = 0
 	r.roundEpoch++
@@ -190,83 +195,49 @@ func (r *Room) ScheduleCleanup() {
 }
 
 // UpdatePlayerStats updates database statistics for all players after game ends.
-func (r *Room) UpdatePlayerStats(scores map[string]int) {
-	log.Printf("Updating player stats for room %s with scores: %v", r.ID, scores)
-
-	// Find winner (highest score)
+func (r *Room) UpdatePlayerStats(scores map[string]int, participants map[string]string) {
 	maxScore := 0
 	for _, score := range scores {
 		if score > maxScore {
 			maxScore = score
 		}
 	}
-
-	// Update stats for each player
+	db := database.GetDB()
+	if db == nil {
+		return
+	}
 	for username, score := range scores {
-		r.mu.RLock()
-		userID := r.authenticatedUsers[username]
-		r.mu.RUnlock()
+		userID := participants[username]
 		if userID == "" {
 			continue
-		} // guests cannot modify registered accounts
-		isWinner := score == maxScore && maxScore > 0
+		}
+		winner := score == maxScore && maxScore > 0
 		winValue := 0
-		if isWinner {
+		if winner {
 			winValue = 1
 		}
-
-		log.Printf("Updating %s: score=%d, isWinner=%v, maxScore=%d",
-			username, score, isWinner, maxScore)
-
-		if db := database.GetDB(); db != nil {
-			// Calculate rating change based on performance
-			ratingService := &domain.RatingService{}
-			performanceScore := score
-			ratingChange := ratingService.CalculateRatingChange(performanceScore, isWinner)
+		change := (&domain.RatingService{}).CalculateRatingChange(score, winner)
+		// Lock the account row while deriving rating and rank, so simultaneous
+		// matches cannot leave the rank inconsistent with the stored rating.
+		err := db.DB.Transaction(func(tx *gorm.DB) error {
 			var user models.User
-			if err := db.DB.Where("id = ?", userID).First(&user).Error; err == nil {
-				newRank, newTier := models.GetRankFromRating(max(0, user.Rating+ratingChange))
-				if err := db.DB.Exec(`
-					UPDATE users 
-					SET total_points = total_points + ?,
-						total_games = total_games + 1,
-						total_wins = total_wins + ?,
-						win_streak = CASE WHEN ? = 1 THEN win_streak + 1 ELSE 0 END,
-						longest_win_streak = CASE 
-							WHEN ? = 1 AND win_streak + 1 > longest_win_streak 
-							THEN win_streak + 1 
-							ELSE longest_win_streak 
-						END,
-						rating = GREATEST(0, rating + ?),
-						rank = ?,
-						rank_tier = ?
-					WHERE id = ?
-				`, score, winValue, winValue, winValue, ratingChange, newRank, newTier, userID).Error; err != nil {
-					log.Printf("Error updating stats for %s: %v", username, err)
-				} else {
-					log.Printf("Successfully updated stats for %s (rating change: %+d)", username, ratingChange)
-				}
-				continue
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "rating").Where("id = ? AND is_active = ?", userID, true).First(&user).Error; err != nil {
+				return err
 			}
-
-			if err := db.DB.Exec(`
-				UPDATE users 
-				SET total_points = total_points + ?,
+			rating := max(0, user.Rating+change)
+			rank, tier := models.GetRankFromRating(rating)
+			return tx.Exec(`
+				UPDATE users SET total_points = total_points + ?,
 					total_games = total_games + 1,
 					total_wins = total_wins + ?,
 					win_streak = CASE WHEN ? = 1 THEN win_streak + 1 ELSE 0 END,
-					longest_win_streak = CASE 
-						WHEN ? = 1 AND win_streak + 1 > longest_win_streak 
-						THEN win_streak + 1 
-						ELSE longest_win_streak 
-					END,
-					rating = GREATEST(0, rating + ?)
+					longest_win_streak = CASE WHEN ? = 1 AND win_streak + 1 > longest_win_streak THEN win_streak + 1 ELSE longest_win_streak END,
+					rating = ?, rank = ?, rank_tier = ?, updated_at = CURRENT_TIMESTAMP
 				WHERE id = ?
-			`, score, winValue, winValue, winValue, ratingChange, userID).Error; err != nil {
-				log.Printf("Error updating stats for %s: %v", username, err)
-			} else {
-				log.Printf("Successfully updated stats for %s (rating change: %+d)", username, ratingChange)
-			}
+			`, score, winValue, winValue, winValue, rating, rank, tier, userID).Error
+		})
+		if err != nil {
+			log.Printf("Error updating ranked stats in room %s: %v", r.ID, err)
 		}
 	}
 }

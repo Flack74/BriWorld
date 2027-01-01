@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { ProfileDecorationOverlay } from "@/components/ProfileDecorationOverlay";
+import { useState, type ReactNode } from "react";
+import { getCosmeticFrameSize, ProfileDecorationOverlay } from "@/components/ProfileDecorationOverlay";
 import type { ProfileDecoration } from "@/types/profile";
 
 interface ProfileAvatarProps {
@@ -13,10 +13,6 @@ interface ProfileAvatarProps {
   className?: string;
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
-
 export function ProfileAvatar({
   avatarUrl,
   avatarAlt = "Avatar",
@@ -27,7 +23,8 @@ export function ProfileAvatar({
   fallback,
   className = "",
 }: ProfileAvatarProps) {
-  const frameSize = clamp(Math.round(avatarSize * 1.18), 140, 160);
+  const [failedUrl,setFailedUrl]=useState<string>();
+  const frameSize = getCosmeticFrameSize(avatarSize);
   const containerSize = Math.max(frameSize, avatarSize) + 8;
 
   return (
@@ -37,7 +34,7 @@ export function ProfileAvatar({
     >
       <div className="absolute inset-0 flex items-center justify-center">
         <div
-          className="relative overflow-hidden rounded-full border-4 border-white/80 bg-gradient-to-br from-purple-500 to-blue-500 shadow-[0_30px_70px_rgba(0,0,0,0.4)]"
+          className="relative overflow-hidden rounded-full border-2 border-white/30 bg-[#34535a] shadow-md"
           style={{
             width: avatarSize,
             height: avatarSize,
@@ -45,12 +42,13 @@ export function ProfileAvatar({
             maskImage: "radial-gradient(circle, white 100%, transparent 100%)",
           }}
         >
-          {avatarUrl ? (
+          {avatarUrl && failedUrl!==avatarUrl ? (
             <img
               src={avatarUrl}
               alt={avatarAlt}
               className="h-full w-full object-cover"
               draggable={false}
+              onError={()=>setFailedUrl(avatarUrl)}
             />
           ) : (
             fallback

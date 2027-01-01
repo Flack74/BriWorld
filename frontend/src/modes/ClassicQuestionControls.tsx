@@ -20,6 +20,7 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
   const [assist,setAssist]=useState(false);
   const [showHint,setShowHint]=useState(false);
   const answered=Boolean(gameState.answered?.[username]);
+  const spectator=!Object.prototype.hasOwnProperty.call(gameState.scores, username);
   const solo=gameState.room_type==="SINGLE";
   const roundActive=(gameState as GameState & {round_active?:boolean}).round_active;
   const disabled=answered || gameState.status!=="in_progress" || roundActive===false || gameState.time_remaining<=0;
@@ -30,6 +31,9 @@ export function ClassicQuestionControls({gameState,username,onSubmitAnswer,allow
     if(disabled||!answer.trim())return;
     onSubmitAnswer(answer.trim());setAnswer("");
   };
+  if(spectator){
+    return <p role="status" className="rounded-xl border border-border bg-card px-3 py-4 text-center text-sm text-muted-foreground">You are watching this round as a spectator.</p>;
+  }
   if(answered){
     return <div role="status" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-3 font-semibold text-emerald-700 dark:text-emerald-300"><Check className="h-5 w-5" aria-hidden="true"/> Correct! Waiting for the round to finish.</div>;
   }

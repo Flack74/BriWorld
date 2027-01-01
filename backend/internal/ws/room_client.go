@@ -10,15 +10,21 @@ import (
 )
 
 // AddClient adds a new client to the room or handles reconnection.
-func (r *Room) AddClient(client *Client) {
+func (r *Room) AddClient(client *Client) bool {
 	r.mu.Lock()
+	if r.isCleanedUp || r.GameState.Status == domain.RoomClosed || r.ctx.Err() != nil {
+		r.mu.Unlock()
+		r.SendToClient(client, "room_expired", map[string]interface{}{"message": "This room has expired"})
+		client.closeSend()
+		return false
+	}
 	isFirstClient := len(r.memberships) == 0
 	for display, bound := range r.memberships {
 		if strings.EqualFold(display, client.Username) && display != client.Username && bound != client.Principal {
 			r.mu.Unlock()
 			r.SendToClient(client, "session_collision", map[string]interface{}{"message": "That display name is already in use"})
 			client.closeSend()
-			return
+			return false
 		}
 	}
 	principal := client.Principal
@@ -29,19 +35,25 @@ func (r *Room) AddClient(client *Client) {
 		r.mu.Unlock()
 		r.SendToClient(client, "session_collision", map[string]interface{}{"message": "Username already belongs to another session in this room"})
 		client.closeSend()
-		return
+		return false
+	}
+	if r.GameState.RoomType == "SINGLE" && r.Owner != "" && r.Owner != client.Username {
+		r.mu.Unlock()
+		r.SendToClient(client, "room_full", map[string]interface{}{"message": "This single-player room is private"})
+		client.closeSend()
+		return false
 	}
 	if len(r.Clients) >= 12 && r.memberships[client.Username] == "" {
 		r.mu.Unlock()
 		r.SendToClient(client, "room_full", map[string]interface{}{"message": "Room is full"})
 		client.closeSend()
-		return
+		return false
 	}
 	if len(r.memberships) >= 24 && r.memberships[client.Username] == "" {
 		r.mu.Unlock()
 		r.SendToClient(client, "room_full", map[string]interface{}{"message": "Room is full"})
 		client.closeSend()
-		return
+		return false
 	}
 	r.memberships[client.Username] = principal
 	if client.UserID != "" {
@@ -146,7 +158,12 @@ func (r *Room) AddClient(client *Client) {
 		"status":            string(r.GameState.Status),
 		"current_round":     r.GameState.CurrentRound,
 		"total_rounds":      r.GameState.TotalRounds,
+		"snapshot_version":  r.snapshotVersion.Add(1),
+		"completed_rounds":  r.GameState.CompletedRounds,
+		"correct_rounds":    cloneStringIntMap(r.GameState.CorrectRounds),
 		"question":          r.publicQuestionLocked(),
+		"answered":          cloneStringBoolMap(r.GameState.Answered),
+		"round_active":      r.GameState.RoundActive && !r.roundEnding,
 		"round_id":          r.roundEpoch,
 		"scores":            cloneStringIntMap(r.GameState.Scores),
 		"time_remaining":    r.GameState.TimeRemaining,
@@ -184,23 +201,15 @@ func (r *Room) AddClient(client *Client) {
 	r.SendToClient(client, "state_snapshot", r.BuildStatePayload())
 	r.sendPartyOnJoin(client)
 
-	// For SINGLE player rooms, send game_started immediately
+	// For SINGLE player rooms, use the same authoritative start transition.
 	if shouldAutoStart {
-		r.mu.Lock()
-		if r.GameState.Status == domain.RoomWaiting && r.Owner == client.Username {
-			r.GameState.Status = domain.RoomInProgress
-			r.GameState.CurrentRound = 0
-			r.mu.Unlock()
-			r.BroadcastMessage("game_started", r.BuildStatePayload())
-			go r.StartRound()
-		} else {
-			r.mu.Unlock()
-		}
+		r.StartGame(client.Username)
 	}
 
 	// Broadcast room update to all clients
 	r.BroadcastRoomUpdate()
 	r.BroadcastStateSnapshot()
+	return true
 }
 
 // RemoveClient removes a client from the room.
@@ -222,6 +231,7 @@ func (r *Room) RemoveClient(client *Client) {
 		delete(r.memberships, client.Username)
 		delete(r.authenticatedUsers, client.Username)
 		delete(r.GameState.Scores, client.Username)
+		delete(r.GameState.CorrectRounds, client.Username)
 		delete(r.GameState.Answered, client.Username)
 		delete(r.GameState.PlayerColors, client.Username)
 		delete(r.GameState.EliminatedPlayers, client.Username)

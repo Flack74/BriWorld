@@ -4,8 +4,11 @@ import (
 	"briworld/internal/database"
 	"briworld/internal/models"
 	"briworld/internal/utils"
+	"briworld/internal/ws"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/google/uuid"
+	"gorm.io/gorm/clause"
 	"log"
 	"net/url"
 	"os"
@@ -114,9 +117,13 @@ func issuePasswordReset(email string) {
 
 // consumePasswordReset atomically changes only password and recovery fields. A
 // competing request can never consume the same digest a second time.
-func consumePasswordReset(db *gorm.DB, digest, passwordHash string, now time.Time) (bool, error) {
-	result := db.Model(&models.User{}).Where("reset_token = ? AND reset_token_expiry > ? AND is_active = ?", digest, now, true).Updates(map[string]any{"password_hash": passwordHash, "reset_token": "", "reset_token_expiry": nil})
-	return result.RowsAffected == 1, result.Error
+func consumePasswordReset(db *gorm.DB, digest, passwordHash string, now time.Time) (uuid.UUID, error) {
+	var user models.User
+	result := db.Model(&user).Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Where("reset_token = ? AND reset_token_expiry > ? AND is_active = ?", digest, now, true).Updates(map[string]any{"password_hash": passwordHash, "reset_token": "", "reset_token_expiry": nil, "session_id": "reset:" + uuid.NewString()})
+	if result.Error != nil || result.RowsAffected != 1 {
+		return uuid.Nil, result.Error
+	}
+	return user.ID, nil
 }
 
 func (h *PasswordResetHandler) ResetPassword(c *fiber.Ctx) error {
@@ -152,8 +159,9 @@ func (h *PasswordResetHandler) ResetPassword(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(503).JSON(fiber.Map{"error": "Recovery unavailable"})
 	}
-	if !used {
+	if used == uuid.Nil {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid or expired token"})
 	}
+	ws.GlobalHub.RevokeAccountConnections(used.String())
 	return c.JSON(fiber.Map{"message": "Password reset successful"})
 }

@@ -164,10 +164,10 @@ func (g *signalGarden) Snapshot(viewer string) Snapshot {
 		reveals := make([]gardenReveal, len(g.reveals))
 		for i, r := range g.reveals {
 			reveals[i] = r
-			reveals[i].Cells = append([]int(nil), r.Cells...)
+			reveals[i].Cells = append([]int{}, r.Cells...)
 		}
 		data["reveals"] = reveals
-		data["harvested"] = append([]int(nil), g.harvested...)
+		data["harvested"] = append([]int{}, g.harvested...)
 	}
 	instruction := "Choose a connected cluster of two or more matching signals. Each tile is worth 10 points; shared claims split the points equally. Choices stay hidden until reveal."
 	if len(g.players) == 1 {
@@ -186,7 +186,7 @@ func (g *signalGarden) Act(player string, action Action) error {
 	if _, exists := g.choices[player]; exists {
 		return fmt.Errorf("claim already locked")
 	}
-	if action.Kind != "claim" {
+	if action.Kind != "claim" || action.Number != 0 || len(action.Choices) != 0 || action.Text != "" {
 		return fmt.Errorf("invalid garden action")
 	}
 	index, err := strconv.Atoi(action.Choice)

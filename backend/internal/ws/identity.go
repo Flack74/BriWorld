@@ -91,8 +91,8 @@ func resolveIdentity(token, guestToken, username string) (socketIdentity, error)
 		return socketIdentity{}, errors.New("account unavailable")
 	}
 	var user models.User
-	if db.DB.Select("id", "username", "avatar_url", "banner_url", "is_active").Where("id = ?", id).First(&user).Error != nil || !user.IsActive || user.Username != username {
+	if db.DB.Select("id", "username", "avatar_url", "banner_url", "is_active", "session_id", "email").Where("id = ?", id).First(&user).Error != nil || !user.IsActive || user.Username != username || !strings.EqualFold(user.Email, claims.Email) || !utils.AccountSessionMatches(claims, user.SessionID) {
 		return socketIdentity{}, errors.New("account unavailable or username changed")
 	}
-	return socketIdentity{Principal: "user:" + id.String(), UserID: id.String(), Username: user.Username, Avatar: user.AvatarURL, Banner: user.BannerURL, Expires: claims.ExpiresAt.Time}, nil
+	return socketIdentity{Principal: "user:" + id.String(), UserID: id.String(), Username: user.Username, Avatar: utils.SafeProfileImageURL(user.AvatarURL), Banner: utils.SafeProfileImageURL(user.BannerURL), Expires: claims.ExpiresAt.Time}, nil
 }

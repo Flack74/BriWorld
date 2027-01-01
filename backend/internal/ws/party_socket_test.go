@@ -1,6 +1,8 @@
 package ws
 
 import (
+	"briworld/internal/domain"
+	"briworld/internal/game"
 	"briworld/internal/party"
 	"briworld/internal/utils"
 	"encoding/json"
@@ -39,14 +41,18 @@ func waitWire(t *testing.T, c *gw.Conn, kind string, filter func(json.RawMessage
 		}
 	}
 }
-func dialFixture(t *testing.T, addr, room, username string) (*gw.Conn, string) {
+func dialFixture(t *testing.T, addr, room, username string, modes ...string) (*gw.Conn, string) {
 	t.Helper()
 	secret := "local-fixture-secret-for-websocket-tests-only"
 	token, e := utils.GenerateJWT(uuid.NewString(), username, "", guestKey(secret), 3600)
 	if e != nil {
 		t.Fatal(e)
 	}
-	params := url.Values{"room": {room}, "username": {username}, "session": {uuid.NewString()}, "mode": {"SIGNAL_GARDEN"}, "type": {"PRIVATE"}, "guest_token": {token}}
+	mode := "SIGNAL_GARDEN"
+	if len(modes) > 0 {
+		mode = modes[0]
+	}
+	params := url.Values{"room": {room}, "username": {username}, "session": {uuid.NewString()}, "mode": {mode}, "type": {"PRIVATE"}, "guest_token": {token}}
 	headers := http.Header{"Origin": {"http://localhost:5173"}}
 	c, _, e := gw.DefaultDialer.Dial("ws://"+addr+"/ws?"+params.Encode(), headers)
 	if e != nil {
@@ -145,5 +151,67 @@ func TestTwoPlayerPartyOverRealWebSockets(t *testing.T) {
 	json.Unmarshal(waitWire(t, b, "party_state", reveal), &r2)
 	if r1.State.Scores["TesterA"] <= 0 || r1.State.Scores["TesterA"] != r1.State.Scores["TesterB"] || r2.State.Scores["TesterA"] != r1.State.Scores["TesterA"] {
 		t.Fatal("collision scoring or synchronization failed")
+	}
+}
+
+// Regression for the reported 4/5 result showing two missed questions.
+// Start at the last question with three correct out of four resolved rounds.
+// Multiple wrong guesses, then a correct answer, must yield exactly 4/5.
+func TestClassicResultsOverRealWebSocket(t *testing.T) {
+	t.Setenv("JWT_SECRET", "local-fixture-secret-for-websocket-tests-only")
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	app.Use("/ws", UpgradeWebSocket)
+	app.Get("/ws", fw.New(HandleWebSocket))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("local network unavailable: %v", err)
+	}
+	go app.Listener(listener)
+	defer app.Shutdown()
+	code := "COUNT" + uuid.NewString()[:8]
+	conn, _ := dialFixture(t, listener.Addr().String(), code, "CountTester", "FLAG")
+	waitWire(t, conn, "room_joined", nil)
+	r := GlobalHub.GetRoom(code)
+	if r == nil {
+		t.Fatal("room missing")
+	}
+	defer func() { conn.Close(); r.cancel(); GlobalHub.RemoveRoom(code) }()
+	r.mu.Lock()
+	r.GameState.RoomType = "SINGLE"
+	r.GameState.GameMode = "FLAG"
+	r.GameState.Status = domain.RoomInProgress
+	r.GameState.CurrentRound = 5
+	r.GameState.TotalRounds = 5
+	r.GameState.CompletedRounds = 4
+	r.GameState.CorrectRounds = map[string]int{"CountTester": 3}
+	r.GameState.Scores = map[string]int{"CountTester": 300}
+	r.GameState.Answered = map[string]bool{}
+	r.GameState.RoundActive = true
+	r.GameState.RoundTimeLimit = 15
+	r.GameState.TimeRemaining = 10
+	r.GameState.Question = &game.Question{Type: "flag", CountryName: "France", CountryCode: "FR"}
+	r.roundEpoch = 5
+	r.mu.Unlock()
+	answer := func(value string) {
+		t.Helper()
+		if err := conn.WriteJSON(map[string]any{"type": "submit_answer", "payload": map[string]any{"answer": value, "round_id": 5}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer("Brazil")
+	waitWire(t, conn, "answer_submitted", nil)
+	answer("Japan")
+	waitWire(t, conn, "answer_submitted", nil)
+	answer("France")
+	waitWire(t, conn, "answer_submitted", nil)
+	var result struct {
+		Completed int            `json:"completed_rounds"`
+		Correct   map[string]int `json:"correct_rounds"`
+	}
+	if err := json.Unmarshal(waitWire(t, conn, "game_completed", nil), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Completed != 5 || result.Correct["CountTester"] != 4 {
+		t.Fatalf("bad results: %+v", result)
 	}
 }

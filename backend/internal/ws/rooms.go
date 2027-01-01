@@ -6,6 +6,7 @@ import (
 	"context"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +23,7 @@ type Room struct {
 	memberships        map[string]string
 	authenticatedUsers map[string]string
 	roundEpoch         uint64
+	snapshotVersion    atomic.Uint64
 	partyEngine        party.Engine
 	partyDeadline      time.Time
 	partyVersion       uint64
@@ -65,7 +67,10 @@ func (r *Room) Run() {
 	for {
 		select {
 		case client := <-r.Register:
-			r.AddClient(client)
+			accepted := r.AddClient(client)
+			if client.admission != nil {
+				client.admission <- accepted
+			}
 
 		case client := <-r.Unregister:
 			r.RemoveClient(client)

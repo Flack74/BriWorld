@@ -2,6 +2,7 @@ package mailer
 
 import (
 	"fmt"
+	"html"
 	"log"
 	"net/smtp"
 )
@@ -75,7 +76,7 @@ func (m *Mailer) SendWelcome(to, username string) error {
         <h2 class="header">Welcome to BriWorld, %s!</h2>
         <p>Your account has been successfully created.</p>
         <p>Get ready to test your geography knowledge and compete with players worldwide!</p>
-        <a href="https://briworld.onrender.com" class="button">Start Playing</a>
+        <a href="https://bri-world.vercel.app" class="button">Start Playing</a>
         <div class="footer">
             <p>BriWorld - Real-Time Multiplayer Geography Quiz Game</p>
             <p>© 2026 BriWorld. All rights reserved.</p>
@@ -83,7 +84,7 @@ func (m *Mailer) SendWelcome(to, username string) error {
     </div>
 </body>
 </html>
-	`, username)
+	`, html.EscapeString(username))
 
 	return m.sendHTML(to, subject, body)
 }

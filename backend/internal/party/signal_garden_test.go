@@ -197,3 +197,20 @@ func TestSignalGardenFeaturedAlwaysSolvable(t *testing.T) {
 		}
 	}
 }
+
+func TestGardenTimeoutSerializesEmptyCells(t *testing.T) {
+	e, err := NewSignalGarden([]string{"Alice", "Bob"}, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Advance()
+	reveals := e.Snapshot("Alice").Data["reveals"].([]gardenReveal)
+	for _, r := range reveals {
+		if r.Cells == nil || len(r.Cells) != 0 {
+			t.Fatal("missing claim must be an empty array")
+		}
+	}
+	if e.Snapshot("Alice").Data["harvested"].([]int) == nil {
+		t.Fatal("harvested must be an empty array")
+	}
+}

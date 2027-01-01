@@ -134,3 +134,30 @@ func (h *Hub) GetPublicRooms(gameMode string) []map[string]interface{} {
 	}
 	return publicRooms
 }
+
+// Close existing sockets for this account after successful password recovery.
+// Snapshot rooms first so no hub lock is held while closing room connections.
+func (h *Hub) RevokeAccountConnections(id string) {
+	if h == nil || id == "" {
+		return
+	}
+	h.mu.RLock()
+	rooms := make([]*Room, 0, len(h.rooms))
+	for _, r := range h.rooms {
+		rooms = append(rooms, r)
+	}
+	h.mu.RUnlock()
+	for _, r := range rooms {
+		r.mu.Lock()
+		for c := range r.Clients {
+			if c.UserID == id {
+				c.PermanentLeave = true
+				c.closeSend()
+				if c.Conn != nil {
+					c.Conn.Close()
+				}
+			}
+		}
+		r.mu.Unlock()
+	}
+}

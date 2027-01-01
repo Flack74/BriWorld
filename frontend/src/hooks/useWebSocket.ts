@@ -117,9 +117,13 @@ export const useWebSocket = (
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
  const roundId=useRef(0);
+ const snapshotVersion=useRef(0);
 
   const applySnapshot = (snapshot: GameStateSnapshot) => {
-    if(snapshot.round_id!==undefined) {if(snapshot.round_id<roundId.current)return;roundId.current=snapshot.round_id;}
+    if(snapshot.round_id!==undefined && snapshot.round_id<roundId.current)return;
+    if(snapshot.snapshot_version!==undefined && snapshot.snapshot_version<snapshotVersion.current)return;
+    if(snapshot.round_id!==undefined)roundId.current=snapshot.round_id;
+    if(snapshot.snapshot_version!==undefined)snapshotVersion.current=snapshot.snapshot_version;
  setGameState(snapshot as GameState);
     setRoomUpdate({
       players: snapshot.players || Object.keys(snapshot.scores || {}),
@@ -157,10 +161,11 @@ export const useWebSocket = (
 
     let websocket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let joinTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempts = 0;
     let cancelled = false;
 
-    roundId.current=0;partyVersion.current={round:0,version:0};setPartyState(null);setConnectionError(null);
+    roundId.current=0;snapshotVersion.current=0;partyVersion.current={round:0,version:0};setPartyState(null);setConnectionError(null);
  setGameState(null);setRoomUpdate(null);
  const connect = async () => {
       if (cancelled) return;
@@ -174,17 +179,21 @@ export const useWebSocket = (
       }
       if(cancelled)return;
       const wsUrl=buildWebSocketUrl({roomCode,username,sessionId,gameMode,roomType,rounds,timeout,token,guestToken});
-      websocket = new WebSocket(wsUrl);
-      wsRef.current = websocket;
+      const socket = new WebSocket(wsUrl);
+      websocket = socket;
+      wsRef.current = socket;
 
-      websocket.onopen = () => {
-        reconnectAttempts = 0;
+      socket.onopen = () => {
+        if(cancelled||wsRef.current!==socket)return;
+        roundId.current=0; snapshotVersion.current=0; partyVersion.current={round:0,version:0};
  setConnectionError(null);
-        setIsConnected(true);
-        setWs(websocket);
+        setIsConnected(false);
+        setWs(socket);
+        joinTimer=setTimeout(()=>{if(!cancelled&&wsRef.current===socket)socket.close()},15000);
       };
 
-      websocket.onmessage = (event) => {
+      socket.onmessage = (event) => {
+        if(cancelled||wsRef.current!==socket)return;
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
 
@@ -210,7 +219,10 @@ export const useWebSocket = (
             break;
           }
 
+          case "game_restarted":
           case "game_started":
+            if((message.payload.round_id??0)<roundId.current || (message.payload.snapshot_version??snapshotVersion.current)<snapshotVersion.current)break;
+            setPartyState(null);
             applySnapshot(message.payload as GameStateSnapshot);
             break;
 
@@ -230,9 +242,7 @@ export const useWebSocket = (
               prev
                 ? {
                     ...prev,
-                    status: updatePayload.status ?? prev.status,
-                    current_round:
-                      updatePayload.current_round ?? prev.current_round,
+                    // Room metadata cannot overwrite versioned game snapshots.
                     game_mode: updatePayload.game_mode ?? prev.game_mode,
                     room_type:
                       updatePayload.room_type ?? prev.room_type,
@@ -243,7 +253,6 @@ export const useWebSocket = (
                       updatePayload.player_colors ?? prev.player_colors,
                     player_banners:
                       updatePayload.player_banners ?? prev.player_banners,
-                    scores: updatePayload.scores ?? prev.scores,
                   }
                 : prev,
             );
@@ -252,6 +261,10 @@ export const useWebSocket = (
 
           // Handle room_joined — flat payload with full room state
           case "room_joined": {
+            if(joinTimer)clearTimeout(joinTimer);
+            reconnectAttempts=0;
+            setIsConnected(true);
+            setPartyState(null);
             applySnapshot(message.payload as GameStateSnapshot);
             break;
           }
@@ -262,7 +275,7 @@ export const useWebSocket = (
               prev
                 ? {
                   ...prev,
-                  time_remaining: message.payload.time_remaining,
+                  time_remaining: Math.min(prev.time_remaining, message.payload.time_remaining),
                   deadline: message.payload.deadline ?? prev.deadline,
                 }
                 : prev,
@@ -270,9 +283,11 @@ export const useWebSocket = (
             break;
 
           case "answer_submitted":
+            if(message.payload.round_id!==undefined && message.payload.round_id!==roundId.current)break;
             if(!message.payload.is_correct&&message.payload.player===username)toast.info("Not quite. Try another country.");
             break;
           case "score_update":
+ if(snapshotVersion.current>0)break; // the following authoritative snapshot owns scores
  if(message.payload.round_id!==undefined&&message.payload.round_id!==roundId.current) break;
             setGameState((prev) =>
               prev ? { ...prev, scores: message.payload.scores } : prev,
@@ -280,6 +295,7 @@ export const useWebSocket = (
             break;
 
           case "country_painted":
+ if(snapshotVersion.current>0)break; // snapshots own both the map and scores
             setGameState((prev) =>
               prev ? {
                 ...prev,
@@ -293,7 +309,7 @@ export const useWebSocket = (
           case "game_completed": {
             const finalState = message.payload as GameState;
 
-            setGameState(finalState);
+            applySnapshot(finalState as GameStateSnapshot);
             break;
           }
 
@@ -365,24 +381,25 @@ export const useWebSocket = (
         }
       };
 
-      websocket.onclose = () => {
+      socket.onclose = () => {
+        if(wsRef.current!==socket)return;
+        if(joinTimer)clearTimeout(joinTimer);
+        wsRef.current=null;
         setIsConnected(false);
-        setWs((current) => (current === websocket ? null : current));
-        if (wsRef.current === websocket) {
-          wsRef.current = null;
-        }
+        setWs((current) => (current === socket ? null : current));
 
         if (cancelled) {
           return;
         }
 
         reconnectAttempts += 1;
+        if(reconnectAttempts>=6){setConnectionError("Could not reconnect to the game server. Return to the lobby to try again.");return;}
         const delay = Math.min(1000 * reconnectAttempts, 5000);
         reconnectTimer = setTimeout(connect, delay);
       };
 
-      websocket.onerror = () => {
-        setIsConnected(false);
+      socket.onerror = () => {
+        if(wsRef.current===socket)setIsConnected(false);
       };
     };
 
@@ -390,6 +407,7 @@ export const useWebSocket = (
 
     return () => {
       cancelled = true;
+      if(joinTimer)clearTimeout(joinTimer);
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
       }
@@ -404,7 +422,7 @@ export const useWebSocket = (
   }, [roomCode, username, gameMode, roomType, rounds, timeout]);
 
   const sendMessage = (message: WebSocketOutgoingMessage) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
+    if (isConnected && wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(message));
     }
   };

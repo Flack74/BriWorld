@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Clock3 } from 'lucide-react';
 import { ModeRenderer } from '@/modes/ModeRenderer';
 import { GameChatMessage, GameState, LeaderboardPlayer } from '@/types/game';
@@ -16,9 +17,10 @@ interface QuizModeLayoutProps {
   onSubmitAnswer: (answer: string) => void;
   onSendMessage: (message: string) => void;
   onPartyAction?: (action: PartyAction) => void;
+  footer?: ReactNode;
 }
 
-export function QuizModeLayout({roomCode,roomType,gameState,username,players,chatMessages,onLeave,onSubmitAnswer,onSendMessage,onPartyAction}:QuizModeLayoutProps) {
+export function QuizModeLayout({roomCode,roomType,gameState,username,players,chatMessages,onLeave,onSubmitAnswer,onSendMessage,onPartyAction,footer}:QuizModeLayoutProps) {
   const title=Object.values(GAME_MODES).find(mode=>mode.id===gameState?.game_mode)?.title || "BriWorld";
   const round=gameState?.current_round||1;
   const total=gameState?.total_rounds||10;
@@ -28,6 +30,6 @@ export function QuizModeLayout({roomCode,roomType,gameState,username,players,cha
     <div className="bw-arena-round"><small>Round</small><strong>{round}<span> / {total}</span></strong></div>
     {time!==undefined&&time>0&&<div className={"bw-arena-timer"+(time<=5?" is-urgent":"")} aria-label={`${time} seconds remaining`}><Clock3 size={17}/><strong>{time}s</strong></div>}
   </>}>
-    <div className="bw-arena-scroll"><ModeRenderer gameState={gameState} username={username} roomCode={roomCode} roomType={roomType} onSubmitAnswer={onSubmitAnswer} onPartyAction={onPartyAction}/></div>
+    <div className="bw-arena-scroll"><div className="w-full min-w-0"><ModeRenderer gameState={gameState} username={username} roomCode={roomCode} roomType={roomType} onSubmitAnswer={onSubmitAnswer} onPartyAction={onPartyAction}/>{footer && <div className="mx-auto mt-4 flex w-full max-w-4xl flex-wrap justify-end gap-2 rounded-xl border border-border bg-card p-3 sm:p-4">{footer}</div>}</div></div>
   </BriArenaShell>;
 }

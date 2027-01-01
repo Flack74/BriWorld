@@ -19,7 +19,7 @@ type User struct {
 	AvatarDecorationPreset   string     `gorm:"size:64" json:"avatar_decoration_preset,omitempty"`
 	AvatarDecorationURL      string     `gorm:"size:1024" json:"avatar_decoration_url,omitempty"`
 	ProfileCustomizationJSON string     `gorm:"type:text" json:"profile_customization_json,omitempty"`
-	SessionID                string     `gorm:"size:255;index" json:"session_id,omitempty"`
+	SessionID                string     `gorm:"size:255;index" json:"-"`
 	LastActive               *time.Time `json:"last_active,omitempty"`
 	IsActive                 bool       `gorm:"default:true" json:"is_active"`
 	EmailVerified            bool       `gorm:"default:false" json:"email_verified"`

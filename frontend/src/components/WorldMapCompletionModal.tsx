@@ -1,203 +1,72 @@
-import { Button } from "@/components/ui/button";
-import { LeaderboardPlayer } from "@/types/game";
+import { ArrowLeft, ArrowRight, Globe2, Trophy } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import type { LeaderboardPlayer } from '@/types/game';
 
 interface WorldMapCompletionModalProps {
   show: boolean;
   players: LeaderboardPlayer[];
   username: string;
-  roomType: "SINGLE" | "PRIVATE" | "PUBLIC";
+  roomType: 'SINGLE' | 'PRIVATE' | 'PUBLIC';
   onPlayAgain: () => void;
+  canPlayAgain?: boolean;
   onBackToLobby: () => void;
 }
 
-const floatingEmojis = [
-  { emoji: "🌍", className: "left-8 top-8 animate-bounce" },
-  { emoji: "✨", className: "right-10 top-12 animate-pulse" },
-  { emoji: "🏆", className: "left-12 bottom-16 animate-bounce" },
-  { emoji: "🎉", className: "right-12 bottom-20 animate-pulse" },
-  { emoji: "🗺️", className: "left-1/2 top-6 -translate-x-1/2 animate-bounce" },
-];
-
 function getOrdinal(rank: number) {
   const mod100 = rank % 100;
-  if (mod100 >= 11 && mod100 <= 13) {
-    return `${rank}th`;
-  }
-
-  switch (rank % 10) {
-  case 1:
-    return `${rank}st`;
-  case 2:
-    return `${rank}nd`;
-  case 3:
-    return `${rank}rd`;
-  default:
-    return `${rank}th`;
-  }
+  if (mod100 >= 11 && mod100 <= 13) return `${rank}th`;
+  return `${rank}${['th', 'st', 'nd', 'rd'][rank % 10] ?? 'th'}`;
 }
 
 export function WorldMapCompletionModal({
-  show,
-  players,
-  username,
-  roomType,
-  onPlayAgain,
-  onBackToLobby,
+  show, players, username, roomType, onPlayAgain, canPlayAgain = true, onBackToLobby,
 }: WorldMapCompletionModalProps) {
-  if (!show) {
-    return null;
-  }
-
-  const rank = Math.max(
-    1,
-    players.findIndex((player) => player.name === username) + 1,
-  );
-  const isSingle = roomType === "SINGLE";
-  const isWinner = isSingle || rank === 1;
-  const podium = players.slice(0, 5);
-
-  const title = isWinner ? "You Conquered The World" : `You Finished ${getOrdinal(rank)}`;
-  const subtitle = isWinner
-    ? "Every last country is yours. The map is complete."
-    : `Good job. Better luck next time, you're ${getOrdinal(rank)}.`;
-  const accentClasses = isWinner
-    ? "from-orange-500 via-amber-400 to-yellow-300"
-    : "from-cyan-500 via-blue-500 to-indigo-500";
-  const badgeText = isWinner ? "World Claimed" : `${getOrdinal(rank)} Place`;
-
-  return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/75 px-4 py-6 backdrop-blur-md animate-in fade-in duration-500">
-      <div className="relative w-full max-w-4xl overflow-hidden rounded-[2rem] border border-white/15 bg-[radial-gradient(circle_at_top,#1f3f64_0%,#102033_42%,#08111b_100%)] text-white shadow-2xl animate-in zoom-in-95 duration-500">
-        <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.08),transparent_30%,transparent_70%,rgba(255,255,255,0.04))]" />
-        <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accentClasses}`} />
-        {floatingEmojis.map(({ emoji, className }) => (
-          <span
-            key={`${emoji}-${className}`}
-            className={`pointer-events-none absolute text-2xl opacity-80 sm:text-3xl ${className}`}
-          >
-            {emoji}
-          </span>
-        ))}
-
-        <div className="relative grid gap-6 p-6 sm:p-8 lg:grid-cols-[1.2fr_0.8fr] lg:gap-8 lg:p-10">
-          <div className="space-y-6">
-            <div className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.28em] text-white/85">
-              {badgeText}
-            </div>
-
-            <div className="space-y-3">
-              <div className="text-4xl sm:text-5xl lg:text-6xl font-black leading-[0.95]">
-                {title}
-              </div>
-              <p className="max-w-2xl text-sm text-white/75 sm:text-base lg:text-lg">
-                {subtitle}
-              </p>
-            </div>
-
-            <div className={`rounded-[1.75rem] border border-white/10 bg-gradient-to-br ${accentClasses} p-[1px] shadow-[0_24px_80px_rgba(0,0,0,0.35)]`}>
-              <div className="rounded-[1.7rem] bg-slate-950/80 p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-xs uppercase tracking-[0.24em] text-white/55">
-                      Final Map Status
-                    </p>
-                    <p className="mt-2 text-2xl font-black sm:text-3xl">
-                      197 / 197 Countries
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-white/10 px-4 py-3 text-right">
-                    <p className="text-xs uppercase tracking-[0.24em] text-white/55">
-                      Your Rank
-                    </p>
-                    <p className="mt-1 text-3xl font-black">
-                      {isWinner ? "1st" : getOrdinal(rank)}
-                    </p>
-                  </div>
+  if (!show) return null;
+  const standings = [...players].sort((a, b) => b.score - a.score);
+  const ownPlayer = standings.find(player => player.name === username);
+  const rank = ownPlayer ? standings.filter(player => player.score > ownPlayer.score).length + 1 : undefined;
+  const soloWin = roomType === 'SINGLE' && rank === 1;
+  const title = soloWin ? 'You Conquered The World' : rank === undefined ? 'World Map Complete' : `You Finished ${getOrdinal(rank)}`;
+  const subtitle = soloWin ? 'Every last country is yours. The map is complete.'
+    : ownPlayer ? `You claimed ${ownPlayer.score} countries. Together, the players completed the map.`
+    : 'All countries have been claimed by the players.';
+  return <Dialog open>
+    <DialogContent hideClose aria-label="World Map results" onEscapeKeyDown={e => e.preventDefault()} onInteractOutside={e => e.preventDefault()}
+      className="bw-result-dialog w-[calc(100%-24px)] max-w-lg max-h-[calc(100dvh-24px)] overflow-auto rounded-2xl border-border bg-card p-0 shadow-xl gap-0">
+      <header className="border-b border-border px-5 py-5 sm:px-7">
+        <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-primary"><Globe2 size={19}/> Atlas complete</p>
+        <DialogTitle className="font-display text-2xl font-bold leading-tight tracking-tight sm:text-3xl">{title}</DialogTitle>
+        <DialogDescription className="mt-2">{subtitle}</DialogDescription>
+      </header>
+      <div className="space-y-4 px-5 py-5 sm:px-7">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Final map progress</p><p className="mt-1 font-display text-3xl font-bold tabular-nums">197 <span className="text-lg text-muted-foreground">/ 197 countries</span></p></div>
+          {rank !== undefined && <div className="text-right"><p className="text-xs text-muted-foreground">Your rank</p><strong className="text-2xl tabular-nums">{getOrdinal(rank)}</strong></div>}
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-primary" role="progressbar" aria-label="Map completion" aria-valuemin={0} aria-valuemax={197} aria-valuenow={197}/>
+        <section aria-label="Final ranking">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Trophy className="size-4 text-primary"/> World Map Standings</h3>
+          <ol className="divide-y rounded-xl border border-border">
+            {standings.map(player => {
+              const place = standings.filter(other => other.score > player.score).length + 1;
+              return <li key={player.id} className={`flex items-center gap-3 px-3 py-2.5 first:rounded-t-xl last:rounded-b-xl ${player.name === username ? 'bg-primary/5' : ''}`}>
+                <span className={`grid size-9 shrink-0 place-items-center rounded-lg font-bold tabular-nums ${place === 1 ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`} aria-label={`${getOrdinal(place)} place`}>{place}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{player.name}{player.name === username ? ' · You' : ''}</p>
+                  <p className="text-xs text-muted-foreground">{getOrdinal(place)} place</p>
                 </div>
-
-                <div className="mt-5 h-3 overflow-hidden rounded-full bg-white/10">
-                  <div className={`h-full w-full rounded-full bg-gradient-to-r ${accentClasses}`} />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <Button
-                onClick={onPlayAgain}
-                className="h-auto rounded-2xl bg-white px-6 py-4 text-base font-bold text-slate-900 hover:bg-white/90"
-                size="lg"
-              >
-                Play Again
-              </Button>
-              <Button
-                onClick={onBackToLobby}
-                variant="outline"
-                className="h-auto rounded-2xl border-white/20 bg-white/10 px-6 py-4 text-base font-bold text-white hover:bg-white/15"
-                size="lg"
-              >
-                Back To Lobby
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-[1.75rem] border border-white/10 bg-white/5 p-5 backdrop-blur-sm">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <p className="text-xs uppercase tracking-[0.24em] text-white/55">
-                  Final Ranking
-                </p>
-                <h3 className="mt-2 text-2xl font-black">World Map Standings</h3>
-              </div>
-              <span className="text-3xl">🏁</span>
-            </div>
-
-            <div className="space-y-3">
-              {podium.map((player, index) => {
-                const place = index + 1;
-                return (
-                  <div
-                    key={player.id}
-                    className={`flex items-center gap-3 rounded-2xl border px-4 py-3 ${
-                      player.isYou
-                        ? "border-white/25 bg-white/15 shadow-[0_0_30px_rgba(255,255,255,0.08)]"
-                        : "border-white/10 bg-black/10"
-                    }`}
-                  >
-                    <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl font-black ${
-                      place === 1
-                        ? "bg-amber-300 text-slate-900"
-                        : place === 2
-                          ? "bg-slate-300 text-slate-900"
-                          : place === 3
-                            ? "bg-orange-400 text-slate-900"
-                            : "bg-white/10 text-white"
-                    }`}>
-                      {place}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold sm:text-base">
-                        {player.name}
-                        {player.isYou ? " • You" : ""}
-                      </p>
-                      <p className="text-xs uppercase tracking-[0.18em] text-white/55">
-                        {getOrdinal(place)} place
-                      </p>
-                    </div>
-
-                    <div className="text-right">
-                      <p className="text-xl font-black sm:text-2xl">{player.score}</p>
-                      <p className="text-[10px] uppercase tracking-[0.24em] text-white/55">
-                        Countries
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                <div className="text-right"><p className="font-bold tabular-nums">{player.score}</p><p className="text-xs text-muted-foreground">Countries</p></div>
+              </li>;
+            })}
+          </ol>
+        </section>
+        {!canPlayAgain && <p className="text-sm text-muted-foreground">The room owner can start another game.</p>}
+        <div className={`grid gap-2 ${canPlayAgain ? 'min-[360px]:grid-cols-2' : ''}`}>
+          <Button variant="outline" className="min-h-12 h-auto gap-2 whitespace-normal" onClick={onBackToLobby}><ArrowLeft size={17}/>Back To Lobby</Button>
+          {canPlayAgain && <Button className="min-h-12 h-auto gap-2 whitespace-normal" onClick={onPlayAgain}>Play Again<ArrowRight size={17}/></Button>}
         </div>
       </div>
-    </div>
-  );
+    </DialogContent>
+  </Dialog>;
 }
