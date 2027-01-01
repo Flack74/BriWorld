@@ -1,4 +1,6 @@
 import {useEffect,useState} from "react";
+import {useQuery} from "@tanstack/react-query";
+import {accountIdentityKey, fetchAccountIdentity} from "@/lib/accountIdentity";
 import {friendsApi} from "@/lib/friendsApi";
 import { Compass, Home, Gamepad2, Globe2, LogIn, LogOut, Moon, Settings, Sun, Trophy, UserRound, UsersRound, Menu } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
@@ -8,6 +10,18 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 export function BriWorldNav({ loggedIn, username, onLogout }: { loggedIn: boolean; username?: string | null; onLogout?: () => void }) {
   const { theme, toggleTheme } = useTheme();
   const { pathname } = useLocation();
+  const token = loggedIn ? localStorage.getItem("token") : null;
+  const { data: identity } = useQuery({
+    queryKey: accountIdentityKey(token),
+    queryFn: ({signal}) => fetchAccountIdentity(signal),
+    enabled: !!token,
+    staleTime: 60_000,
+    gcTime: 60_000,
+    retry: false,
+  });
+  const avatar = identity?.avatar_url;
+  const [failedAvatar,setFailedAvatar] = useState<string>();
+  const initial = (identity?.username || username)?.[0]?.toUpperCase() || "P";
  const [pending,setPending]=useState(0);
  useEffect(()=>{
   if(!loggedIn||pathname==="/friends"){setPending(0);return}
@@ -38,7 +52,7 @@ export function BriWorldNav({ loggedIn, username, onLogout }: { loggedIn: boolea
           {!loggedIn && <Link className="bw-nav-signin" to="/login" aria-label="Sign in" title="Sign in"><LogIn size={16} aria-hidden="true"/> <span>Sign in</span></Link>}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className="bw-icon-button bw-account-button" aria-label="Open menu">{loggedIn ? <span className="bw-nav-avatar">{username?.[0]?.toUpperCase() || "P"}</span> : <Menu size={20}/>}</button>
+              <button className="bw-icon-button bw-account-button" aria-label="Open menu">{loggedIn ? <span className="bw-nav-avatar">{avatar && failedAvatar !== avatar ? <img src={avatar} alt="" onError={()=>setFailedAvatar(avatar)} draggable={false}/> : initial}</span> : <Menu size={20}/>}</button>
             </DropdownMenuTrigger>
             <DropdownMenuContent className="w-52" align="end">
               <DropdownMenuItem asChild><Link to="/"><Home size={16} className="mr-2"/>Home</Link></DropdownMenuItem>

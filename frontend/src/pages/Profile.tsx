@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { accountIdentity, accountIdentityKey } from "@/lib/accountIdentity";
 import RankBadge from "@/components/RankBadge";
 import { AVATAR_DECORATION_PRESETS } from "@/constants/profileDecorations";
 import { AvatarCosmetic } from "@/components/AvatarCosmetic";
@@ -57,6 +59,7 @@ interface ProfileData {
 
 export default function Profile() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [editingUsername, setEditingUsername] = useState(false);
@@ -79,6 +82,8 @@ export default function Profile() {
         return;
       }
       const data = await api.getProfile() as ProfileData;
+      if (localStorage.getItem("token") !== token) return;
+      queryClient.setQueryData(accountIdentityKey(token), accountIdentity(data));
       setProfile(data);
       setNewUsername(data.username);
     } catch (err) {
@@ -90,7 +95,7 @@ export default function Profile() {
     } finally {
       setLoading(false);
     }
-  }, [navigate]);
+  }, [navigate, queryClient]);
 
   useEffect(() => {
     void fetchProfile();
@@ -122,6 +127,7 @@ export default function Profile() {
       }
       await api.updateProfile({ username: newUsername.trim() });
       localStorage.setItem("username", newUsername.trim());
+      queryClient.setQueryData(accountIdentityKey(localStorage.getItem("token")), accountIdentity({username: newUsername.trim(), avatar_url: profile?.avatar_url}));
       setProfile((prev) => (prev ? { ...prev, username: newUsername.trim() } : prev));
       setEditingUsername(false);
       setFlashMessage("success", "Username updated successfully!");

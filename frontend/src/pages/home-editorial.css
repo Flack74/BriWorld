@@ -109,3 +109,16 @@ html:not(.dark) .bw-editorial-hero .bw-editorial-text{color:#262d1e}
 .bw-editorial-value>p strong{color:var(--bw-ink);font-weight:650}
 @media(max-width:740px){.bw-editorial-value{grid-template-columns:1fr;gap:6px}}
 @media(prefers-reduced-motion:no-preference){.bw-editorial-game{animation:bw-editorial-in .16s ease-out both}@keyframes bw-editorial-in{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}}
+
+/* The copy remains comfortably sized at 100% zoom as the shell grows.
+   Keep the masthead compact enough to reveal the collection on laptops. */
+@media(min-width:1200px){
+ .bw-editorial-hero-copy>p:not(.bw-editorial-kicker){font-size:clamp(17px,1.2vw,21px)}
+ .bw-editorial-primary,.bw-editorial-text{font-size:15px}
+ .bw-editorial-meta,.bw-editorial-filterbar>p{font-size:13px}
+ .bw-editorial-kicker{font-size:12px}
+ .bw-editorial-section-head>div>p:last-child,.bw-editorial-game-body>p:not(.bw-editorial-game-capability){font-size:15px}
+ .bw-editorial-filters button,.bw-editorial-game-action{font-size:14px}
+ .bw-editorial-daily small{font-size:10px}
+ .bw-editorial-daily span{font-size:13px}
+}
