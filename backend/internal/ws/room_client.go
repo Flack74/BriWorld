@@ -67,11 +67,35 @@ func (r *Room) AddClient(client *Client) bool {
 		client.closeSend()
 		return false
 	}
-	if len(r.Clients) >= 12 && r.memberships[client.Username] == "" {
-		r.mu.Unlock()
-		r.SendToClient(client, "room_full", map[string]interface{}{"message": "Room is full"})
-		client.closeSend()
-		return false
+	// A previously known name does not bypass the physical socket cap.
+	// Replacing its existing socket costs no new slot; an admitted player
+	// reconnecting mid-game can reclaim a slot held by a spectator.
+	if len(r.Clients) >= 12 {
+		liveReplacement := false
+		var spectator *Client
+		for connected := range r.Clients {
+			if connected.Username == client.Username {
+				liveReplacement = true
+			}
+			if connected.IsSpectator && connected.Username != r.Owner {
+				spectator = connected
+			}
+		}
+		rosterReconnect := r.memberships[client.Username] != "" &&
+			(r.GameState.Status == domain.RoomInProgress || r.GameState.Status == domain.RoomCompleted) &&
+			hasScore(r.GameState.Scores, client.Username)
+		if !liveReplacement && rosterReconnect && spectator != nil {
+			delete(r.Clients, spectator)
+			spectator.closeSend()
+			if spectator.Conn != nil {
+				spectator.Conn.Close()
+			}
+		} else if !liveReplacement {
+			r.mu.Unlock()
+			r.SendToClient(client, "room_full", map[string]interface{}{"message": "Room is full"})
+			client.closeSend()
+			return false
+		}
 	}
 	if len(r.memberships) >= 24 && r.memberships[client.Username] == "" {
 		r.mu.Unlock()
@@ -109,7 +133,7 @@ func (r *Room) AddClient(client *Client) bool {
 		delete(r.Clients, existingClient)
 	}
 
-	// Check if room is full (6 player limit) - count only active players, not spectators
+	// Check mode-specific active capacity; spectators do not use player slots.
 	playerCount := 0
 	for c := range r.Clients {
 		if !c.IsSpectator {
@@ -119,11 +143,11 @@ func (r *Room) AddClient(client *Client) bool {
 
 	if existingClient != nil {
 		client.IsSpectator = existingClient.IsSpectator
-	} else if playerCount >= 6 || (client.WatchOnly && !hasScore(r.GameState.Scores, client.Username)) || (r.GameState.RoomType == "SINGLE" && r.Owner != "" && r.Owner != client.Username) || ((r.GameState.Status == domain.RoomInProgress || r.GameState.Status == domain.RoomCompleted) && r.GameState.RoomType != "SINGLE" && !hasScore(r.GameState.Scores, client.Username)) {
+	} else if playerCount >= getMaxPlayersForMode(r.GameState.GameMode) || (client.WatchOnly && !hasScore(r.GameState.Scores, client.Username)) || (r.GameState.RoomType == "SINGLE" && r.Owner != "" && r.Owner != client.Username) || ((r.GameState.Status == domain.RoomInProgress || r.GameState.Status == domain.RoomCompleted) && r.GameState.RoomType != "SINGLE" && !hasScore(r.GameState.Scores, client.Username)) {
 		// Room is full - add as spectator
 		client.IsSpectator = true
-		log.Printf("Player %s joined room %s as SPECTATOR (room full: %d/6 players)",
-			client.Username, r.ID, playerCount)
+		log.Printf("Player %s joined room %s as SPECTATOR (room full: %d/%d players)",
+			client.Username, r.ID, playerCount, getMaxPlayersForMode(r.GameState.GameMode))
 	} else {
 		client.IsSpectator = false
 	}
@@ -179,6 +203,8 @@ func (r *Room) AddClient(client *Client) bool {
 	joinedPayload := map[string]interface{}{
 		"players":           players,
 		"current_count":     len(players),
+		"max_players":       getMaxPlayersForMode(r.GameState.GameMode),
+		"min_players":       minPlayersForMode(r.GameState.GameMode, r.GameState.RoomType),
 		"status":            string(r.GameState.Status),
 		"current_round":     r.GameState.CurrentRound,
 		"total_rounds":      r.GameState.TotalRounds,

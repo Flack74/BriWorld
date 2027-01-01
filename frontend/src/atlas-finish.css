@@ -382,3 +382,8 @@
  .bw-profile-main .bw-page-heading p,.bw-global-main .bw-page-heading p{font-size:16px}
  .bw-profile-main .bw-stat small,.bw-profile-main .bw-edit-row p{font-size:14px}
 }
+
+.bw-lobby-filter{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px;margin:8px 0 12px}.bw-lobby-filter>div{display:flex;gap:5px;flex-wrap:wrap}.bw-lobby-filter button{min-height:36px;border:1px solid var(--bw-line);padding:7px 10px;border-radius:7px;font-size:12px;color:var(--bw-muted)}.bw-lobby-filter button[aria-pressed=true]{color:var(--bw-accent);background:color-mix(in srgb,var(--bw-accent) 9%,transparent);border-color:var(--bw-accent)}.bw-lobby-filter label{display:flex;align-items:center;gap:7px;min-width:0;flex:0 1 160px;border:1px solid var(--bw-line);padding:8px;border-radius:7px;color:var(--bw-muted);background:var(--bw-surface)}.bw-lobby-filter input{width:100%;min-width:0;background:transparent;outline:none;font-size:13px}.bw-lobby-filter label:focus-within{outline:2px solid var(--bw-accent)}@media(max-width:580px){.bw-lobby-filter label{flex:1 1 100%}.bw-lobby-filter button{min-height:42px}}
+/* Arcade scenes can use the entire central arena without changing the tighter
+   classic quiz layout; the rails and the mobile safe-area still constrain it. */
+.bw-arena-scroll>div:has(.bw-arcade-stage){max-width:1150px}

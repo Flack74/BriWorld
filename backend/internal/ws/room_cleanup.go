@@ -46,6 +46,7 @@ func (r *Room) RestartGame(username string) {
 	r.GameState.CorrectRounds = make(map[string]int)
 	r.partyEngine = nil
 	r.partyVersion = 0
+	r.partyActionLimits = nil
 	r.roundEpoch++
 	r.roundDeadline = time.Time{}
 	r.GameState.Question = nil

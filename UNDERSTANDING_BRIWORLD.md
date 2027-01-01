@@ -2,7 +2,7 @@
 
 **Architecture guide — January 2027**
 
-BriWorld is a geography-first browser party game. It is a **server-authoritative multiplayer system**, not ten disconnected mini-apps. This guide describes the current runtime after the party-game expansion, the friends/profile redesign, security hardening and the responsive frontend work. Start here when onboarding, investigating a bug or planning a feature.
+BriWorld is a browser geography, party and animated arcade game. It is a **server-authoritative multiplayer system**, not a collection of disconnected mini-apps. This guide describes the current runtime after the party-game expansion, the friends/profile redesign, security hardening and the responsive frontend work. Start here when onboarding, investigating a bug or planning a feature.
 
 For a quick start, see [README.md](README.md). The code and tests linked below take precedence over this guide if they diverge.
 
@@ -66,7 +66,18 @@ The two registries are [frontend/src/constants/gameModes.ts](frontend/src/consta
 | Split Decision | SPLIT_DECISION | No | Yes | Vote privately and predict the distribution of choices, then reveal. |
 | Atlas Daily Circuit | DAILY_CIRCUIT | Yes | No | Three geography puzzles seeded by the UTC day; share a scorecard. |
 
-Six active players maximum in multiplayer, with at least two required to start. Solo and the newer party modes are casual during playtesting; classic multiplayer can update competitive ratings. Capital Rush, Last Standing, Emoji Quiz, Team Battle, and Audio/Anthem are retired, not selectable modes. Chat emoji are a separate social feature. Existing historical account records are not erased.
+| Sketch Relay | SKETCH_RELAY | No | Yes | Draw/caption successive secret relay cards, vote anonymously and reveal. |
+| Room Service | ROOM_SERVICE | No | Yes | Call ingredient requests, send portions, plate and resolve service waves. |
+| Snapshot Switch | SNAPSHOT_SWITCH | No | Yes | Observe authored scene, remember visual prop changes, lock two objects. |
+| Court of Nonsense | COURT_OF_NONSENSE | No | Yes | Fictional advocates present evidence/arguments; rotating jurors vote. |
+| Midnight Museum | MIDNIGHT_MUSEUM | No | Yes | Unknown thief, private witness alibis, inspection and object accusation. |
+| Ghostlight Hotel | GHOSTLIGHT_HOTEL | No | Yes | Hidden prankster, service grid, simultaneous prop actions and vote. |
+| Critter Couture | CRITTER_COUTURE | Yes | Yes | Budget-constrained modular 3D wardrobe and anonymous runway votes. |
+| Tumblewood | TUMBLEWOOD | Yes | Yes | Cooperative/solo seeded 3D park placement, reachability and visitor goals. |
+| Cloudhop Crew | CLOUDHOP_CREW | Yes | Yes | Deterministic platform courses, checkpoints, client physics replayed by Go. |
+
+
+Capacity is authoritative in [mode_capacity.go](backend/internal/ws/mode_capacity.go): classic and eligible arcade modes default to six active players; Tumblewood is capped at four. Court requires three, Midnight Museum and Ghostlight Hotel four, other multiplayer games two. Lobby snapshots include min/max. The eight-player feature flag is off by default; 12 physical sockets and 24 reserved memberships remain separate constraints. Solo and the newer party modes are casual during playtesting; classic multiplayer can update competitive ratings. Capital Rush, Last Standing, Emoji Quiz, Team Battle, and Audio/Anthem are retired, not selectable modes. Chat emoji are a separate social feature. Existing historical account records are not erased.
 
 ## 4. Backend architecture
 
@@ -169,7 +180,7 @@ React 18 + TypeScript + Vite, Tailwind CSS and Radix/shadcn components; React Ro
 - [App.tsx](frontend/src/App.tsx) sets up QueryClient, theme, router, toasts and lazy routes.
 - [Home.tsx](frontend/src/pages/Home.tsx) / [home-editorial.css](frontend/src/pages/home-editorial.css): editorial game discovery, search/filter, actual mode artwork, daily feature. [BriWorldNav.tsx](frontend/src/components/BriWorldNav.tsx) provides shared responsive navigation and the current account's photo.
 - [Lobby.tsx](frontend/src/pages/Lobby.tsx), [GameLobby.tsx](frontend/src/components/lobby/GameLobby.tsx), [WaitingRoom.tsx](frontend/src/pages/WaitingRoom.tsx): mode/room options, reservations, joining, invitation and lobby lifecycle.
-- [Game.tsx](frontend/src/pages/Game.tsx), [ModeRenderer.tsx](frontend/src/modes/ModeRenderer.tsx), [modes/party](frontend/src/modes/party): common arena, classic prompts, six mode-specific party views.
+- [Game.tsx](frontend/src/pages/Game.tsx), [ModeRenderer.tsx](frontend/src/modes/ModeRenderer.tsx), [modes/party](frontend/src/modes/party): common arena, classic prompts, fifteen mode-specific party and arcade views.
 - [useWebSocket.ts](frontend/src/hooks/useWebSocket.ts): socket lifecycle, state/snapshot processing, outgoing intents. [useSession.ts](frontend/src/hooks/useSession.ts), [useGameState.ts](frontend/src/hooks/useGameState.ts), [useRoomManagement.ts](frontend/src/hooks/useRoomManagement.ts), [usePlayers.ts](frontend/src/hooks/usePlayers.ts), [useChat.ts](frontend/src/hooks/useChat.ts): distinct lifecycle and display concerns.
 - [useBriViewport.ts](frontend/src/hooks/useBriViewport.ts): responsive visible viewport, including reduced height when a mobile keyboard opens.
 - [index.css](frontend/src/index.css) and [atlas-finish.css](frontend/src/atlas-finish.css): shared tokens, responsive shells, mobile chat, game layouts, light and dark styling. Home, lobby, profile, friends and leaderboard use fluid normal-zoom desktop widths; preserve mobile compactness and keyboard accessibility.
@@ -213,6 +224,7 @@ Do not commit real `.env` files, API tokens, private keys, connection strings wi
 | BREVO_API_KEY, MAIL_FROM | Render; HTTPS API key and verified sender. SMTP variables are legacy and unused by this mailer. |
 | FRONTEND_URL, ALLOWED_ORIGINS | Render; trusted production site and exact allowed origins. |
 | PORT, ENV, MAX_PLAYERS_PER_ROOM, ROUND_DURATION_SECONDS, ROUNDS_PER_GAME | Render; runtime configuration. |
+| ARCADE_EIGHT_PLAYER_ROOMS | Optional boolean, false by default. Enable eligible new modes up to eight players only in an explicitly monitored pilot. |
 | VITE_API_URL, VITE_WS_URL | Vercel; **public** API/WSS endpoints. No credentials. |
 
 Local development secrets may be supplied through untracked local environment or a shell secret store. Never reuse production secrets in local fixtures. Environment examples must remain safe to read publicly.
@@ -270,3 +282,22 @@ Open http://localhost:5173. To verify a running backend, use `GET /api/v2/health
 | Build or deployment | Root Dockerfile, Vercel config, Render dashboard settings and logs |
 
 **Engineering rule:** keep server state authoritative, secrets out of Git/browser bundles, game rules testable, UI responsive, and changes small enough to verify. Preserve useful existing features; do not duplicate them. Fun and fairness come before ornamental complexity.
+
+
+## Animated arcade engine and art pipeline
+
+The nine arcade engines extend the same server-authoritative `party.Engine` contract. Multiple subphases use the `playing` state with mode-local stages; the room increments the epoch at every transition, validates the rendered epoch on actions, and serializes per-viewer data. Client-only visual state (character poses, particle motion, local drawing preview) is never a scoring input without validation.
+
+- Sketch Relay transmits bounded compact palette drawings once per locked step; it does not stream bitmap frames or use arbitrary SVG uploads. Captions are treated as text.
+- Visual observation scenes are authored vector variants. Memory tasks are casual because a client can retain an observation it has legitimately seen.
+- Social deduction rooms project private evidence and roles per participant, with spectator-safe data and anonymous intermediate logs.
+- Room Service uses server-owned ingredient portions; Court and Critter votes are server-checked and cannot be self-votes. Tumblewood validates tile ownership, budget, paths and wishes; Cloudhop parses bounded input logs, validates elapsed time before simulating and computes points from replay.
+- [useArcadeControls.ts](frontend/src/hooks/useArcadeControls.ts) stores local control bindings and touch options; [ArcadeControlPanel.tsx](frontend/src/components/ArcadeControlPanel.tsx) is reused in Settings and the in-match dialog. Gamepad handling is mode-specific. Native keyboard focus and mouse/touch work independently of the remapping. Reduced motion leaves essential gameplay cues intact.
+- A per-player room token bucket bounds expensive arcade actions including rejected attempts; the transport retains existing WebSocket message and frame bounds. The physical 12-socket cap cannot be bypassed by old memberships, and a frozen roster player can reclaim a seat occupied by a spectator.
+- Three.js and GLTFLoader are lazy-loaded by the individual mode. Original Blender source and compact GLBs are checked into mode assets; environment illustrations are served as static WebP with separate compressed discovery thumbnails. No server renders animation frames or shares private scene state through Redis. Do not embed assets or database secrets in network snapshots.
+- Run local UI QA through `frontend/scripts/run-local-arcade-qa.sh` against a disposable PostgreSQL cluster and production-style Vite build. Screenshots and GIFs are captured from actual player interactions. For real free-tier deployment, measure CPU quota, p95 latency, outbound bandwidth and memory; keep eight-player gate off pending approval.
+
+### GPU and future service separation
+WebGL renders on the player's browser/device. A WebGL renderer's `powerPreference` is an OS/browser-dependent hint, not permission to force a GPU. The current 3D scenes prefer low power, adapt render cadence/resolution and supply a flat or SVG alternative when 3D is unavailable. Canvas, SVG and physics also run locally where practical. WebGPU can be evaluated later as an optional capability with WebGL fallback; do not assume support from browser name alone.
+
+Keep the current single Go backend for these lightweight authoritative engines until profiling demonstrates a need. If a mode needs dedicated real-time simulation or independent scaling, move that engine behind a separate game service, not a separate user experience: BriWorld retains identity, friends, discovery and its frontend; create server-signed, short-lived room admission tickets and route by mode to its assigned service. Keep each room on one authoritative service, separate internal credentials and rate limits, and coordinate invites, results and room ownership through authenticated service APIs. Do not share JWT signing keys unnecessarily or trust a client-selected service URL. No infrastructure split or new paid service is required for this preview.

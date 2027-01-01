@@ -137,6 +137,8 @@ export const useWebSocket = (
         snapshot.current_count ??
         snapshot.players?.length ??
         Object.keys(snapshot.scores || {}).length,
+      min_players: snapshot.min_players,
+      max_players: snapshot.max_players,
       status: snapshot.status,
       current_round: snapshot.current_round,
       owner: snapshot.owner,
@@ -449,7 +451,13 @@ export const useWebSocket = (
     });
   };
 
-  const sendPartyAction=(action:PartyAction)=>sendMessage({type:"party_action",payload:{round_id:roundId.current,action}});
+  // Bind to the epoch represented by this render. A queued click from an
+ // old phase may otherwise be tagged with a newer socket epoch and be accepted.
+ const sendPartyAction=(action:PartyAction)=>{
+   const epoch=renderedState?.round_id;
+   if(!epoch)return;
+   sendMessage({type:"party_action",payload:{round_id:epoch,action}});
+ };
 
   const sendChatMessage = (message: string) => {
     sendMessage({

@@ -84,6 +84,8 @@ func (r *Room) buildStatePayloadLocked() map[string]interface{} {
 		"owner":             r.Owner,
 		"players":           players,
 		"current_count":     len(players),
+		"max_players":       getMaxPlayersForMode(r.GameState.GameMode),
+		"min_players":       minPlayersForMode(r.GameState.GameMode, r.GameState.RoomType),
 		"player_colors":     cloneStringStringMap(r.GameState.PlayerColors),
 		"player_avatars":    playerAvatars,
 		"player_banners":    playerBanners,

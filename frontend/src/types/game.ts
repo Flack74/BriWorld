@@ -5,7 +5,7 @@ import type {PartySnapshot} from "@/modes/party/types";
 
 export type GameStatus = "waiting" | "in_progress" | "completed";
 
-export type GameMode = "FLAG" | "WORLD_MAP" | "SILHOUETTE" | "BORDER_LOGIC" | "ATLAS_DISPATCH" | "SIGNAL_GARDEN" | "PASSPORT_MARKET" | "CASEBOOK" | "SPLIT_DECISION" | "DAILY_CIRCUIT";
+export type GameMode = "FLAG" | "WORLD_MAP" | "SILHOUETTE" | "BORDER_LOGIC" | "ATLAS_DISPATCH" | "SIGNAL_GARDEN" | "PASSPORT_MARKET" | "CASEBOOK" | "SPLIT_DECISION" | "DAILY_CIRCUIT" | "SKETCH_RELAY" | "ROOM_SERVICE" | "SNAPSHOT_SWITCH" | "COURT_OF_NONSENSE" | "MIDNIGHT_MUSEUM" | "GHOSTLIGHT_HOTEL" | "CRITTER_COUTURE" | "TUMBLEWOOD" | "CLOUDHOP_CREW";
 
 export type RoomType = "SINGLE" | "PRIVATE" | "PUBLIC";
 
@@ -185,6 +185,8 @@ export interface GameChatMessage {
 export interface RoomUpdate {
   players: string[];
   current_count: number;
+  min_players?:number;
+  max_players?:number;
   status: GameStatus;
   current_round: number;
 
@@ -235,6 +237,8 @@ export interface GameStateSnapshot extends GameState {
   owner?: string;
   players?: string[];
   current_count?: number;
+  min_players?:number;
+  max_players?:number;
   map_mode?: string;
   player_avatars?: Record<string, string>;
   player_banners?: Record<string, string>;

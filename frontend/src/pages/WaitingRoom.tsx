@@ -1,5 +1,5 @@
 import {FriendInvitePicker} from "@/components/FriendInvitePicker";
-import {GAME_MODES} from "@/constants/gameModes";
+import {GAME_MODES,modeMinimum,modeMaximum} from "@/constants/gameModes";
 import { useState, useEffect, useMemo, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -237,6 +237,7 @@ const WaitingRoom = () => {
   const displayOwner = roomUpdate.owner;
   const displayIsOwner = displayOwner === config.username;
   const actualGameMode = roomUpdate.game_mode || config.gameMode;
+  const minimum=roomUpdate.min_players??modeMinimum(actualGameMode), maximum=roomUpdate.max_players??modeMaximum(actualGameMode);
   const modeTitle=Object.values(GAME_MODES).find(m=>m.id===actualGameMode)?.title||actualGameMode;
   const playerBanners = roomUpdate.player_banners || {};
   const playerAvatars = roomUpdate.player_avatars || {};
@@ -263,7 +264,7 @@ const WaitingRoom = () => {
         {config.roomType==="PRIVATE" && displayIsOwner && localStorage.getItem("token") && <div className="mb-5"><FriendInvitePicker roomCode={roomCode}/></div>}
         <div className="mb-6">
           <h2 className="font-semibold mb-3">
-            Players ({displayPlayers.length}/6)
+            Players ({displayPlayers.length}/{maximum})
           </h2>
           {displayPlayers.map((player: string) => (
             <div
@@ -308,8 +309,8 @@ const WaitingRoom = () => {
         </div>
 
         {displayIsOwner ? (
-          <Button className="w-full h-12 rounded-[5px]" disabled={displayPlayers.length<2} onClick={handleStartGame}>
-            {displayPlayers.length<2?"Waiting for another player":"Start game"}
+          <Button className="w-full h-12 rounded-[5px]" disabled={displayPlayers.length<minimum} onClick={handleStartGame}>
+            {displayPlayers.length<minimum?minimum===2?"Waiting for another player":`Waiting for ${minimum-displayPlayers.length} more player(s)`:"Start game"}
           </Button>
         ) : (
           <div className="text-center text-muted-foreground">

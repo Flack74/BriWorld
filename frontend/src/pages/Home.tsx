@@ -14,7 +14,8 @@ const supported = (mode: string, type: keyof typeof MODE_VISIBILITY) =>
 const filters = [
   { id: "all", label: "All games" },
   { id: "classic", label: "Geography" },
-  { id: "party", label: "Game night" },
+  { id: "party", label: "Strategy & social" },
+  { id: "arcade", label: "Party & arcade" },
   { id: "daily", label: "Daily" },
 ] as const;
 type Filter = typeof filters[number]["id"];
@@ -45,7 +46,7 @@ const Home = () => {
           <div className="bw-editorial-hero-copy">
             <p className="bw-editorial-kicker"><span className="bw-editorial-dot"/> THE WORLD IS YOUR PLAYGROUND</p>
             <h1 id="hero-title">Choose your<br className="bw-hero-break"/> adventure<span>.</span></h1>
-            <p>Explore solo, challenge friends, or meet new players in ten games.</p>
+            <p>Explore solo, challenge friends, or meet new players in {modes.length} games.</p>
             <div className="bw-editorial-actions">
               <a className="bw-editorial-primary" href="#games">Explore games <ArrowDown size={18}/></a>
               <a className="bw-editorial-text" href="#how-to-play">How it works <ArrowRight size={17}/></a>
@@ -53,8 +54,8 @@ const Home = () => {
             <div className="bw-editorial-meta"><span><Globe2 size={16}/> In your browser</span><span><UsersRound size={16}/> Solo & multiplayer</span></div>
           </div>
           <div className="bw-editorial-hero-art">
-            <img src="/art/world-hero.svg" alt="" width="720" height="565" fetchPriority="high"/>
-            <div className="bw-editorial-art-caption"><span>BRIWORLD / FIELD NOTES</span><span>01 — 10</span></div>
+            <img src="/art/world-hero.svg" alt="" width="720" height="565" loading="eager"/>
+            <div className="bw-editorial-art-caption"><span>BRIWORLD / FIELD NOTES</span><span>01 — {modes.length}</span></div>
             <Link to={playLink("DAILY_CIRCUIT")} className="bw-editorial-daily">
               <CalendarDays size={22} aria-hidden="true"/>
               <div><small>DAILY CHALLENGE</small><strong>Atlas Daily Circuit</strong><span>Three puzzles. A fresh circuit each day.</span></div>
@@ -62,9 +63,10 @@ const Home = () => {
             </Link>
           </div>
         </section>
+        <section className="bw-arcade-discovery" aria-labelledby="arcade-collection"><div><p className="bw-editorial-kicker"><Gamepad2 size={17}/> NEW COLLECTION</p><h2 id="arcade-collection">Game night, reimagined.</h2><p>Original characters, cooperative chaos, hidden roles, creative challenges and playful miniature worlds.</p><button className="bw-editorial-primary" type="button" onClick={()=>{setSearch("");setFilter("arcade");document.getElementById("games")?.scrollIntoView({block:"start"});}}>Discover party & arcade <ArrowRight size={17}/></button></div><div className="bw-arcade-discovery-art">{["GHOSTLIGHT_HOTEL","CRITTER_COUTURE","CLOUDHOP_CREW"].map(id=><Link key={id} to={playLink(id)} aria-label={"Play "+GAME_MODES[id].title}><img src={gameArtwork(id)} alt="" loading="lazy" decoding="async"/><span>{GAME_MODES[id].title}</span></Link>)}</div></section>
         <section id="games" className="bw-editorial-discovery" aria-labelledby="games-heading">
           <header className="bw-editorial-section-head">
-            <div><p className="bw-editorial-kicker">01 / THE COLLECTION</p><h2 id="games-heading">Find your next obsession.</h2><p>Ten games. Different challenges. Find the one that fits your mood.</p></div>
+            <div><p className="bw-editorial-kicker">01 / THE COLLECTION</p><h2 id="games-heading">Find your next obsession.</h2><p>{modes.length} games. Different challenges. Find the one that fits your mood.</p></div>
             <label className="bw-editorial-search"><Search size={19} aria-hidden="true"/><input type="search" aria-label="Search games by name" placeholder="Search games" value={search} onChange={e=>setSearch(e.target.value)}/>{search && <button type="button" aria-label="Clear search" onClick={()=>setSearch("")}><X size={18}/></button>}</label>
           </header>
           <div className="bw-editorial-filterbar">

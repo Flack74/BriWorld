@@ -5,6 +5,7 @@ import (
 	"briworld/internal/game"
 	redisClient "briworld/internal/redis"
 	"context"
+	"fmt"
 	"log"
 	"math"
 	"time"
@@ -35,11 +36,12 @@ func (r *Room) StartGame(username string) {
 			ownerClient = c
 		}
 	}
-	if (r.GameState.RoomType == "PRIVATE" || r.GameState.RoomType == "PUBLIC") && count < 2 {
+	minimum := minPlayersForMode(r.GameState.GameMode, r.GameState.RoomType)
+	if count < minimum {
 		log.Printf("Cannot start multiplayer game in room %s: only %d player(s)", r.ID, len(r.Clients))
 		r.mu.Unlock()
 		if ownerClient != nil {
-			r.SendToClient(ownerClient, "start_game_error", map[string]interface{}{"error": "You need at least 2 players to start a multiplayer game!"})
+			r.SendToClient(ownerClient, "start_game_error", map[string]interface{}{"error": fmt.Sprintf("You need at least %d players to start this game.", minimum)})
 		}
 		return
 	}

@@ -29,6 +29,7 @@ type Room struct {
 	partyEngine        party.Engine
 	partyDeadline      time.Time
 	partyVersion       uint64
+	partyActionLimits  map[string]partyActionBucket
 	roundEnding        bool
 	mu                 sync.RWMutex
 	ctx                context.Context

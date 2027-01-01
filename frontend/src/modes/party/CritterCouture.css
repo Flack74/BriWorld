@@ -1,0 +1,140 @@
+.couture{--cc-ink:#362739;--cc-muted:#856779;--cc-paper:#fff6e9;--cc-paper2:#faeddc;--cc-plum:#56394f;--cc-pink:#b6537f;--cc-gold:#edc487;--cc-line:#e9d4d2;max-width:1120px;width:100%;min-width:0;margin:0 auto;color:var(--cc-ink);font-family:inherit;padding:clamp(4px,1.2vw,14px);line-height:1.35}
+.couture *{box-sizing:border-box}
+.couture button{font-family:inherit}
+.couture button:focus-visible{outline:3px solid #c55e88;outline-offset:3px}
+.couture-header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 17px;border-radius:18px 18px 0 0;background:#342738;color:#fff5e8;border:1px solid #674b5e;border-bottom:1px solid #76586a}
+.couture-fashion-brand{display:flex;align-items:center;min-width:0;gap:11px}
+.couture-fashion-brand>div{min-width:0}
+.couture-crest{border:1px solid #c99d79;background:#4b364c;width:42px;height:42px;display:grid;place-items:center;color:#edc487;border-radius:13px;flex:none}
+.couture-fashion-brand span:not(.couture-crest),.couture-round span,.couture-overline{font-size:10px;letter-spacing:1.3px;font-weight:800;text-transform:uppercase}
+.couture-fashion-brand span:not(.couture-crest){color:#debbac}
+.couture-fashion-brand h2{font-size:clamp(1.4rem,3vw,2rem);font-family:Georgia,serif;font-weight:700;line-height:.98;letter-spacing:-.03em;margin:4px 0 2px;white-space:nowrap}
+.couture-fashion-brand h2 em{color:#ffc4d1;font-family:inherit;font-weight:400}
+.couture-round{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.couture-round>span:first-child{color:#d1adba}
+.couture-round strong{font-size:12px;letter-spacing:.08em;color:#f8d19b}
+.couture-countdown{background:#67495e;color:#ffefcc;padding:6px 9px;border-radius:7px;font-variant-numeric:tabular-nums}
+.couture-brief{background:#f7e7d9;border:1px solid #e6c9c7;border-top:0;padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.couture-brief>div:first-child{min-width:0}
+.couture-overline{color:#92556f;display:inline-flex;align-items:center;gap:5px}
+.couture-brief h3{font-family:Georgia,serif;font-size:clamp(1.12rem,2vw,1.5rem);font-weight:700;margin:4px 0;color:#4a3149}
+.couture-brief p,.couture-category-header p,.couture-muted{margin:2px 0 0;font-size:13px;color:var(--cc-muted)}
+.couture-targets{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;flex:none;max-width:40%}
+.couture-targets>span{font-size:11px;padding:6px 8px;border-radius:999px;border:1px solid #dec2ba;display:flex;align-items:center;gap:4px;color:#875a68;background:#fff7ed;text-transform:capitalize;font-weight:700}
+.couture-targets>span.met{background:#eed1d7;color:#8b365f;border-color:#dc9cb5}
+.couture-body{display:grid;grid-template-columns:minmax(0,1.03fr) minmax(0,1fr);gap:1px;background:#e4c9c9;min-width:0;border:1px solid #e4c9c9;border-top:0}
+.couture-showcase,.couture-workspace{min-width:0;display:flex;flex-direction:column;background:var(--cc-paper)}
+.couture-stage{position:relative;aspect-ratio:1.07;min-height:245px;max-height:540px;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 50% 90%,#bd829b 0, transparent 38%),linear-gradient(145deg,#5a374e,#34263b 55%,#87566e);background-image:linear-gradient(0deg,#35223744,#35223710),url('/art/critter-couture-stage.webp');background-position:center;background-size:cover;color:#ffefdb}
+.couture-stage::after{position:absolute;inset:0;border:1px solid #d8b38d3a;pointer-events:none;content:""}
+.couture-stage-top{position:absolute;top:13px;left:13px;right:13px;display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.09em;text-transform:uppercase;font-weight:700;z-index:1;text-shadow:0 1px 5px #382437}
+.couture-stage-top>span:last-child{margin-left:auto;border:1px solid #e6bd9270;padding:4px 7px;border-radius:6px;font-family:Georgia,serif;color:#f9dfad}
+.couture-live-dot{width:7px;height:7px;border-radius:50%;background:#ffd38b;box-shadow:0 0 10px #ffd38b}
+.couture-stage-light{position:absolute;top:-22%;width:20%;height:130%;background:linear-gradient(180deg,#ffd2a8a0,transparent);filter:blur(20px);transform-origin:50% 0;pointer-events:none;opacity:.22;z-index:-1}
+.couture-stage-light.left{left:13%;transform:rotate(-29deg)}
+.couture-stage-light.right{right:13%;transform:rotate(29deg)}
+.couture-model,.couture-webgl{width:100%;height:100%;position:absolute;inset:0}
+.couture-webgl canvas{display:block;width:100%!important;height:100%!important;touch-action:pan-y;cursor:grab}
+.couture-webgl canvas:active{cursor:grabbing}
+.couture-portrait-fallback{position:absolute;inset:8% 17% 10%;display:grid;place-items:center}
+.couture-portrait-fallback svg{height:100%;max-width:100%;filter:drop-shadow(0 3px 18px #130e2350)}
+.couture-stage-caption{position:absolute;bottom:13px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none;text-shadow:0 2px 6px #2d1c2c}
+.couture-stage-caption>span:first-child{font:700 19px Georgia,serif;letter-spacing:.12em}
+.couture-stage-caption>span:last-child{font-size:10px;color:#f2d7cf;text-align:right}
+.couture-meter{display:flex;align-items:center;gap:12px;justify-content:space-between;background:#f2dfd5;padding:14px 18px;border-top:1px solid #dfc3c8;margin-top:auto;min-height:78px}
+.couture-meter>div:first-child,.couture-budget{display:flex;flex-direction:column}
+.couture-meter strong,.couture-budget strong{font:700 27px Georgia,serif;color:#53354c;line-height:1.05}
+.couture-meter strong small,.couture-budget strong small{font:500 13px inherit;font-family:inherit;font-size:13px;color:#a5818c}
+.couture-star-row{display:flex;gap:3px}
+.couture-budget>span{font-size:10px;letter-spacing:.10em;font-weight:800;display:flex;align-items:center;gap:4px;color:#92556f}
+.couture-workspace{padding:14px 15px;gap:13px}
+.couture-workspace-top,.couture-category-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.couture-workspace-top strong{font-size:12px;color:#784b64;white-space:nowrap}
+.couture-tabs{display:flex;gap:4px;background:#f0ded7;border-radius:9px;padding:5px;min-width:0}
+.couture-tabs button{flex:1;min-width:0;min-height:44px;font-size:clamp(.60rem,.9vw,.76rem);letter-spacing:-.02em;padding:5px 3px;border:1px solid transparent;color:#885d71;border-radius:7px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:3px;flex-direction:column;text-align:center}
+.couture-tabs button span{font-size:9px;opacity:.7}
+.couture-tabs button[aria-current=page]{background:#fff6e9;color:#5e354f;box-shadow:0 2px 5px #6b405b0e;border-color:#e2c8c7}
+.couture-category-header h3,.couture-workspace>h3{font:700 clamp(1.25rem,2.2vw,1.6rem) Georgia,serif;margin:0;color:#54374f}
+.couture-reset{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#92556f;min-height:44px;padding:5px 8px}
+.couture-catalog{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--couture-touch-gap,8px);min-width:0}
+.couture-item{position:relative;min-width:0;min-height:calc(92px * var(--couture-touch-scale,1));display:grid;grid-template-columns:42px minmax(0,1fr);grid-template-rows:1fr auto;align-items:center;gap:4px 7px;padding:8px;border-radius:10px;text-align:left;background:#fffaf1;border:1px solid #e6d2cf;transition:border-color .18s,background .18s,transform .18s;color:#503a4d}
+.couture-item:hover:not(:disabled),.couture-look:hover,.couture-result:hover{border-color:#c36f96;background:#fff0e9;transform:translateY(-1px)}
+.couture-item.selected,.couture-look.selected,.couture-result.selected{background:#f9e3e3;border-color:#bf7195;box-shadow:0 0 0 1px #bf7195}
+.couture-item:disabled{cursor:not-allowed}
+.couture-item.over-budget{opacity:.54}
+.couture-icon{position:relative;display:block;grid-row:1 / 3;align-self:center;min-width:0}
+.couture-icon svg{width:100%;display:block}
+.couture-item-check{position:absolute;right:-3px;bottom:-4px;border-radius:100%;width:18px;height:18px;background:#ab547e;color:white;display:grid;place-items:center}
+.couture-item>div{min-width:0;align-self:end;overflow-wrap:anywhere}
+.couture-item>div>strong{font-size:12px;display:block;line-height:1.2}
+.couture-item-tags{display:flex;flex-wrap:wrap;gap:3px;font-size:10px;color:#ad8290;margin-top:4px}
+.couture-item-tags span{border-radius:4px;padding:2px 4px;background:#f2e5df;line-height:1.1}
+.couture-item-tags span.target-tag{background:#eccbd8;font-weight:700;color:#9a426c}
+.couture-price{justify-self:start;font-size:10px;color:#9a617c;font-weight:800;white-space:nowrap}
+.couture-category-nav{display:flex;justify-content:space-between}
+.couture-category-nav button{display:flex;align-items:center;gap:5px;min-height:calc(38px * var(--couture-touch-scale,1));padding:4px 7px;font-size:12px;font-weight:800;color:#9a5577}
+.couture-footer{padding-top:9px;border-top:1px solid #ebd9d5;margin-top:auto}
+.couture-status{font-size:12px;margin:0 0 8px;color:#825e70}
+.couture-lock{width:100%;display:flex;align-items:center;justify-content:center;gap:7px;min-height:calc(47px * var(--couture-touch-scale,1));padding:8px 11px;border:1px solid #9f4a73;background:#ae4f7a;color:#fff6ec;border-radius:9px;font-size:13px;font-weight:800;box-shadow:0 3px 0 #81395e;transition:transform .12s,background .12s}
+.couture-lock:hover:not(:disabled){background:#bb6289}
+.couture-lock:active:not(:disabled){transform:translateY(2px);box-shadow:0 1px 0 #81395e}
+.couture-lock:disabled{background:#bfa0ae;box-shadow:none;border-color:#b89ba7;cursor:not-allowed;color:#fff}
+.couture-lock kbd{font-size:10px;font-weight:600;opacity:.78;background:#fff2;padding:3px 5px;border-radius:4px;font-family:inherit}
+.couture-error{margin:0;color:#ad3b59;font-size:12px;font-weight:700}
+.couture-footnote{display:flex;justify-content:space-between;gap:10px;padding:9px 13px;border-radius:0 0 14px 14px;background:#342738;color:#d9b9c6;font-size:11px;flex-wrap:wrap}
+.couture-footnote>span{display:inline-flex;gap:5px;align-items:center}
+.couture-footnote>span:first-child svg{color:#e7be83}
+.couture-stage-note{display:flex;justify-content:space-between;gap:6px;padding:14px 18px;background:#efdcd9;color:#86566f;font-size:13px;margin-top:auto}
+.couture-stage-note strong{color:#6f425c}
+.couture-looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
+.couture-look{min-width:0;background:#fff9f0;border:1px solid #e8d2cf;border-radius:10px;padding:6px 5px;display:flex;flex-direction:column;align-items:center;color:#6e425b;transition:transform .15s}
+.couture-look-portrait{height:86px;width:100%;display:block;border-radius:6px;background:radial-gradient(ellipse,#e7cad4,#f3e1db);overflow:hidden}
+.couture-look-portrait svg{height:100%;max-width:100%;margin:auto}
+.couture-look strong{font-size:12px;margin-top:4px}
+.couture-look small{font-size:10px;color:#9e7787;text-align:center}
+.couture-results{display:flex;flex-direction:column;gap:6px;min-width:0}
+.couture-result{display:flex;align-items:center;text-align:left;gap:8px;background:#fff9ee;border:1px solid #e5ceca;border-radius:9px;padding:6px 8px;color:#69455b;width:100%;min-height:64px}
+.couture-result-rank{color:#ae765e;font-size:14px;font-weight:800;min-width:22px;display:grid;place-items:center}
+.couture-result-rank svg{color:#d3a460}
+.couture-result-portrait{width:46px;height:49px;flex:none}
+.couture-result-portrait svg{width:100%;height:100%}
+.couture-result-info{min-width:0;flex:1;overflow-wrap:anywhere}
+.couture-result-info strong,.couture-result-info small{display:block}
+.couture-result-info strong{font-size:13px}
+.couture-result-info small{font-size:11px;color:#a37a8b}
+.couture-result-points{flex:none;text-align:right;font-size:18px;font-weight:800;color:#a74c75;font-variant-numeric:tabular-nums}
+.couture-result-points small{display:block;font-size:10px}
+.couture-result-stars{display:flex;gap:3px;color:#bc9a6b;margin-top:3px}
+.couture-next-note{padding-top:8px}
+@media(min-width:780px){.couture-layout-right .couture-showcase{order:2}.couture-layout-right .couture-workspace{order:1}}
+@media(max-width:1050px){.couture-item{grid-template-columns:34px minmax(0,1fr);padding:7px 6px}.couture-workspace{padding:12px 11px}.couture-meter{padding:10px 12px}}
+@media(max-width:779px){.couture-body{grid-template-columns:minmax(0,1fr)}.couture-stage{aspect-ratio:1.5;min-height:225px;max-height:340px}.couture-meter{min-height:62px}.couture-workspace{padding:11px 12px}.couture-catalog{grid-template-columns:repeat(2,minmax(0,1fr))}.couture-tabs button{font-size:12px}.couture-stage-caption>span:last-child{font-size:9px}.couture-layout-right .couture-category-nav{flex-direction:row-reverse}.couture-looks{grid-template-columns:repeat(4,minmax(0,1fr))}.couture-lock kbd{display:none}}
+@media(max-width:480px){.couture{padding:4px}.couture-header{padding:10px 11px;gap:6px}.couture-fashion-brand{gap:7px}.couture-crest{width:34px;height:34px;border-radius:9px}.couture-crest svg{width:18px}.couture-fashion-brand span:not(.couture-crest){font-size:7px;letter-spacing:.8px}.couture-fashion-brand h2{font-size:1.25rem}.couture-round{gap:4px}.couture-round>span:first-child{font-size:9px}.couture-round strong{font-size:9px}.couture-countdown{font-size:9px;padding:4px 5px}.couture-brief{padding:10px;align-items:flex-start;flex-direction:column;gap:9px}.couture-brief p{font-size:12px}.couture-targets{max-width:100%;justify-content:start}.couture-brief h3{font-size:1.16rem}.couture-targets>span{padding:4px 6px;font-size:10px}.couture-stage{aspect-ratio:1.58;min-height:212px}.couture-stage-top{font-size:8px;left:9px;right:9px;top:9px}.couture-meter{padding:9px 11px}.couture-meter strong,.couture-budget strong{font-size:22px}.couture-star-row svg{width:20px}.couture-workspace{padding:10px 8px;gap:10px}.couture-tabs{padding:3px;gap:2px}.couture-tabs button{font-size:10px;padding:3px 2px}.couture-item{min-height:calc(84px * var(--couture-touch-scale,1));grid-template-columns:33px minmax(0,1fr);gap:4px}.couture-item>div>strong{font-size:11px}.couture-item-tags{font-size:9px}.couture-looks{grid-template-columns:repeat(3,minmax(0,1fr))}.couture-look-portrait{height:72px}.couture-footnote{font-size:10px;gap:5px}}
+@media(prefers-reduced-motion:reduce){.couture *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.couture-reduced *{transition:none!important;animation:none!important}
+/* Fill the arena column rather than leaving a paper band below the stage. */
+@media(min-width:780px){.couture-stage{flex:1;max-height:620px}}
+@media(max-width:779px){.couture-footer{position:sticky;bottom:0;z-index:3;background:var(--cc-paper);padding-bottom:max(7px,env(safe-area-inset-bottom,0px));box-shadow:0 -7px 12px #fff6e9d9}}
+@media(min-width:375px) and (max-width:600px){
+ .couture-stage{min-height:190px;max-height:240px}
+ .couture-catalog{grid-template-columns:repeat(3,minmax(0,1fr));gap:max(4px,var(--couture-touch-gap,8px))}
+ .couture-item{grid-template-columns:minmax(0,1fr);grid-template-rows:32px 1fr auto;justify-items:center;text-align:center;min-height:calc(99px * var(--couture-touch-scale,1));padding:4px 3px;gap:3px}
+ .couture-icon{grid-row:auto;width:33px;justify-self:center}
+ .couture-item>div{align-self:start;width:100%}
+ .couture-item-tags{justify-content:center}
+ .couture-price{justify-self:center}
+ .couture-item>div>strong{line-height:1.1}
+}
+/* Keep the main mobile action naturally in document flow (no overlay obscures
+   a wardrobe tile). It's adjacent to the tab bar rather than far below it. */
+@media(max-width:779px){
+ .couture-workspace-top{order:0}
+ .couture-tabs{order:1}
+ .couture-footer{position:static;order:2;box-shadow:none;padding:0 0 7px;border:0;margin:0;border-bottom:1px solid #ebd9d5}
+ .couture-category-header{order:3}
+ .couture-catalog,.couture-looks,.couture-results{order:4}
+ .couture-category-nav,.couture-error,.couture-next-note{order:5}
+ .couture-vote-body .couture-workspace>h3,.couture-vote-body .couture-muted{order:1}
+}
+/* Preserve the atelier's own art direction inside the shared game shell. */
+.bw-party-stage.couture>.couture-header{background:linear-gradient(125deg,#503746,#342738);border-color:#76586a;border-radius:18px 18px 0 0}
+.bw-party-stage.couture .couture-fashion-brand h2,.bw-party-stage.couture .couture-brief h3,.bw-party-stage.couture .couture-category-header h3,.bw-party-stage.couture .couture-workspace>h3{font-family:Georgia,serif;letter-spacing:-.03em}

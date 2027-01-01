@@ -1,0 +1,250 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { CritterPortrait } from './CritterCouturePortrait';
+
+const palette = {
+  fox: {fur: '#db805d', accent:'#fff0d7', dark:'#643c44', inner:'#f6b0a1'},
+  frog: {fur: '#99b976', accent:'#e9ecc0', dark:'#516a43', inner:'#d8a0a1'},
+  raccoon: {fur: '#b1a9be', accent:'#ede4cf', dark:'#51495e', inner:'#d1a3bd'},
+};
+type Species = keyof typeof palette;
+type Mesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+const material = (color: string, roughness = .76, metallic = .03) => new THREE.MeshStandardMaterial({color, roughness, metalness: metallic});
+function ellipsoid(parent: THREE.Group, color: string, x:number,y:number,z:number, sx:number,sy:number,sz:number, smooth = 24, metallic = .02) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1,smooth,16), material(color,.75,metallic));
+  mesh.scale.set(sx,sy,sz); mesh.position.set(x,y,z); parent.add(mesh);return mesh;
+}
+function torus(parent:THREE.Group, color:string, radius:number,tube:number,x:number,y:number,z:number, horizontal=true){
+  const m = new THREE.Mesh(new THREE.TorusGeometry(radius,tube,12,48),material(color,.62));m.position.set(x,y,z);if(horizontal)m.rotation.x=Math.PI/2;parent.add(m);return m;
+}
+function cone(parent:THREE.Group, color:string, radius:number,height:number, x:number,y:number,z:number, top=0, sides=32) {
+  const mesh=new THREE.Mesh(new THREE.CylinderGeometry(top,radius,height,sides,1),material(color));mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+function box(parent:THREE.Group,color:string,x:number,y:number,z:number,sx:number,sy:number,sz:number, metallic=.01) {
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),material(color,.69,metallic));mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+function curve(parent:THREE.Group,color:string, points:THREE.Vector3[], radius:number) {
+  const c=new THREE.CatmullRomCurve3(points);const m=new THREE.Mesh(new THREE.TubeGeometry(c,28,radius,12,false),material(color));parent.add(m);return m;
+}
+function star(parent:THREE.Group,color:string,x:number,y:number,z:number,size:number) {
+  const shape=new THREE.Shape();for(let i=0;i<10;i++){const a=i*Math.PI/5+Math.PI/2;const r=i%2===0?size:size*.48;const xx=Math.cos(a)*r,yy=Math.sin(a)*r;i===0?shape.moveTo(xx,yy):shape.lineTo(xx,yy)}shape.closePath();
+  const mesh=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:size*.14,bevelEnabled:true,bevelThickness:.009,bevelSize:.009,bevelSegments:2,steps:1}),material(color,.4,.32));mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+function limb(parent:THREE.Group,color:string,x:number,y:number,z:number, left:boolean){
+ const g=new THREE.Group();g.position.set(x,y,z);g.rotation.z=left?-.24:.24;parent.add(g);
+ ellipsoid(g,color,0,-.15,0,.16,.28,.16);ellipsoid(g,color,0,-.36,.04,.185,.18,.17);
+ const shade='#e6c5ae';for(let i=-1;i<=1;i++){ellipsoid(g,shade,i*.043,-.39,.17,.034,.042,.02,12)}
+ return g;
+}
+function addHat(h:THREE.Group,id:string) {
+ switch(id){
+ case 'beret':{
+   const g=new THREE.Group();g.position.set(-.07,1.01,.0);g.rotation.z=.25;h.add(g);
+   ellipsoid(g,'#74395b',0,0,0,.66,.19,.60);torus(g,'#a3527b',.47,.048,0,-.10,0);ellipsoid(g,'#a3527b',0,.18,0,.045,.075,.045);break;}
+ case 'sunhat':{
+   ellipsoid(h,'#f2cd7e',0,.91,.02,.84,.08,.74);ellipsoid(h,'#e8ba71',0,1.03,0,.49,.22,.47);torus(h,'#c86b8b',.47,.047,0,.98,0);
+   for(let i=0;i<5;i++){let a=i*Math.PI*2/5;ellipsoid(h,'#f5a6bd',.44+Math.cos(a)*.10,1.02+Math.sin(a)*.10,.2,.085,.075,.06,16)}ellipsoid(h,'#ffd888',.44,1.02,.265,.065,.065,.05);break;}
+ case 'crown':
+   cone(h,'#e8be64',.51,.18,0,.9,0,.53);torus(h,'#ffde91',.5,.04,0,.82,0);
+   for(let i=0;i<7;i++){const a=i*Math.PI*2/7;cone(h,'#f2cb6d',.125,.33,Math.cos(a)*.46,1.12,Math.sin(a)*.46,0,5);ellipsoid(h,'#ffe0a0',Math.cos(a)*.46,1.29,Math.sin(a)*.46,.055,.055,.055,14)}
+   for(let i=0;i<3;i++){ellipsoid(h,'#ba5988',Math.sin((i-1)*.65)*.45,.92,Math.cos((i-1)*.65)*.51,.09,.073,.032,16)}break;
+ case 'antenna':
+   ellipsoid(h,'#869ec1',0,.91,0,.43,.12,.46);
+   for(const sign of [-1,1]) {curve(h,'#ebe4aa',[new THREE.Vector3(sign*.23,.98,0),new THREE.Vector3(sign*.33,1.30,0),new THREE.Vector3(sign*.39,1.45,.04)],.028);star(h,'#f5d67e',sign*.39,1.48,.055,.15)}
+   break;
+ case 'chef':
+   cone(h,'#f7e7d5',.47,.35,0,1.02,0,.43);ellipsoid(h,'#fff2e4',0,1.20,0,.48,.28,.44);
+   for(let i=0;i<6;i++){const a=i*Math.PI/3;ellipsoid(h,'#fdf0df',Math.cos(a)*.28,1.30,Math.sin(a)*.27,.21,.22,.23,16)}
+   torus(h,'#e9caba',.47,.035,0,.88,0);break;
+ }
+}
+function addWear(body:THREE.Group,id:string){
+ switch(id){
+ case 'scarf':{
+   torus(body,'#c54f64',.31,.09,0,1.04,.01);const a=ellipsoid(body,'#dd6974',.15,.78,.33,.13,.28,.065);a.rotation.z=.2;
+   const b=ellipsoid(body,'#e8868a',-.08,.84,.32,.1,.22,.06);b.rotation.z=-.3;break;}
+ case 'cape':{
+   const shape=new THREE.Shape();shape.moveTo(-.26,1.10);shape.bezierCurveTo(-.5,.9,-.67,.4,-.64,.19);shape.quadraticCurveTo(0,-.09,.64,.19);shape.bezierCurveTo(.67,.4,.5,.9,.26,1.10);shape.closePath();
+   const cloth=new THREE.Mesh(new THREE.ShapeGeometry(shape,24),new THREE.MeshStandardMaterial({color:'#5d477f',side:THREE.DoubleSide,roughness:.9}));cloth.position.z=-.23;cloth.rotation.x=-.14;body.add(cloth);
+   torus(body,'#a67aa6',.31,.065,0,1.04,.015);ellipsoid(body,'#edca75',.02,.99,.34,.09,.10,.04);break;}
+ case 'floatie':{
+   torus(body,'#ea9fae',.44,.125,0,.53,.055);for(let i=0;i<8;i++){let a=i*Math.PI/4;star(body,'#fff0b0',Math.cos(a)*.46,.55,Math.sin(a)*.46,.06)}break;}
+ case 'tux':{
+   ellipsoid(body,'#30445c',0,.67,.035,.445,.48,.375);
+   const bib=ellipsoid(body,'#f7e5d1',0,.75,.365,.17,.34,.077);
+   for(let i=0;i<3;i++)ellipsoid(body,'#5f4661',0,.50+i*.1,.44,.028,.028,.02,12);const lb=ellipsoid(body,'#61394e',-.08,1.0,.40,.095,.06,.04);lb.rotation.z=.30;
+   const rb=ellipsoid(body,'#61394e',.08,1.0,.40,.095,.06,.04);rb.rotation.z=-.30;
+   ellipsoid(body,'#ecb56d',0,1,.44,.037,.037,.035);break;}
+ case 'spacecoat':
+   ellipsoid(body,'#7467bd',0,.67,.02,.445,.48,.375);
+   ellipsoid(body,'#b5a9df',0,.65,.36,.18,.32,.077);star(body,'#e9d18a',.16,.90,.39,.09);torus(body,'#94c9d9',.31,.05,0,1.02,.015);break;
+ }
+}
+function addProp(arm:THREE.Group,id:string){
+ const prop=new THREE.Group();prop.position.set(.03,-.40,.20);arm.add(prop);
+ switch(id){
+ case 'bouquet':
+   for(let i=0;i<5;i++){const x=(i-2)*.065,y=.20+Math.sin(i*2)*.07;
+    curve(prop,'#6b9b6e',[new THREE.Vector3(0,-.12,0),new THREE.Vector3(x*.5,.03,0),new THREE.Vector3(x,y,0)],.014);
+    const c=['#e99ab6','#ebbf75','#d3a9df','#f5d6a6','#e48d95'][i];
+    for(let j=0;j<5;j++){const a=j*Math.PI*2/5;ellipsoid(prop,c,x+Math.cos(a)*.051,y+Math.sin(a)*.051,.025,.046,.055,.033,12)}
+    ellipsoid(prop,'#f9d979',x,y,.056,.039,.039,.025,12);
+   }break;
+ case 'wand':
+   cone(prop,'#deb365',.022,.47,0,.18,0,.017);star(prop,'#f4d15f',0,.46,.04,.14);break;
+ case 'umbrella':{
+   cone(prop,'#ded0b7',.018,.56,0,.26,0,.018);const dome=ellipsoid(prop,'#bc719e',0,.62,0,.34,.15,.30);
+   for(let i=0;i<6;i++){const a=i*Math.PI/3;ellipsoid(prop,'#e5b5ce',Math.cos(a)*.29,.58,Math.sin(a)*.25,.065,.07,.065,12)}
+   break;}
+ case 'camera':
+   box(prop,'#4b6978',0,.09,.04,.25,.18,.14);box(prop,'#c1c9ad',0,.19,.03,.13,.05,.1);
+   const lens=cone(prop,'#303c4f',.075,.065,0,.08,.15,.075);lens.rotation.x=Math.PI/2;
+   ellipsoid(prop,'#b9e1ce',0,.08,.19,.057,.057,.017,18);break;
+ case 'scepter':
+   cone(prop,'#dfb96a',.026,.50,0,.19,0,.022);ellipsoid(prop,'#ca729c',0,.48,0,.095,.10,.095);torus(prop,'#efcb7a',.085,.019,0,.42,0);break;
+ }
+}
+function createCritter(items:string[]) {
+ const species=(items.find(i=>i in palette)||'fox') as Species;
+ const p=palette[species];
+ const root=new THREE.Group(),body=new THREE.Group();root.add(body);
+ // Stylized toy joints: soft exaggerated head, tiny upright body, separate
+ // shoulder pivots and a hinged tail, so choreography reads as character acting.
+ ellipsoid(body,p.fur,0,.68,.0,.42,.49,.35);
+ if(items[2]!=='tux'&&items[2]!=='spacecoat')ellipsoid(body,p.accent,0,.65,.28,.28,.32,.08);
+ ellipsoid(body,p.dark,-.25,.15,.07,.25,.14,.31);
+ ellipsoid(body,p.dark,.25,.15,.07,.25,.14,.31);
+ for(const sign of [-1,1]){ellipsoid(body,p.fur,sign*.23,.30,0,.18,.20,.17)}
+ const left=limb(body,p.fur,-.40,.91,0,true);
+ const right=limb(body,p.fur,.40,.91,0,false);
+ const head=new THREE.Group();head.position.y=1.53;body.add(head);
+ ellipsoid(head,p.fur,0,0,0,species==='frog'?.69:.63,.59,.51,40);
+ if(species==='fox'){
+   for(const sign of [-1,1]){
+    const ear=cone(head,p.fur,.23,.55,sign*.44,.47,0,.008,40);ear.rotation.z=-sign*.28;
+    const inner=cone(head,p.inner,.145,.34,sign*.44,.49,.113,.004,28);inner.rotation.z=-sign*.28;
+   }
+   ellipsoid(head,p.accent,-.25,-.22,.39,.34,.22,.15);ellipsoid(head,p.accent,.25,-.22,.39,.34,.22,.15);
+ }else if(species==='raccoon'){
+   for(const sign of [-1,1]){ellipsoid(head,p.dark,sign*.43,.43,-.015,.24,.26,.17);ellipsoid(head,p.inner,sign*.43,.45,.12,.13,.15,.05);ellipsoid(head,p.dark,sign*.27,.03,.42,.29,.20,.09)}
+   ellipsoid(head,p.accent,0,-.21,.43,.41,.24,.14);
+ }else{
+   for(const sign of [-1,1]){ellipsoid(head,p.fur,sign*.40,.31,.14,.31,.33,.28);ellipsoid(head,p.accent,sign*.40,.32,.35,.23,.24,.13)}
+   ellipsoid(head,p.accent,0,-.18,.45,.48,.24,.11);
+ }
+ if(species!=='frog'){
+   ellipsoid(head,p.accent,0,-.18,.52,.24,.165,.17);
+   ellipsoid(head,p.dark,0,-.09,.65,.105,.069,.07);
+ }else{
+   ellipsoid(head,'#607b54',-.09,-.10,.56,.020,.025,.01,14);ellipsoid(head,'#607b54',.09,-.10,.56,.020,.025,.01,14);
+ }
+ const eyes:THREE.Group[]=[];
+ for(const sign of [-1,1]){
+   const ex=sign*(species==='frog'?.4:.27),ey=species==='frog'?.34:.07,ez=species==='frog'?.46:.49;
+   const eyeGroup=new THREE.Group();eyeGroup.position.set(ex,ey,ez);head.add(eyeGroup);eyes.push(eyeGroup);
+   ellipsoid(eyeGroup,'#282332',0,0,0,.105,.145,.071);
+   ellipsoid(eyeGroup,'#fff5dc',-.028,.045,.057,.031,.042,.013,16);
+   ellipsoid(head,'#e4a2a6',sign*.43,-.17,.49,.093,.050,.025,16);
+   // slight brow arch & smile
+   const brow=ellipsoid(head,p.dark,ex,ey+.19,ez-.035,.11,.024,.030,16);brow.rotation.z=-sign*.10;
+ }
+ curve(head,p.dark,[new THREE.Vector3(-.19,-.28,.57),new THREE.Vector3(0,-.32,.62),new THREE.Vector3(.19,-.28,.57)],.017);
+ const tail=new THREE.Group();tail.position.set(.24,.53,-.26);body.add(tail);
+ if(species==='fox'){
+    const bush=ellipsoid(tail,p.fur,.32,.23,-.20,.56,.22,.25,32);bush.rotation.z=.65;
+    const tip=ellipsoid(tail,p.accent,.65,.46,-.20,.23,.20,.21,24);tip.rotation.z=.65;
+ }else if(species==='raccoon'){
+    for(let i=0;i<6;i++){const m=ellipsoid(tail,i%2===0?p.dark:p.fur,.17+i*.12,.08+i*.084,-.16,.15-i*.009,.17-i*.012,.16-i*.009,18);m.rotation.z=.55}
+ }
+ const hatMount=new THREE.Group();hatMount.position.y=species==='frog'?-.30:-.26;head.add(hatMount);addHat(hatMount,items[1]);addWear(body,items[2]);addProp(right,items[3]);
+ return {root,body,head,left,right,tail,eyes,pose:items[4]||'wave'};
+}
+export default function CritterCoutureScene({items,spinning=false,reducedMotion=false}:{items:string[];spinning?:boolean;reducedMotion?:boolean}){
+ const host=useRef<HTMLDivElement>(null);
+ const controller=useRef<{replace:(items:string[])=>void;spin:boolean;reduce:boolean}|null>(null);
+ const [usable,setUsable]=useState(false);
+ const current=useRef(items);current.current=items;
+ useEffect(()=>{
+   if(!host.current)return;
+   const container=host.current;
+   let renderer:THREE.WebGLRenderer;
+   try{
+     // Avoid attempting WebGL in jsdom and older unsupported mobiles.
+     if(!window.WebGLRenderingContext)return;
+     renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
+   }catch{return;}
+   // Software WebGL (including older mobile drivers) benefits from a smaller
+   // backing buffer; the CSS scene and captured viewport remain full resolution.
+   const gl=renderer.getContext();
+   const debug=gl.getExtension('WEBGL_debug_renderer_info');
+   const software=!!debug&&/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)));
+   renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;
+   renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.22;
+   container.appendChild(renderer.domElement);
+   renderer.domElement.setAttribute('aria-hidden','true');
+   const scene=new THREE.Scene();
+   const camera=new THREE.PerspectiveCamera(35,1,.1,50);
+   camera.position.set(0,1.68,6.3);camera.lookAt(0,1.40,0);
+   scene.add(new THREE.HemisphereLight('#fff2e2','#775b92',2.4));
+   const key=new THREE.DirectionalLight('#fff1d8',3.2);key.position.set(3,5,5);scene.add(key);
+   const rim=new THREE.DirectionalLight('#dbadf8',2.3);rim.position.set(-3,2,-4);scene.add(rim);
+   const fill=new THREE.DirectionalLight('#ff8eb8',.85);fill.position.set(-4,1,3);scene.add(fill);
+   const stage=new THREE.Group();scene.add(stage);
+   const disk=new THREE.Mesh(new THREE.CylinderGeometry(1.30,1.39,.12,64),material('#7e526a',.56,.13));disk.position.y=-.04;stage.add(disk);
+   torus(stage,'#efc276',1.29,.025,0,.02,0);
+   const shadow=new THREE.Mesh(new THREE.CircleGeometry(.78,48),new THREE.MeshBasicMaterial({color:'#432736',transparent:true,opacity:.26}));
+   shadow.rotation.x=-Math.PI/2;shadow.position.y=.027;shadow.scale.set(1,.58,1);stage.add(shadow);
+   let model=createCritter(current.current);model.root.rotation.y=-.17;scene.add(model.root);
+   const dispose=(o:THREE.Object3D)=>o.traverse(child=>{if(child instanceof THREE.Mesh){child.geometry?.dispose();const list=Array.isArray(child.material)?child.material:[child.material];list.forEach(mat=>mat.dispose());}});
+   let frame=0;const start=performance.now();
+   let contextLost=false,visible=true;
+   const render=()=>{if(!contextLost)renderer.render(scene,camera)};
+   const resize=()=>{
+     const w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;
+     const targetPixels=software?170000:480000;
+     renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,software?1:1.5,Math.sqrt(targetPixels/(w*h))));
+     renderer.setSize(w,h,false);camera.aspect=w/h;
+     // Portrait / short displays do not cut off the wardrobe or crown.
+     const fit=Math.min(1,w/h);camera.position.z=6.25/Math.max(.68,fit);camera.updateProjectionMatrix();render();
+   };
+   const lost=(event:Event)=>{event.preventDefault();contextLost=true;setUsable(false)};
+   const restored=()=>{contextLost=false;setUsable(true);resize()};
+   renderer.domElement.addEventListener('webglcontextlost',lost);renderer.domElement.addEventListener('webglcontextrestored',restored);
+   const intersection=typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting??true}):null;intersection?.observe(container);
+   const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(resize):null;observer?.observe(container);resize();
+   controller.current={replace(next){scene.remove(model.root);dispose(model.root);model=createCritter(next);model.root.rotation.y=-.17;scene.add(model.root);render()},spin:false,reduce:false};
+   let drag:number|null=null,manual=0;let renderedReduced=false;let lastDraw=-Infinity;
+   const down=(event:PointerEvent)=>{drag=event.clientX;renderer.domElement.setPointerCapture?.(event.pointerId)};
+   const move=(event:PointerEvent)=>{if(drag!==null){manual+=(event.clientX-drag)*.012;drag=event.clientX;model.root.rotation.y=manual;render()}};
+   const up=()=>{drag=null};
+   renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',up);
+   const animate=(now:number)=>{
+     const t=(now-start)/1000, controls=controller.current;
+     if(!document.hidden && document.hasFocus() && visible && !contextLost && controls && (!controls.reduce||!renderedReduced) && now-lastDraw>=(software?52:29)){
+       lastDraw=now;
+       const m=controls.reduce?0:1;
+       model.body.position.y=Math.sin(t*2.8)*.026*m;model.head.rotation.z=Math.sin(t*1.6)*.055*m;model.tail.rotation.y=Math.sin(t*2.1)*.17*m;
+       model.left.rotation.z=-.30;model.right.rotation.z=.30;
+       if(model.pose==='wave')model.right.rotation.z=(.30+1.35+Math.sin(t*5)*.25*m)*(m||.7);
+       if(model.pose==='point'){model.right.rotation.z=1.9;model.head.rotation.y=.14}
+       if(model.pose==='bow'){model.body.rotation.x=(Math.sin(t*2.5)+1)*.13*m}
+       else model.body.rotation.x=0;
+       if(model.pose==='snuggle')model.body.position.y=Math.max(0,Math.sin(t*4))*.13*m;
+       if(model.pose==='twirl'&&controls.spin&&m)model.root.rotation.y=t*1.4;
+       else if(drag===null)model.root.rotation.y=manual+(controls.spin?Math.sin(t*1.1)*.8*m:-.17+Math.sin(t*.65)*.16*m);
+       const blink=t%4.7<.10 && m;
+       model.eyes.forEach(eye=>eye.scale.y=blink ? .14 : 1);
+       render();renderedReduced=controls.reduce;
+     }else if(controls&&!controls.reduce){renderedReduced=false;}
+     frame=requestAnimationFrame(animate);
+   };frame=requestAnimationFrame(animate);setUsable(true);
+   return()=>{controller.current=null;cancelAnimationFrame(frame);observer?.disconnect();intersection?.disconnect();renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('pointermove',move);renderer.domElement.removeEventListener('pointerup',up);renderer.domElement.removeEventListener('pointercancel',up);renderer.domElement.removeEventListener('webglcontextlost',lost);renderer.domElement.removeEventListener('webglcontextrestored',restored);dispose(scene);renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
+ },[]);
+ const key=items.join('|');
+ useEffect(()=>{controller.current?.replace(items)},[key]);
+ useEffect(()=>{if(controller.current){controller.current.spin=spinning;controller.current.reduce=reducedMotion}},[spinning,reducedMotion,usable]);
+ return <div className="couture-model" aria-label="Animated custom critter preview. Drag to rotate.">
+    {!usable&&<div className="couture-portrait-fallback"><CritterPortrait items={items}/></div>}
+    <div className="couture-webgl" ref={host}/>
+ </div>;
+}

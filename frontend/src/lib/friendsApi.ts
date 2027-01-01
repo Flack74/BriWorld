@@ -47,7 +47,7 @@ export function friendModeName(mode: GameMode): string {
   const names: Record<GameMode,string> = {
     FLAG: 'Flag Quiz', WORLD_MAP: 'World Map', SILHOUETTE: 'Silhouette', BORDER_LOGIC: 'Border Logic',
     ATLAS_DISPATCH: 'Atlas Dispatch', SIGNAL_GARDEN: 'Signal Garden', PASSPORT_MARKET: 'Passport Market',
-    CASEBOOK: 'Casebook', SPLIT_DECISION: 'Split Decision', DAILY_CIRCUIT: 'Daily Circuit',
+    CASEBOOK: 'Casebook', SPLIT_DECISION: 'Split Decision', DAILY_CIRCUIT: 'Daily Circuit',SKETCH_RELAY:'Sketch Relay',ROOM_SERVICE:'Room Service',SNAPSHOT_SWITCH:'Snapshot Switch',COURT_OF_NONSENSE:'Court of Nonsense',MIDNIGHT_MUSEUM:'Midnight Museum',GHOSTLIGHT_HOTEL:'Ghostlight Hotel',CRITTER_COUTURE:'Critter Couture',TUMBLEWOOD:'Tumblewood',CLOUDHOP_CREW:'Cloudhop Crew',
   };
   return names[mode] || 'Private match';
 }
