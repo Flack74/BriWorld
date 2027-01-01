@@ -2,13 +2,16 @@ package handlers
 
 import (
 	"briworld/internal/database"
+	"briworld/internal/mailer"
 	"briworld/internal/models"
 	"briworld/internal/utils"
 	"briworld/internal/ws"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"github.com/google/uuid"
 	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
 	"log"
 	"net/url"
 	"os"
@@ -19,13 +22,19 @@ import (
 	"gorm.io/gorm"
 )
 
-type PasswordResetHandler struct {
-	// Bound in-flight recovery tasks, including SMTP that may be slow or unreachable.
-	slots chan struct{}
+type recoveryMailer interface {
+	Enabled() bool
+	SendPasswordReset(to, username, resetURL string) error
 }
 
-func NewPasswordResetHandler() *PasswordResetHandler {
-	return &PasswordResetHandler{slots: make(chan struct{}, 4)}
+type PasswordResetHandler struct {
+	// Bound in-flight recovery tasks, including provider requests that may be slow or unreachable.
+	slots  chan struct{}
+	mailer recoveryMailer
+}
+
+func NewPasswordResetHandler(sender recoveryMailer) *PasswordResetHandler {
+	return &PasswordResetHandler{slots: make(chan struct{}, 4), mailer: sender}
 }
 
 func recoveryDigest(token string) (string, bool) {
@@ -64,9 +73,14 @@ func (h *PasswordResetHandler) RequestPasswordReset(c *fiber.Ctx) error {
 	if c.BodyParser(&req) != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid request"})
 	}
+	// This is a global configuration state, identical for all addresses.
+	// Don't imply that a request was accepted while email is disabled.
+	if h.mailer == nil || !h.mailer.Enabled() {
+		return c.Status(503).JSON(fiber.Map{"error": "Password recovery temporarily unavailable"})
+	}
 	email := strings.TrimSpace(req.Email)
 	response := fiber.Map{"message": "If the email exists, a reset link has been sent"}
-	// Same status/body and non-blocking path regardless of account existence or SMTP status.
+	// Same status/body and non-blocking path regardless of account existence or provider delivery outcome.
 	if len(email) > 255 || !utils.ValidateEmail(email) {
 		return c.JSON(response)
 	}
@@ -74,7 +88,9 @@ func (h *PasswordResetHandler) RequestPasswordReset(c *fiber.Ctx) error {
 	case h.slots <- struct{}{}:
 		go func(email string) {
 			defer func() { <-h.slots }()
-			issuePasswordReset(email)
+			if db := database.GetDB(); db != nil {
+				issuePasswordReset(db.DB, h.mailer, email)
+			}
 		}(strings.Clone(email))
 	default:
 		// Existing route limiter also limits requests by IP. Never expose account status.
@@ -82,12 +98,14 @@ func (h *PasswordResetHandler) RequestPasswordReset(c *fiber.Ctx) error {
 	return c.JSON(response)
 }
 
-func issuePasswordReset(email string) {
-	db := database.GetDB()
-	if db == nil {
+func issuePasswordReset(db *gorm.DB, sender recoveryMailer, email string) {
+	if db == nil || sender == nil || !sender.Enabled() {
 		return
 	}
-	user, err := database.FindAccountByEmail(db.DB, email)
+	// GORM may include SQL parameters in error logs. Suppress recovery
+	// queries specifically so addresses and token digests aren't logged.
+	db = db.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
+	user, err := database.FindAccountByEmail(db, email)
 	if err != nil || !user.IsActive {
 		return
 	}
@@ -102,16 +120,25 @@ func issuePasswordReset(email string) {
 	now := time.Now()
 	// No frequent re-issuance (prevents email flooding and immediately invalidating a
 	// previous link); a fresh eligible request replaces any older token.
-	result := db.DB.Model(&models.User{}).Where("id = ? AND is_active = ? AND (reset_token_expiry IS NULL OR reset_token_expiry <= ? OR reset_token IS NULL OR reset_token = '')", user.ID, true, now.Add(55*time.Minute)).Updates(map[string]any{"reset_token": digest, "reset_token_expiry": now.Add(time.Hour)})
+	result := db.Model(&models.User{}).Where("id = ? AND is_active = ? AND (reset_token_expiry IS NULL OR reset_token_expiry <= ? OR reset_token IS NULL OR reset_token = '')", user.ID, true, now.Add(55*time.Minute)).Updates(map[string]any{"reset_token": digest, "reset_token_expiry": now.Add(time.Hour)})
 	if result.Error != nil || result.RowsAffected != 1 {
 		return
 	}
 	link := recoveryFrontendURL() + "/reset-password?token=" + url.QueryEscape(token)
-	if err := utils.SendPasswordResetEmail(user.Email, user.Username, link); err != nil {
-		// Do not log addresses, links, tokens, credentials or SMTP response text.
-		log.Print("Password recovery email delivery failed")
-		// If this specific send failed, permit retry without clearing a newer token.
-		db.DB.Model(&models.User{}).Where("id = ? AND reset_token = ?", user.ID, digest).Updates(map[string]any{"reset_token": "", "reset_token_expiry": nil})
+	if err := sender.SendPasswordReset(user.Email, user.Username, link); err != nil {
+		// Never log addresses, links, tokens, credentials or provider response bodies.
+		if errors.Is(err, mailer.ErrDeliveryUncertain) {
+			log.Print("Password recovery email delivery uncertain; token retained for cooldown")
+			return
+		}
+		var rejected *mailer.RejectedError
+		if errors.As(err, &rejected) {
+			log.Printf("Password recovery email rejected by Brevo (HTTP %d)", rejected.StatusCode)
+		} else {
+			log.Print("Password recovery email delivery failed")
+		}
+		// A definite rejection permits retry without clearing a newer token.
+		db.Model(&models.User{}).Where("id = ? AND reset_token = ?", user.ID, digest).Updates(map[string]any{"reset_token": "", "reset_token_expiry": nil})
 	}
 }
 
@@ -148,14 +175,15 @@ func (h *PasswordResetHandler) ResetPassword(c *fiber.Ctx) error {
 	// Do not spend bcrypt work for a token that does not exist. Legacy plaintext
 	// reset links do not match the digest and are intentionally invalidated.
 	var count int64
-	if db.DB.Model(&models.User{}).Where("reset_token = ? AND reset_token_expiry > ? AND is_active = ?", digest, time.Now(), true).Count(&count).Error != nil || count != 1 {
+	recoveryDB := db.DB.Session(&gorm.Session{Logger: logger.Default.LogMode(logger.Silent)})
+	if recoveryDB.Model(&models.User{}).Where("reset_token = ? AND reset_token_expiry > ? AND is_active = ?", digest, time.Now(), true).Count(&count).Error != nil || count != 1 {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid or expired token"})
 	}
 	hashed, err := utils.HashPassword(req.Password)
 	if err != nil {
 		return c.Status(503).JSON(fiber.Map{"error": "Recovery unavailable"})
 	}
-	used, err := consumePasswordReset(db.DB, digest, hashed, time.Now())
+	used, err := consumePasswordReset(recoveryDB, digest, hashed, time.Now())
 	if err != nil {
 		return c.Status(503).JSON(fiber.Map{"error": "Recovery unavailable"})
 	}

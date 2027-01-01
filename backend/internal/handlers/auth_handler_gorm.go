@@ -84,7 +84,7 @@ func (h *AuthHandlerGorm) Register(c *fiber.Ctx) error {
 		return c.Status(503).JSON(fiber.Map{"error": "Registration temporarily unavailable"})
 	}
 
-	if h.mailer != nil {
+	if h.mailer.Enabled() {
 		go h.mailer.SendWelcome(user.Email, user.Username)
 	}
 

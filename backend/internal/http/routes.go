@@ -19,7 +19,7 @@ import (
 func SetupRoutes(app *fiber.App, gormDB *database.GormDB, cfg *config.Config, m *mailer.Mailer) {
 	authService := services.NewAuthServiceGorm(gormDB)
 	authHandler := handlers.NewAuthHandlerGorm(authService, cfg.JWT.Secret, cfg.JWT.Expiry, m)
-	passwordResetHandler := handlers.NewPasswordResetHandler()
+	passwordResetHandler := handlers.NewPasswordResetHandler(m)
 
 	// Root endpoint
 	app.Get("/", func(c *fiber.Ctx) error {

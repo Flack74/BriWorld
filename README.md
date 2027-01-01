@@ -52,7 +52,7 @@ npm run dev
 ## Deployment and security
 - Set database and JWT settings in Render's environment, never in Git. `backend/render.yaml` now contains secret placeholders. Rotate any previously exposed credentials; a clean current file does not remove historical copies.
 - Production browser origins are exact HTTPS origins, including `https://bri-world.vercel.app` and the existing Render app. Additional exact trusted origins can be configured via `ALLOWED_ORIGINS`; wildcards are ignored.
-- Set `FRONTEND_URL` to the trusted production website for password recovery. Delivery needs SMTP configuration; no email is sent from tests.
+- Set `FRONTEND_URL` to the trusted production website for password recovery. Set `BREVO_API_KEY` and `MAIL_FROM` (a verified Brevo sender) in Render. Recovery and welcome mail use Brevo’s HTTPS transactional API; SMTP is not used. Render Free blocks standard SMTP ports. See [Brevo transactional email setup](https://developers.brevo.com/docs/send-a-transactional-email). Tests use mock transport only.
 - Authentication checks active accounts, validates guest JWTs separately and validates actions against room membership and round IDs. Custom uploads restrict type and size. New party choices/briefs are private until the appropriate reveal.
 - A single free Render instance is the current architecture. Six active players per room is the cap until realistic staged load testing establishes headroom; no production stress testing. Room state is in memory; a service restart terminates active matches.
 - Friends schema migration is additive and doesn't reset accounts, ranks or game history.
