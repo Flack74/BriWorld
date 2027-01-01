@@ -1,32 +1,24 @@
-import { useEffect } from 'react';
-import AudioManager from '@/lib/audioManager';
-import { getMusicUrl } from '@/lib/api';
-
+import { useEffect } from "react";
+import AudioManager from "@/lib/audioManager";
+/** Use the existing stored choice and retry after a real gesture if autoplay
+ * was blocked. Lobby and arena share this single audio manager. */
 export const useAudioManager = () => {
   useEffect(() => {
     const initAudio = () => {
-      const bgMusicEnabled = localStorage.getItem('bgMusicEnabled') !== 'false';
-      const audioMuted = localStorage.getItem('audioMuted') === 'true';
-
-      if (bgMusicEnabled && !audioMuted) {
-        const bgTrack = localStorage.getItem('bgMusicTrack') || getMusicUrl('/Music/briworld-background-1.mp3');
-        localStorage.setItem('bgMusicTrack', bgTrack);
-        AudioManager.getInstance().setBackgroundMusic(bgTrack);
-      }
-
-      document.removeEventListener('click', initAudio);
-      document.removeEventListener('keydown', initAudio);
-      document.removeEventListener('touchstart', initAudio);
+      const audio=AudioManager.getInstance();
+      audio.prepareEffects();
+      audio.resumeSelectedMusic();
+      document.removeEventListener("click",initAudio);
+      document.removeEventListener("keydown",initAudio);
+      document.removeEventListener("touchstart",initAudio);
     };
-
-    document.addEventListener('click', initAudio, { once: true });
-    document.addEventListener('keydown', initAudio, { once: true });
-    document.addEventListener('touchstart', initAudio, { once: true });
-
-    return () => {
-      document.removeEventListener('click', initAudio);
-      document.removeEventListener('keydown', initAudio);
-      document.removeEventListener('touchstart', initAudio);
+    document.addEventListener("click",initAudio,{once:true});
+    document.addEventListener("keydown",initAudio,{once:true});
+    document.addEventListener("touchstart",initAudio,{once:true});
+    return()=>{
+      document.removeEventListener("click",initAudio);
+      document.removeEventListener("keydown",initAudio);
+      document.removeEventListener("touchstart",initAudio);
     };
-  }, []);
+  },[]);
 };

@@ -127,9 +127,9 @@
 .bw-settings-switch[aria-checked=true]>span { background:var(--bw-accent);border-color:var(--bw-accent); }
 .bw-settings-switch[aria-checked=true]>span:before { background:var(--bw-primary-ink);border-color:var(--bw-primary-ink);transform:translateX(19px); }
 .bw-settings-range { width:100%;height:44px;accent-color:var(--bw-accent);cursor:pointer; }
-.bw-settings-music { grid-column:1;grid-row:2; }
-@media(min-width:761px){.bw-settings-grid>section:nth-child(3){grid-column:2;grid-row:1 / span 2;}}
-@media(max-width:760px){.bw-settings-music{grid-column:auto;grid-row:auto;}}
+.bw-settings-stack { min-width:0;display:grid;gap:16px;align-content:start; }
+@media(max-width:760px){.bw-settings-stack{gap:12px}}
+@media(min-width:1200px){.bw-account-main:has(.bw-settings-grid){width:min(calc(100% - 64px),1240px)}}
 
 .bw-auth-atlas{background:#202319;color:#f7f7e9;border:1px solid #4b5535;border-radius:5px}
 .bw-auth-map-art{position:absolute;z-index:-1;inset:0;width:100%;height:100%;object-fit:cover;opacity:.6}
@@ -138,3 +138,18 @@
 .bw-auth-atlas-content p{color:#d1d9c3}
 .bw-auth-panel,.bw-settings-section,.bw-about-intro,.bw-about-tile,.bw-about-game{border-radius:5px}
 @media(max-width:760px){.bw-auth-main{margin:0 auto;padding-block:clamp(20px,5vh,42px) 28px}}
+
+/* Compact audio selectors and explicit preview actions. */
+.bw-settings-audio-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;background:var(--bw-bg);border:1px solid var(--bw-line);border-radius:7px;margin-bottom:10px}
+.bw-settings-audio-tabs button{min-height:38px;border-radius:4px;color:var(--bw-muted);font-size:13px;font-weight:650}
+.bw-settings-audio-tabs button[aria-pressed=true]{background:var(--bw-accent-soft);color:var(--bw-accent)}
+.bw-settings-audio-tabs button:disabled{opacity:.45;cursor:not-allowed}
+.bw-settings-audio-select,.bw-settings-selectrow select{width:100%;min-width:0;min-height:44px;padding:8px 12px;background:var(--bw-bg);color:var(--bw-ink);border:1px solid var(--bw-line);border-radius:6px;font-size:14px}
+.bw-settings-audio-hint{font-size:12px;color:var(--bw-muted);margin-top:7px;line-height:1.45}
+.bw-settings-audio-current{max-width:66%;overflow-wrap:anywhere;font-size:12px;color:var(--bw-muted);text-align:right}
+.bw-settings-choice{padding:6px 0 13px;min-width:0}
+.bw-settings-choice>label{display:block;font-size:13px;font-weight:650;margin-bottom:6px}
+.bw-settings-selectrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.bw-sound-preview{min-height:44px;min-width:84px;padding:8px 10px;font-size:13px;white-space:nowrap}
+.bw-sound-preview:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:360px){.bw-sound-preview{min-width:70px;padding-inline:6px;font-size:12px}.bw-settings-selectrow{gap:5px}.bw-settings-audio-tabs button{min-height:44px}}
