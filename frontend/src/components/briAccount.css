@@ -130,3 +130,11 @@
 .bw-settings-music { grid-column:1;grid-row:2; }
 @media(min-width:761px){.bw-settings-grid>section:nth-child(3){grid-column:2;grid-row:1 / span 2;}}
 @media(max-width:760px){.bw-settings-music{grid-column:auto;grid-row:auto;}}
+
+.bw-auth-atlas{background:#202319;color:#f7f7e9;border:1px solid #4b5535;border-radius:5px}
+.bw-auth-map-art{position:absolute;z-index:-1;inset:0;width:100%;height:100%;object-fit:cover;opacity:.6}
+.bw-auth-atlas:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#202319 5%,transparent 72%)}
+.bw-auth-atlas-head,.bw-auth-atlas-content>span{color:#d2ed8c}
+.bw-auth-atlas-content p{color:#d1d9c3}
+.bw-auth-panel,.bw-settings-section,.bw-about-intro,.bw-about-tile,.bw-about-game{border-radius:5px}
+@media(max-width:760px){.bw-auth-main{margin:0 auto;padding-block:clamp(20px,5vh,42px) 28px}}

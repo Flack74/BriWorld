@@ -1,5 +1,6 @@
 import { Check, ArrowUpRight } from "lucide-react";
-import { ModeBadge, modeVisual } from "@/components/ModeBadge";
+import { gameArtwork } from "@/constants/gameArtwork";
+import { modeVisual } from "@/components/ModeBadge";
 import { GameMode } from "../../types/lobby";
 
 interface Props {
@@ -20,7 +21,7 @@ export function ModeCarousel({ modes, selectedMode, onSelect }: Props) {
           const selected = selectedMode === mode.id;
           return (
             <button type="button" key={mode.id} className={"bw-mode-card" + (selected ? " is-selected" : "")} style={{"--mode-hue":modeVisual(mode.id).hue} as React.CSSProperties} aria-pressed={selected} onClick={() => onSelect(mode.id)}>
-              <span className="bw-mode-card-top"><ModeBadge mode={mode.id}/><span className="bw-mode-check">{selected ? <Check size={16}/> : <ArrowUpRight size={16}/>}</span></span>
+              <span className="bw-mode-card-top"><img className="bw-lobby-art" src={gameArtwork(mode.id)} alt="" width="84" height="49" loading="lazy" decoding="async"/><span className="bw-mode-check">{selected ? <Check size={16}/> : <ArrowUpRight size={16}/>}</span></span>
               <small className="bw-mode-genre">{modeVisual(mode.id).label}</small><span className="bw-mode-title">{mode.title}</span>
               <span className="bw-mode-copy">{mode.description}</span>
             </button>
