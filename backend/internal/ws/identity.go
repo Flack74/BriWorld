@@ -27,7 +27,7 @@ func validName(name string) bool {
 		return false
 	}
 	for _, r := range name {
-		if unicode.IsControl(r) || r == '\u202e' || r == '\u202d' {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return false
 		}
 	}

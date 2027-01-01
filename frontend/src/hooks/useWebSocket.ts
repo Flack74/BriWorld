@@ -489,7 +489,7 @@ export const useWebSocket = (
     // console.log('[WebSocket] Sending paint_country:', countryCode);
     sendMessage({
       type: "paint_country",
-      payload: { country_code: countryCode },
+      payload: { country_code: countryCode, round_id:roundId.current },
     });
   };
 

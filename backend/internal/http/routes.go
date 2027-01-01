@@ -45,7 +45,7 @@ func SetupRoutes(app *fiber.App, gormDB *database.GormDB, cfg *config.Config, m 
 	app.Static("/uploads", "./uploads")
 
 	app.Get("/api/v2/rooms", handlers.GetPublicRooms)
-	app.Post("/api/v2/rooms", handlers.CreateRoom)
+	app.Post("/api/v2/rooms", limiter.New(limiter.Config{Max: 20, Expiration: time.Minute}), handlers.CreateRoom)
 
 	api := app.Group("/api/v2")
 	handlers.RegisterFriendRoutes(api, gormDB.DB, cfg.JWT.Secret)

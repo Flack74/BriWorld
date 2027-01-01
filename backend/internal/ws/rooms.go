@@ -23,6 +23,7 @@ type Room struct {
 	memberships        map[string]string
 	authenticatedUsers map[string]string
 	roundEpoch         uint64
+	roundDeadline      time.Time
 	snapshotVersion    atomic.Uint64
 	recentChatIDs      []string
 	partyEngine        party.Engine

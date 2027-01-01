@@ -33,6 +33,7 @@ func (r *Room) RestartGame(username string) {
 	r.partyEngine = nil
 	r.partyVersion = 0
 	r.roundEpoch++
+	r.roundDeadline = time.Time{}
 	r.GameState.Question = nil
 	r.GameState.Answered = make(map[string]bool)
 	r.GameState.Submitted = make(map[string]bool)

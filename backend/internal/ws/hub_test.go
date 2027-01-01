@@ -4,6 +4,7 @@ import (
 	"briworld/internal/domain"
 	"fmt"
 	"testing"
+	"time"
 )
 
 // TestNewHub tests hub initialization
@@ -471,5 +472,44 @@ func TestFullLiveRoomStillAppearsForSpectators(t *testing.T) {
 	r.mu.Unlock()
 	if len(h.GetPublicRooms("FLAG")) != 1 {
 		t.Fatal("full live room hidden from spectators")
+	}
+}
+
+func TestRoomReservationRequiredAndModeBound(t *testing.T) {
+	h := NewHub()
+	if h.AdmitRoom("INVENTED", "FLAG", "PRIVATE", false) != nil {
+		t.Fatal("unreserved room created")
+	}
+	if !h.ReserveRoom("ABC234", "FLAG", "PRIVATE") {
+		t.Fatal("reservation failed")
+	}
+	if h.ReserveRoom("ABC234", "FLAG", "PRIVATE") {
+		t.Fatal("duplicate reservation allowed")
+	}
+	if h.AdmitRoom("ABC234", "SILHOUETTE", "PRIVATE", false) != nil {
+		t.Fatal("reservation mode changed")
+	}
+	if h.AdmitRoom("ABC234", "FLAG", "PRIVATE", true) != nil {
+		t.Fatal("joiner consumed host reservation")
+	}
+	r := h.AdmitRoom("ABC234", "FLAG", "PRIVATE", false)
+	if r == nil {
+		t.Fatal("reserved room did not open")
+	}
+	defer r.cancel()
+	if h.AdmitRoom("ABC234", "FLAG", "PRIVATE", true) != r {
+		t.Fatal("joiner did not use same room")
+	}
+}
+func TestExpiredRoomReservationCannotBeConsumed(t *testing.T) {
+	h := NewHub()
+	if !h.ReserveRoom("ABC234", "FLAG", "PRIVATE") {
+		t.Fatal("reservation failed")
+	}
+	h.mu.Lock()
+	h.reservations["ABC234"] = roomReservation{mode: "FLAG", kind: "PRIVATE", expires: time.Now().Add(-time.Second)}
+	h.mu.Unlock()
+	if h.AdmitRoom("ABC234", "FLAG", "PRIVATE", false) != nil {
+		t.Fatal("expired code consumed")
 	}
 }

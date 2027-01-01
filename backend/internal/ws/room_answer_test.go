@@ -277,3 +277,21 @@ func TestClassicWrongGuessLocksRoundButOtherPlayersCanAnswer(t *testing.T) {
 		t.Fatal("wrong submission prevented independent player from scoring")
 	}
 }
+
+func TestWallClockDeadlineRejectsAnswerEvenIfTimerHasNotTicked(t *testing.T) {
+	r := NewRoom("deadline")
+	defer r.cancel()
+	c := &Client{Username: "alice", Principal: "guest:alice", Send: make(chan []byte, 8)}
+	r.Clients[c] = true
+	r.GameState.Status = domain.RoomInProgress
+	r.GameState.GameMode = "FLAG"
+	r.GameState.RoundActive = true
+	r.roundEpoch = 4
+	r.GameState.TimeRemaining = 10
+	r.GameState.Question = &game.Question{CountryName: "France", CountryCode: "FR"}
+	r.roundDeadline = time.Now().Add(-time.Second)
+	r.HandleAnswer(c, map[string]any{"answer": "France", "round_id": 4})
+	if r.GameState.Submitted["alice"] || r.GameState.Scores["alice"] != 0 {
+		t.Fatal("late answer accepted past wall-clock deadline")
+	}
+}

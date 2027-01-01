@@ -76,7 +76,7 @@ export interface PingCommand {
  */
 export type ClientCommand =
   | {type:"party_action";payload:{round_id:number;action:PartyAction}}
-  | {type:"paint_country";payload:{country_code:string}}
+  | {type:"paint_country";payload:{country_code:string;round_id:number}}
   | {type:"set_color";payload:{color:string}}
   | {type:"restart_game"}
   | {type:"close_room"}

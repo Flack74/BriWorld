@@ -12,7 +12,7 @@ func TestRegistrationAdmissionBeforeSocketActions(t *testing.T) {
 	r := NewRoom("ADMISSION")
 	defer r.cancel()
 	go r.Run()
-	c := &Client{Username: "alice", Principal: "guest:alice", Send: make(chan []byte, 32), admission: make(chan bool, 1), GameMode: "FLAG", RoomType: "PRIVATE", RoundsCount: 5}
+	c := &Client{Username: "alice", Principal: "guest:alice", Send: make(chan []byte, 32), admission: make(chan bool, 1), GameMode: "WORLD_MAP", RoomType: "PRIVATE", RoundsCount: 5}
 	r.Register <- c
 	select {
 	case accepted := <-c.admission:
