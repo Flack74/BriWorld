@@ -1,6 +1,8 @@
 package party
 
 import (
+	"fmt"
+	"math/rand"
 	"reflect"
 	"sort"
 	"testing"
@@ -16,7 +18,16 @@ func TestGhostlightHotelPrivacyAndCompleteService(t *testing.T) {
 		// Each request starts one move away from a unique unoccupied target.
 		seen := map[int]bool{}
 		for _, r := range e.requests {
-			if !HotelAdjacent(e.props[e.propIndex(r.Prop)].Cell, r.Target) || e.occupied(r.Target) >= 0 || seen[r.Target] {
+			src := e.props[e.propIndex(r.Prop)].Cell
+			first := r.Target
+			if r.Via != nil {
+				first = *r.Via
+				if !HotelAdjacent(first, r.Target) || e.occupied(first) >= 0 || seen[first] {
+					t.Fatal("invalid waypoint", r)
+				}
+				seen[first] = true
+			}
+			if !HotelAdjacent(src, first) || e.occupied(r.Target) >= 0 || seen[r.Target] {
 				t.Fatalf("unsolvable request %+v", r)
 			}
 			seen[r.Target] = true
@@ -56,7 +67,11 @@ func TestGhostlightHotelPrivacyAndCompleteService(t *testing.T) {
 			r, ok := e.requests[player]
 			a := Action{Kind: "wait"}
 			if ok {
-				a = Action{Kind: "move", Choice: r.Prop, Number: r.Target}
+				dest := r.Target
+				if r.Via != nil {
+					dest = *r.Via
+				}
+				a = Action{Kind: "move", Choice: r.Prop, Number: dest}
 			}
 			if err = e.Act(player, a); err != nil {
 				t.Fatal(err)
@@ -78,13 +93,24 @@ func TestGhostlightHotelPrivacyAndCompleteService(t *testing.T) {
 		if !sort.StringsAreSorted(e.log[1:]) {
 			t.Fatal("public service logs reveal player resolution order")
 		}
-		if e.fulfilledRequests() != n-1 {
-			t.Fatal("valid parallel plans didn't resolve")
+		for _, r := range e.requests {
+			want := r.Target
+			if r.Via != nil {
+				want = *r.Via
+			}
+			if e.props[e.propIndex(r.Prop)].Cell != want {
+				t.Fatal("first move failed")
+			}
 		}
 		for i := 1; i < hotelTurns; i++ {
 			for _, player := range e.players {
 				a := Action{Kind: "wait"}
-				if i == 1 && player == witness {
+				if i == 1 {
+					if r, ok := e.requests[player]; ok && r.Via != nil {
+						a = Action{Kind: "move", Choice: r.Prop, Number: r.Target}
+					}
+				}
+				if i == 2 && player == witness {
 					a = Action{Kind: "inspect", Number: 0}
 				}
 				if err = e.Act(player, a); err != nil {
@@ -189,4 +215,281 @@ func TestGhostlightHotelConflictsPrankAndTimeout(t *testing.T) {
 	if e.phase != "done" {
 		t.Fatal("game did not finish")
 	}
+}
+
+// Across every supported room size, two simultaneous delivery turns must
+// solve the generated puzzle without collision. A third turn gathers clues.
+func TestGhostlightHotelRoutesAndCorpus(t *testing.T) {
+	signatures := map[string]bool{}
+	variants := map[string]bool{}
+	themes := map[string]bool{}
+	twoSteps := 0
+	for n := 4; n <= 8; n++ {
+		for seed := int64(0); seed < 120; seed++ {
+			a, _ := NewGhostlightHotel(museumPlayers(n), seed)
+			b, _ := NewGhostlightHotel(museumPlayers(n), seed)
+			e := a.(*ghostlightHotel)
+			seenThemes := map[string]bool{}
+			seenVariants := map[string]bool{}
+			for night := 1; night <= hotelRounds; night++ {
+				if !reflect.DeepEqual(a.Snapshot(""), b.Snapshot("")) {
+					t.Fatal("same-seed public mismatch", seed)
+				}
+				if seenThemes[e.theme.Title] {
+					t.Fatal("repeated theme")
+				}
+				seenThemes[e.theme.Title] = true
+				themes[e.theme.Title] = true
+				key := e.theme.Title
+				cells := map[int]bool{}
+				for _, p := range e.props {
+					if cells[p.Cell] || seenVariants[p.Name] {
+						t.Fatal("repeated prop/position")
+					}
+					cells[p.Cell] = true
+					seenVariants[p.Name] = true
+					variants[p.Name] = true
+					key += fmt.Sprintf("/%s:%d", p.Name, p.Cell)
+				}
+				signatures[key] = true
+				for i := 1; i < len(e.props); i++ {
+					if e.props[i-1].ID >= e.props[i].ID {
+						t.Fatal("public prop order")
+					}
+				}
+				clears := map[string]bool{}
+				reserved := map[int]bool{}
+				for p, r := range e.requests {
+					if e.alibis[p] == p || e.alibis[p] == e.prankster || clears[e.alibis[p]] {
+						t.Fatal("bad alibi assignment")
+					}
+					clears[e.alibis[p]] = true
+					src := e.props[e.propIndex(r.Prop)].Cell
+					first := r.Target
+					if reserved[r.Target] || cells[r.Target] {
+						t.Fatal("blocked final room")
+					}
+					reserved[r.Target] = true
+					if r.Via != nil {
+						twoSteps++
+						first = *r.Via
+						if reserved[first] || cells[first] || !HotelAdjacent(first, r.Target) {
+							t.Fatal("bad waypoint")
+						}
+						reserved[first] = true
+					}
+					if !HotelAdjacent(src, first) {
+						t.Fatal("unreachable first move")
+					}
+				}
+				if len(clears) != n-1 || e.alibis[e.prankster] == e.prankster {
+					t.Fatal("ambiguous culprit")
+				}
+				for turn := 1; turn <= 2; turn++ {
+					for _, p := range e.players {
+						r, ok := e.requests[p]
+						action := Action{Kind: "wait"}
+						if ok && e.props[e.propIndex(r.Prop)].Cell != r.Target {
+							dest := r.Target
+							if turn == 1 && r.Via != nil {
+								dest = *r.Via
+							}
+							action = Action{Kind: "move", Choice: r.Prop, Number: dest}
+						}
+						if err := e.Act(p, action); err != nil {
+							t.Fatal("route rejected", err)
+						}
+					}
+					e.Advance()
+				}
+				if e.fulfilledRequests() != n-1 {
+					t.Fatal("unsolvable parallel route")
+				}
+				e.Advance()
+				e.Advance()
+				e.Advance()
+				// Advance comparison engine through same number of service/audit phases;
+				// opening state for the next night is unaffected by previous choices.
+				for j := 0; j < 5; j++ {
+					b.Advance()
+				}
+				// Score views differ only after actions; all public generated content must match.
+				if night < hotelRounds {
+					for p := range e.scores {
+						e.scores[p] = 0
+					}
+				}
+			}
+		}
+	}
+	if len(variants) != 48 || len(themes) != 12 || len(signatures) < 1700 || twoSteps < 1000 {
+		t.Fatalf("poor variation: %d variants, %d themes, %d lineups, %d two-hop routes", len(variants), len(themes), len(signatures), twoSteps)
+	}
+	t.Logf("%d prop variants, %d themes, %d distinct night layouts, %d verified two-step deliveries", len(variants), len(themes), len(signatures), twoSteps)
+}
+
+// Ten complete matches. Simulated guests route their own private ticket,
+// sometimes choose a bad move, inspect and vote; pranksters try a legal public
+// board disruption. No direct state writes or manual reveal manipulation.
+func TestGhostlightHotelTenSimulatedMatches(t *testing.T) {
+	rng := rand.New(rand.NewSource(20270103))
+	caught, escaped, pranks, moves, inspections, votes, delivered, possible := 0, 0, 0, 0, 0, 0, 0, 0
+	outcomes := map[int]bool{}
+	for match := 0; match < 10; match++ {
+		eng, _ := NewGhostlightHotel(museumPlayers(4+match%5), int64(301+match))
+		e := eng.(*ghostlightHotel)
+		for night := 1; night <= hotelRounds; night++ {
+			for turn := 1; turn <= hotelTurns; turn++ {
+				for _, p := range e.players {
+					if e.privateNotes[p] != "" && !e.shared[p] && rng.Intn(3) != 0 {
+						if err := e.Act(p, Action{Kind: "share_note"}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					a := Action{Kind: "wait"}
+					if p == e.prankster {
+						if !e.pranked && turn == (match%3)+1 {
+							// The prankster sees only public props, so pick any legal
+							// adjacent move/swap; sometimes it hits an important delivery.
+							options := []Action{}
+							for _, pr := range e.props {
+								for dst := 0; dst < 16; dst++ {
+									if HotelAdjacent(pr.Cell, dst) {
+										options = append(options, Action{Kind: "prank", Choice: pr.ID, Number: dst})
+									}
+								}
+							}
+							if len(options) > 0 {
+								a = options[rng.Intn(len(options))]
+							}
+						}
+					} else {
+						r := e.requests[p]
+						src := e.props[e.propIndex(r.Prop)].Cell
+						if src == r.Target || turn == 3 && match%3 != 0 {
+							if e.privateNotes[p] == "" {
+								a = Action{Kind: "inspect", Number: rng.Intn(16)}
+							}
+						} else {
+							// Navigate along a free path; the ideal authored route is one
+							// option, but after a collision/prank a different turn can recover.
+							candidates := []int{}
+							best := 99
+							for dst := 0; dst < 16; dst++ {
+								if !HotelAdjacent(src, dst) || e.occupied(dst) >= 0 {
+									continue
+								}
+								distance := absHotel(dst/4-r.Target/4) + absHotel(dst%4-r.Target%4)
+								if distance < best {
+									best = distance
+									candidates = []int{dst}
+								} else if distance == best {
+									candidates = append(candidates, dst)
+								}
+							}
+							if len(candidates) > 0 {
+								dst := candidates[rng.Intn(len(candidates))]
+								if match%3 == 0 && r.Via != nil && HotelAdjacent(src, *r.Via) && e.occupied(*r.Via) < 0 && !HotelAdjacent(src, r.Target) {
+									dst = *r.Via
+								}
+								if match%3 == 2 && rng.Intn(3) == 0 {
+									all := []int{}
+									for i := 0; i < 16; i++ {
+										if HotelAdjacent(src, i) && e.occupied(i) < 0 {
+											all = append(all, i)
+										}
+									}
+									dst = all[rng.Intn(len(all))]
+								}
+								a = Action{Kind: "move", Choice: r.Prop, Number: dst}
+							} else if e.privateNotes[p] == "" {
+								a = Action{Kind: "inspect", Number: rng.Intn(16)}
+							}
+						}
+					}
+					if err := e.Act(p, a); err != nil {
+						t.Fatalf("legal simulated hotel action rejected %+v: %v", a, err)
+					}
+					if a.Kind == "move" {
+						moves++
+					}
+					if a.Kind == "inspect" {
+						inspections++
+					}
+				}
+				if !e.Ready() {
+					t.Fatal("service plans missing")
+				}
+				e.Advance()
+			}
+			if e.pranked {
+				pranks++
+			}
+			// Staff may share their report before casting the final ballot.
+			for _, p := range e.players {
+				if e.privateNotes[p] != "" && !e.shared[p] && match%3 != 2 {
+					if err := e.Act(p, Action{Kind: "share_note"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for _, p := range e.players {
+				clears := map[string]bool{}
+				for _, author := range e.players {
+					if e.shared[author] || (author == p && e.privateNotes[p] != "") {
+						clears[e.alibis[author]] = true
+					}
+				}
+				options := []string{}
+				for _, name := range e.players {
+					if name != p && !clears[name] {
+						options = append(options, name)
+					}
+				}
+				if len(options) == 0 || match%3 == 2 {
+					options = nil
+					for _, name := range e.players {
+						if name != p {
+							options = append(options, name)
+						}
+					}
+				}
+				if err := e.Act(p, Action{Kind: "vote", Choice: options[rng.Intn(len(options))]}); err != nil {
+					t.Fatal(err)
+				}
+				votes++
+			}
+			if !e.Ready() {
+				t.Fatal("votes missing")
+			}
+			e.Advance()
+			if e.caught {
+				caught++
+			} else {
+				escaped++
+			}
+			delivered += e.fulfilled
+			possible += len(e.requests)
+			outcomes[e.fulfilled] = true
+			for p, score := range e.scores {
+				if score < 0 || score > night*170 {
+					t.Fatal("score bound", p, score)
+				}
+			}
+			e.Advance()
+		}
+		if e.phase != "done" {
+			t.Fatal("incomplete match")
+		}
+	}
+	if caught == 0 || escaped == 0 || pranks == 0 || delivered == possible || delivered == 0 || len(outcomes) < 3 {
+		t.Fatalf("outcome variety missing %d %d %d %d/%d", caught, escaped, pranks, delivered, possible)
+	}
+	t.Logf("10 complete matches: 30 nights, %d moves, %d inspections, %d actual ballots, %d successful pranks, %d/%d deliveries, %d caught / %d escapes", moves, inspections, votes, pranks, delivered, possible, caught, escaped)
+}
+func absHotel(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
 }

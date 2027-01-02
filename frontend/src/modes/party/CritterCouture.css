@@ -95,6 +95,7 @@
 .couture-result{display:flex;align-items:center;text-align:left;gap:8px;background:#fff9ee;border:1px solid #e5ceca;border-radius:9px;padding:6px 8px;color:#69455b;width:100%;min-height:64px}
 .couture-result-rank{color:#ae765e;font-size:14px;font-weight:800;min-width:22px;display:grid;place-items:center}
 .couture-result-rank svg{color:#d3a460}
+.couture-result-rank small{font-size:10px;font-weight:700;line-height:1.1;color:#ae765e}
 .couture-result-portrait{width:46px;height:49px;flex:none}
 .couture-result-portrait svg{width:100%;height:100%}
 .couture-result-info{min-width:0;flex:1;overflow-wrap:anywhere}
@@ -138,3 +139,81 @@
 /* Preserve the atelier's own art direction inside the shared game shell. */
 .bw-party-stage.couture>.couture-header{background:linear-gradient(125deg,#503746,#342738);border-color:#76586a;border-radius:18px 18px 0 0}
 .bw-party-stage.couture .couture-fashion-brand h2,.bw-party-stage.couture .couture-brief h3,.bw-party-stage.couture .couture-category-header h3,.bw-party-stage.couture .couture-workspace>h3{font-family:Georgia,serif;letter-spacing:-.03em}
+/* The signature challenge is a separate full-width line; the star stays in the
+   category tab, and optional brief filtering avoids hunting through 49 pieces. */
+.couture-brief{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px 12px}
+.couture-targets{max-width:min(100%,280px);align-self:center}
+.couture-targets>span small{font-size:9px;font-weight:800;color:#9b5c79}
+.couture-signature-tip{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:3px 5px;background:#fbefe9;border-left:3px solid #c27a95;border-radius:4px;padding:6px 8px;font-size:11px!important;line-height:1.35}
+.couture-signature-tip svg{flex:none;color:#b65d83}
+.couture-filter{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;color:#825e70}
+.couture-filter button{display:flex;align-items:center;gap:5px;border-radius:7px;border:1px solid #ead2d4;background:#fffaf1;padding:6px 9px;min-height:44px;color:#92556f;font-size:11px;font-weight:750;touch-action:manipulation}
+.couture-filter button[aria-pressed=true]{background:#f2d5df;border-color:#cf8ca7;color:#793550}
+.couture button{touch-action:manipulation;-webkit-tap-highlight-color:#d88ca632}
+.couture-turn-controls{position:absolute;z-index:2;inset:auto 12px 42px;display:flex;justify-content:space-between;pointer-events:none}
+.couture-turn-controls button{pointer-events:auto;display:grid;place-items:center;padding:0;width:calc(45px * var(--couture-touch-scale,1));height:calc(45px * var(--couture-touch-scale,1));min-width:44px;min-height:44px;border:1px solid #efc4879c;background:#4d314dd6;color:#fff1d8;border-radius:50%;font-size:24px;line-height:1;font-weight:700;box-shadow:0 3px 9px #24172d50}
+.couture-turn-controls button:active{background:#a75177}
+.couture-item:active:not(:disabled){background:#f3d7de}
+.couture-tabs button{min-height:max(44px,calc(44px * var(--couture-touch-scale,1)))}
+@media(max-width:779px){
+ .couture-brief{grid-template-columns:minmax(0,1fr)}
+ .couture-targets{max-width:100%;justify-content:start}
+ .couture-signature-tip{display:block}
+ .couture-signature-tip svg{display:inline-block;vertical-align:middle;margin-right:3px}
+ .couture-filter{order:3}
+ .couture-stage-caption>span:last-child{font-size:10px}
+ .couture-turn-controls{inset:auto 8px 37px}
+ .couture-item{min-height:max(84px,calc(93px * var(--couture-touch-scale,1)))}
+ .couture-category-nav button{min-height:44px}
+}
+/* Landscape handsets hold the fitting room and wardrobe side by side; they
+   scroll only the wardrobe panel, keeping the scene and its controls visible. */
+@media (orientation:landscape) and (max-height:650px) and (min-width:600px){
+ .bw-arena.is-arcade.is-landscape .couture{padding:0;max-width:none}
+ .bw-arena.is-arcade.is-landscape .couture-header{padding:6px 9px!important}
+ .bw-arena.is-arcade.is-landscape .couture-fashion-brand h2{font-size:17px;line-height:1}
+ .bw-arena.is-arcade.is-landscape .couture-fashion-brand span:not(.couture-crest){font-size:8px;letter-spacing:.5px}
+ .bw-arena.is-arcade.is-landscape .couture-crest{width:28px;height:28px;border-radius:7px}
+ .bw-arena.is-arcade.is-landscape .couture-crest svg{width:16px}
+ .bw-arena.is-arcade.is-landscape .couture-brief{padding:6px 9px;grid-template-columns:minmax(0,1fr) auto;gap:3px 9px}
+ .bw-arena.is-arcade.is-landscape .couture-brief h3{font-size:15px;margin:1px 0}
+ .bw-arena.is-arcade.is-landscape .couture-brief p{font-size:10px;margin:1px 0}
+ .bw-arena.is-arcade.is-landscape .couture-signature-tip{padding:3px 6px;font-size:10px!important}
+ .bw-arena.is-arcade.is-landscape .couture-targets>span{padding:3px 5px;font-size:10px}
+ .bw-arena.is-arcade.is-landscape .couture-body{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)}
+ .bw-arena.is-arcade.is-landscape .couture-layout-right .couture-showcase{order:2}
+ .bw-arena.is-arcade.is-landscape .couture-layout-right .couture-workspace{order:1}
+ .bw-arena.is-arcade.is-landscape .couture-showcase{align-self:start;position:sticky;top:0}
+ .bw-arena.is-arcade.is-landscape .couture-stage{aspect-ratio:1.35;flex:0 0 auto;min-height:125px;max-height:min(44dvh,250px)}
+ .bw-arena.is-arcade.is-landscape .couture-stage-top{font-size:8px;top:7px}
+ .bw-arena.is-arcade.is-landscape .couture-stage-caption{left:8px;right:8px;bottom:7px}
+ .bw-arena.is-arcade.is-landscape .couture-stage-caption>span:first-child{font-size:14px}
+ .bw-arena.is-arcade.is-landscape .couture-stage-caption>span:last-child{font-size:8px}
+ .bw-arena.is-arcade.is-landscape .couture-turn-controls{inset:auto 5px 25px}
+ .bw-arena.is-arcade.is-landscape .couture-meter{padding:4px 7px;min-height:35px;gap:3px}
+ .bw-arena.is-arcade.is-landscape .couture-meter strong,.bw-arena.is-arcade.is-landscape .couture-budget strong{font-size:18px}
+ .bw-arena.is-arcade.is-landscape .couture-meter .couture-overline,.bw-arena.is-arcade.is-landscape .couture-budget>span{font-size:8px}
+ .bw-arena.is-arcade.is-landscape .couture-star-row svg{width:17px}
+ .bw-arena.is-arcade.is-landscape .couture-workspace{padding:8px;gap:6px}
+ .bw-arena.is-arcade.is-landscape .couture-workspace-top{order:0}
+ .bw-arena.is-arcade.is-landscape .couture-tabs{order:1}
+ .bw-arena.is-arcade.is-landscape .couture-footer{order:2;position:static;box-shadow:none;margin:0;padding:0 0 4px;border:0}
+ .bw-arena.is-arcade.is-landscape .couture-category-header,.bw-arena.is-arcade.is-landscape .couture-filter{order:3}
+ .bw-arena.is-arcade.is-landscape .couture-catalog,.bw-arena.is-arcade.is-landscape .couture-looks,.bw-arena.is-arcade.is-landscape .couture-results{order:4}
+ .bw-arena.is-arcade.is-landscape .couture-category-nav,.bw-arena.is-arcade.is-landscape .couture-error{order:5}
+ .bw-arena.is-arcade.is-landscape .couture-catalog{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .bw-arena.is-arcade.is-landscape .couture-item{min-height:70px;padding:5px;grid-template-columns:32px minmax(0,1fr)}
+ .bw-arena.is-arcade.is-landscape .couture-item>div>strong{font-size:11px}
+ .bw-arena.is-arcade.is-landscape .couture-item-tags{font-size:9px}
+ .bw-arena.is-arcade.is-landscape .couture-footnote{font-size:9px;padding:5px 8px}
+}
+/* Keep the timed lock action within reach even with the expanded 13-piece tabs.
+   Scroll the garment grid, not the whole atelier, on typical desktop displays. */
+@media (min-width:780px) and (min-height:651px){
+ .couture-workspace{gap:9px}
+ .couture-stage{max-height:min(50dvh,540px)}
+ .couture-catalog{max-height:clamp(120px,calc(100dvh - 550px),380px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;align-content:start;padding:2px}
+ .couture-category-nav button{min-height:32px}
+ .couture-showcase .couture-meter{min-height:64px}
+ .couture-results{max-height:clamp(160px,46dvh,440px);overflow:auto;overscroll-behavior:contain}
+}

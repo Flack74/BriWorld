@@ -43,12 +43,18 @@ export function useBriViewport() {
     };
     const visual = window.visualViewport;
     window.addEventListener("resize", update);
+    window.addEventListener("orientationchange",update);
+    document.addEventListener("fullscreenchange",update);
+    document.addEventListener("webkitfullscreenchange",update);
     visual?.addEventListener("resize", update);
     visual?.addEventListener("scroll", update);
     sync();
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange",update);
+      document.removeEventListener("fullscreenchange",update);
+      document.removeEventListener("webkitfullscreenchange",update);
       visual?.removeEventListener("resize", update);
       visual?.removeEventListener("scroll", update);
     };

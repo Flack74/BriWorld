@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 
 import type { PartyModeProps } from './types';
 import { useArcadeControls, formatArcadeKey } from '@/hooks/useArcadeControls';
 import { CritterPortrait } from './CritterCouturePortrait';
+import { wardrobeShape } from './CritterCoutureWardrobe';
 import { ArrowLeft, ArrowRight, Check, ChevronRight, CircleDollarSign, Crown, Heart, LockKeyhole, RotateCcw, Sparkles, Star } from 'lucide-react';
 import './CritterCouture.css';
 
@@ -15,34 +16,41 @@ const categories = [
 ] as const;
 type Item = {id:string;slot:string;name:string;cost:number;tags:string[];color:string};
 type Look = {id:string;items:string[];author?:string;tags?:string[];cost?:number;objective?:number;votes?:number;points?:number;stars?:number};
-type Brief = {title:string;prompt:string;tags:string[]};
+type Brief = {title:string;prompt:string;tags:string[];signature_tag?:string;signature_slot?:string};
 const blank = ['fox','bare','plain','empty','wave'];
 function WardrobeIcon({item}:{item:Item}){
  const c=item.color||'#d0b5bd';
- const ink='#3d2d43',cream='#fbf0d9';
+ const ink='#3d2d43',cream='#fbf0d9';const shape=wardrobeShape(item.id);
  return <svg viewBox="0 0 64 64" aria-hidden="true">
   <circle cx="32" cy="32" r="29" fill={c} opacity=".15"/>
   {item.slot==='base'?<>
-    {item.id==='fox'?<path d="M12 28L10 8L25 20L39 20L54 8L52 28" fill={c} stroke={ink} strokeWidth="2" strokeLinejoin="round"/>:<g><circle cx="16" cy="22" r="12" fill={c} stroke={ink} strokeWidth="2"/><circle cx="48" cy="22" r="12" fill={c} stroke={ink} strokeWidth="2"/></g>}
+    {shape==='fox'?<path d="M12 28L10 8L25 20L39 20L54 8L52 28" fill={c} stroke={ink} strokeWidth="2" strokeLinejoin="round"/>:<g><circle cx="16" cy="22" r="12" fill={c} stroke={ink} strokeWidth="2"/><circle cx="48" cy="22" r="12" fill={c} stroke={ink} strokeWidth="2"/></g>}
     <ellipse cx="32" cy="35" rx="24" ry="20" fill={c} stroke={ink} strokeWidth="2"/>
-    {item.id==='raccoon'&&<g fill={ink}><ellipse cx="20" cy="32" rx="10" ry="7"/><ellipse cx="44" cy="32" rx="10" ry="7"/></g>}
+    {shape==='raccoon'&&<g fill={ink}><ellipse cx="20" cy="32" rx="10" ry="7"/><ellipse cx="44" cy="32" rx="10" ry="7"/></g>}
     <ellipse cx="32" cy="44" rx="13" ry="8" fill={cream}/>
     <g fill={ink}><ellipse cx="21" cy="32" rx="3" ry="5"/><ellipse cx="43" cy="32" rx="3" ry="5"/><circle cx="32" cy="41" r="3"/></g>
-  </>:item.id==='bare'||item.id==='plain'||item.id==='empty'?<g fill="none" stroke={ink} strokeWidth="3" opacity=".55"><circle cx="32" cy="32" r="15"/><path d="M21 43L43 21"/></g>
-  :item.id==='beret'?<g><ellipse cx="32" cy="31" rx="24" ry="12" fill={c} stroke={ink} strokeWidth="2"/><path d="M33 19l3-8" stroke={ink} strokeWidth="4" strokeLinecap="round"/><path d="M17 39h30" stroke={ink} strokeWidth="3" strokeLinecap="round"/></g>
-  :item.id==='sunhat'?<g stroke={ink} strokeWidth="2"><ellipse cx="32" cy="42" rx="27" ry="8" fill={c}/><path d="M15 39Q15 12 32 14Q49 12 49 39Z" fill={c}/><path d="M16 35h32" stroke="#bb5b86" strokeWidth="7"/></g>
-  :item.id==='crown'?<g fill={c} stroke={ink} strokeLinejoin="round" strokeWidth="2"><path d="M12 48L7 18L22 31L32 11L42 31L57 18L52 48Z"/><circle cx="32" cy="38" r="5" fill="#dd84a8"/></g>
-  :item.id==='antenna'?<g stroke={ink} strokeWidth="3" strokeLinecap="round"><path d="M16 50L18 27L11 12M47 50L45 27L53 12" fill="none"/><circle cx="11" cy="12" r="6" fill={c}/><circle cx="53" cy="12" r="6" fill={c}/><path d="M15 49q17-9 34 0" fill="none" stroke={c} strokeWidth="7"/></g>
-  :item.id==='chef'?<g fill={cream} stroke={ink} strokeWidth="2"><path d="M15 32Q1 16 18 15Q25 1 35 12Q56 4 58 23Q58 31 49 34L47 53H17Z"/><path d="M17 42h30"/></g>
-  :item.id==='scarf'?<g fill={c} stroke={ink} strokeWidth="2"><path d="M11 15Q32 26 53 15V30Q32 39 11 30Z"/><path d="M38 29l10 25l-13 5l-10-25"/><path d="M38 45l12-4M34 38l12-4" stroke="#eaa0ad"/></g>
-  :item.id==='cape'?<g fill={c} stroke={ink} strokeWidth="2"><path d="M19 10L45 10L57 54L32 47L7 54Z"/><path d="M19 10Q32 23 45 10" fill="#e3bd7d"/><circle cx="32" cy="20" r="5" fill="#e3bd7d"/></g>
-  :item.id==='floatie'?<g><ellipse cx="32" cy="32" rx="23" ry="19" stroke={ink} strokeWidth="13" fill="none"/><ellipse cx="32" cy="32" rx="23" ry="19" stroke={c} strokeWidth="10" fill="none"/><path d="M9 32h9M46 32h9" stroke="#fff0b7" strokeWidth="9"/></g>
-  :item.id==='tux'||item.id==='spacecoat'?<g stroke={ink} strokeWidth="2" strokeLinejoin="round"><path d="M18 13h28l11 13l-10 8v19H17V34L7 26Z" fill={c}/><path d="M24 14L32 45L40 14" fill={cream}/>{item.id==='tux'?<path d="M25 19L32 25L39 19V30L32 25L25 30Z" fill="#ac6082"/>:<circle cx="43" cy="35" r="5" fill="#e4c379"/>}</g>
-  :item.id==='bouquet'?<g><path d="M20 24l12 32L44 24M32 17v39" stroke="#709b65" strokeWidth="4" fill="none"/><g fill={c} stroke={ink} strokeWidth="2"><circle cx="20" cy="20" r="9"/><circle cx="42" cy="20" r="9"/><circle cx="31" cy="10" r="8"/></g><g fill="#f4d07a"><circle cx="20" cy="20" r="3"/><circle cx="42" cy="20" r="3"/><circle cx="31" cy="10" r="3"/></g></g>
-  :item.id==='wand'||item.id==='scepter'?<g stroke={ink} strokeWidth="2"><path d="M15 55L39 21" stroke={ink} strokeWidth="7" strokeLinecap="round"/><path d="M15 55L39 21" stroke={c} strokeWidth="4" strokeLinecap="round"/>{item.id==='wand'?<path d="M44 4L48 15L60 15L50 23L54 35L44 28L34 35L38 23L28 15L40 15Z" fill={c}/>:<circle cx="44" cy="14" r="12" fill="#cf7fa7"/>}</g>
-  :item.id==='umbrella'?<g stroke={ink} strokeWidth="2"><path d="M6 29Q32-13 58 29Q49 23 40 29Q32 23 24 29Q15 23 6 29Z" fill={c}/><path d="M32 27v23q0 12 11 5" stroke={ink} strokeWidth="4" fill="none" strokeLinecap="round"/></g>
-  :item.id==='camera'?<g stroke={ink} strokeWidth="2"><rect x="7" y="20" width="50" height="31" rx="6" fill={c}/><rect x="17" y="12" width="19" height="10" rx="3" fill={cream}/><circle cx="34" cy="35" r="11" fill="#406072"/><circle cx="34" cy="35" r="5" fill="#a3d3cf"/></g>
-  :<g stroke={ink} strokeWidth="3" strokeLinecap="round" fill={c}><circle cx="32" cy="14" r="8"/><path d="M32 23V39M32 39L23 54M32 39L44 54" fill="none"/><path d={item.id==='wave'?'M32 28L20 39M32 28L47 13':item.id==='bow'?'M32 28L17 37M32 28L49 37':item.id==='twirl'?'M32 28L14 22M32 28L50 22':item.id==='point'?'M32 28L20 41M32 28L55 17':'M32 28L23 22M32 28L41 22'} fill="none"/>{item.id==='twirl'&&<path d="M14 49Q32 58 50 49" stroke={c} strokeWidth="4" fill="none"/>}</g>}
+  </>:shape==='bare'||shape==='plain'||shape==='empty'?<g fill="none" stroke={ink} strokeWidth="3" opacity=".55"><circle cx="32" cy="32" r="15"/><path d="M21 43L43 21"/></g>
+  :shape==='beret'?<g><ellipse cx="32" cy="31" rx="24" ry="12" fill={c} stroke={ink} strokeWidth="2"/><path d="M33 19l3-8" stroke={ink} strokeWidth="4" strokeLinecap="round"/><path d="M17 39h30" stroke={ink} strokeWidth="3" strokeLinecap="round"/></g>
+  :shape==='sunhat'?<g stroke={ink} strokeWidth="2"><ellipse cx="32" cy="42" rx="27" ry="8" fill={c}/><path d="M15 39Q15 12 32 14Q49 12 49 39Z" fill={c}/><path d="M16 35h32" stroke="#bb5b86" strokeWidth="7"/></g>
+  :shape==='crown'?<g fill={c} stroke={ink} strokeLinejoin="round" strokeWidth="2"><path d="M12 48L7 18L22 31L32 11L42 31L57 18L52 48Z"/><circle cx="32" cy="38" r="5" fill="#dd84a8"/></g>
+  :shape==='antenna'?<g stroke={ink} strokeWidth="3" strokeLinecap="round"><path d="M16 50L18 27L11 12M47 50L45 27L53 12" fill="none"/><circle cx="11" cy="12" r="6" fill={c}/><circle cx="53" cy="12" r="6" fill={c}/><path d="M15 49q17-9 34 0" fill="none" stroke={c} strokeWidth="7"/></g>
+  :shape==='chef'?<g fill={cream} stroke={ink} strokeWidth="2"><path d="M15 32Q1 16 18 15Q25 1 35 12Q56 4 58 23Q58 31 49 34L47 53H17Z"/><path d="M17 42h30"/></g>
+  :shape==='beanie'?<g fill={c} stroke={ink} strokeWidth="2"><path d="M12 43Q8 12 32 11Q56 12 52 43Z"/><rect x="10" y="39" width="44" height="9" rx="4" fill="#a85e45"/><circle cx="32" cy="9" r="7" fill="#f4c38a"/></g>
+  :shape==='flowerclip'?<g fill={c} stroke={ink} strokeWidth="1.5">{[0,1,2,3,4,5].map(i=><ellipse key={i} cx="32" cy="17" rx="8" ry="11" transform={`rotate(${i*60} 32 32)`}/>)}<circle cx="32" cy="32" r="8" fill="#df9f5e"/></g>
+  :shape==='visor'?<g fill={c} stroke={ink} strokeWidth="2"><path d="M11 28Q32 15 53 28L49 38H15Z"/><ellipse cx="34" cy="40" rx="24" ry="7" fill="#4b829e"/></g>
+  :shape==='scarf'?<g fill={c} stroke={ink} strokeWidth="2"><path d="M11 15Q32 26 53 15V30Q32 39 11 30Z"/><path d="M38 29l10 25l-13 5l-10-25"/><path d="M38 45l12-4M34 38l12-4" stroke="#eaa0ad"/></g>
+  :shape==='cape'?<g fill={c} stroke={ink} strokeWidth="2"><path d="M19 10L45 10L57 54L32 47L7 54Z"/><path d="M19 10Q32 23 45 10" fill="#e3bd7d"/><circle cx="32" cy="20" r="5" fill="#e3bd7d"/></g>
+  :shape==='floatie'?<g><ellipse cx="32" cy="32" rx="23" ry="19" stroke={ink} strokeWidth="13" fill="none"/><ellipse cx="32" cy="32" rx="23" ry="19" stroke={c} strokeWidth="10" fill="none"/><path d="M9 32h9M46 32h9" stroke="#fff0b7" strokeWidth="9"/></g>
+  :shape==='tux'||shape==='spacecoat'?<g stroke={ink} strokeWidth="2" strokeLinejoin="round"><path d="M18 13h28l11 13l-10 8v19H17V34L7 26Z" fill={c}/><path d="M24 14L32 45L40 14" fill={cream}/>{shape==='tux'?<path d="M25 19L32 25L39 19V30L32 25L25 30Z" fill="#ac6082"/>:<circle cx="43" cy="35" r="5" fill="#e4c379"/>}</g>
+  :shape==='apron'||shape==='vest'||shape==='hoodie'?<g fill={c} stroke={ink} strokeWidth="2"><path d="M15 15h34l5 32H10Z"/><rect x="24" y="34" width="17" height="12" rx="3" fill={cream}/>{shape==='apron'?<path d="M20 15L24 6M44 15L40 6" stroke="#dca98b" strokeWidth="4"/>:shape==='hoodie'?<path d="M19 15Q32 37 45 15" stroke="#b8a4d0" strokeWidth="5" fill="none"/>:<path d="M32 15v31" stroke={cream} strokeWidth="4"/>}</g>
+  :shape==='bouquet'?<g><path d="M20 24l12 32L44 24M32 17v39" stroke="#709b65" strokeWidth="4" fill="none"/><g fill={c} stroke={ink} strokeWidth="2"><circle cx="20" cy="20" r="9"/><circle cx="42" cy="20" r="9"/><circle cx="31" cy="10" r="8"/></g><g fill="#f4d07a"><circle cx="20" cy="20" r="3"/><circle cx="42" cy="20" r="3"/><circle cx="31" cy="10" r="3"/></g></g>
+  :shape==='wand'||shape==='scepter'?<g stroke={ink} strokeWidth="2"><path d="M15 55L39 21" stroke={ink} strokeWidth="7" strokeLinecap="round"/><path d="M15 55L39 21" stroke={c} strokeWidth="4" strokeLinecap="round"/>{shape==='wand'?<path d="M44 4L48 15L60 15L50 23L54 35L44 28L34 35L38 23L28 15L40 15Z" fill={c}/>:<circle cx="44" cy="14" r="12" fill="#cf7fa7"/>}</g>
+  :shape==='umbrella'?<g stroke={ink} strokeWidth="2"><path d="M6 29Q32-13 58 29Q49 23 40 29Q32 23 24 29Q15 23 6 29Z" fill={c}/><path d="M32 27v23q0 12 11 5" stroke={ink} strokeWidth="4" fill="none" strokeLinecap="round"/></g>
+  :shape==='camera'?<g stroke={ink} strokeWidth="2"><rect x="7" y="20" width="50" height="31" rx="6" fill={c}/><rect x="17" y="12" width="19" height="10" rx="3" fill={cream}/><circle cx="34" cy="35" r="11" fill="#406072"/><circle cx="34" cy="35" r="5" fill="#a3d3cf"/></g>
+  :shape==='book'?<g stroke={ink} strokeWidth="2"><rect x="15" y="9" width="36" height="46" rx="5" fill={c}/><rect x="19" y="14" width="28" height="33" rx="2" fill={cream}/><path d="M22 23h22M22 30h18M22 37h20" stroke="#a66c83" strokeWidth="2"/></g>
+  :shape==='tea'?<g stroke={ink} strokeWidth="2"><ellipse cx="30" cy="51" rx="24" ry="6" fill={cream}/><path d="M14 23H50L45 48H19Z" fill={c}/><circle cx="52" cy="33" r="8" fill="none" stroke={c} strokeWidth="5"/><path d="M24 17Q19 9 27 5M37 17Q32 9 40 5" fill="none"/></g>
+  :shape==='lantern'?<g stroke={ink} strokeWidth="2"><rect x="19" y="20" width="26" height="31" rx="4" fill="#ffda83"/><path d="M15 20L32 9L49 20Z" fill={c}/><rect x="15" y="49" width="34" height="8" rx="3" fill={c}/><circle cx="32" cy="8" r="5" fill="none"/></g>
+  :<g stroke={ink} strokeWidth="3" strokeLinecap="round" fill={c}><circle cx="32" cy="14" r="8"/><path d="M32 23V39M32 39L23 54M32 39L44 54" fill="none"/><path d={shape==='wave'?'M32 28L20 39M32 28L47 13':shape==='bow'?'M32 28L17 37M32 28L49 37':shape==='twirl'?'M32 28L14 22M32 28L50 22':shape==='point'?'M32 28L20 41M32 28L55 17':shape==='present'?'M32 28L13 20M32 28L51 20':shape==='sway'?'M32 28L15 35M32 28L48 12':shape==='cheer'?'M32 28L15 8M32 28L49 8':'M32 28L23 22M32 28L41 22'} fill="none"/>{shape==='twirl'&&<path d="M14 49Q32 58 50 49" stroke={c} strokeWidth="4" fill="none"/>}</g>}
  </svg>;
 }
 
@@ -53,7 +61,7 @@ function OutfitScene({items,reducedMotion,runway}:{items:string[];reducedMotion:
   <Suspense fallback={<div className="couture-portrait-fallback"><CritterPortrait items={items}/></div>}>
     <Scene items={items} reducedMotion={reducedMotion} spinning={runway}/>
   </Suspense>
-  <div className="couture-stage-caption"><span>{items[0]==='frog'?'MOCHI':items[0]==='raccoon'?'FIG':'PIP'}</span><span>Original 3D critter · drag to rotate</span></div>
+  <div className="couture-stage-caption"><span>{items[0]==='frog'?'MOCHI':items[0]==='raccoon'?'FIG':'PIP'}</span><span>Swipe or use turn buttons</span></div>
  </div>;
 }
 
@@ -67,6 +75,7 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
  const locked=state.locked.includes(username);
  const {settings,matchesKey,keyFor}=useArcadeControls();
  const [category,setCategory]=useState(0);
+ const [matchingOnly,setMatchingOnly]=useState(false);
  const [items,setItems]=useState<string[]>(blank);
  const [preview,setPreview]=useState('');
  const [submitted,setSubmitted]=useState(false);
@@ -84,13 +93,18 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
  const chosen=catalog.filter(x=>selected.includes(x.id));
  const cost=chosen.reduce((sum,i)=>sum+i.cost,0);
  const tagSet=new Set(chosen.flatMap(i=>i.tags));
- const hits=brief.tags.filter(t=>tagSet.has(t));
+ const hits=brief.tags.filter(t=>t===brief.signature_tag&&brief.signature_slot
+   ?chosen.some(i=>i.slot===brief.signature_slot&&i.tags.includes(t))
+   :tagSet.has(t));
+ const signatureCategory=categories.find(c=>c.id===brief.signature_slot);
  const pool=isVote?voteLooks:results;
  const currentLook=pool.find(l=>l.id===(preview||ownVote))||pool.find(l=>l.id!==ownID)||pool[0];
  const outfit=isDress?selected:currentLook?.items||blank;
- const options=catalog.filter(i=>i.slot===categories[category].id);
+ const matchesBrief=(i:Item)=>i.tags.some(t=>brief.tags.includes(t)&&(t!==brief.signature_tag||i.slot===brief.signature_slot));
+ const allOptions=catalog.filter(i=>i.slot===categories[category].id);
+ const options=allOptions.filter(i=>!matchingOnly||matchesBrief(i)||selected.includes(i.id)||i.cost===0);
  const [error,setError]=useState('');
- useEffect(()=>{setCategory(0);setItems(blank);setPreview('');setSubmitted(false);setError('')},[state.round,stage]);
+ useEffect(()=>{setCategory(0);setMatchingOnly(false);setItems(blank);setPreview('');setSubmitted(false);setError('')},[state.round,stage]);
  useEffect(()=>{if(locked)setSubmitted(false)},[locked]);
  useEffect(()=>{if(!submitted)return;const timeout=setTimeout(()=>setSubmitted(false),2000);return()=>clearTimeout(timeout)},[submitted]);
  const choose=(item:Item)=>{
@@ -121,19 +135,20 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
      <div className="couture-fashion-brand"><span className="couture-crest"><Crown size={22}/></span><div><span>THE BRIWORLD ATELIER</span><h2>Critter <em>Couture</em></h2></div></div>
      <div className="couture-round"><span>SHOW {state.round} / {state.total}</span><strong>{isDress?'STYLE':isVote?'VOTE':state.phase==='done'?'FINALE':'REVEAL'}</strong><span className="couture-countdown">{state.phase==='done'?'Complete':`${Math.max(0,timeRemaining)}s`}</span></div>
    </header>
-   <div className="couture-brief"><div><span className="couture-overline"><Sparkles size={14}/> TODAY'S FASHION BRIEF</span><h3>{brief.title}</h3><p>{brief.prompt}</p></div><div className="couture-targets">{brief.tags.map(tag=><span key={tag} className={isDress&&tagSet.has(tag)?'met':''}>{isDress&&tagSet.has(tag)?<Check size={14}/>:<Star size={12}/>} {tag}</span>)}</div></div>
+   <div className="couture-brief"><div><span className="couture-overline"><Sparkles size={14}/> TODAY'S FASHION BRIEF</span><h3>{brief.title}</h3><p>{brief.prompt}</p></div><div className="couture-targets">{brief.tags.map(tag=><span key={tag} className={isDress&&hits.includes(tag)?'met':''}>{isDress&&hits.includes(tag)?<Check size={14}/>:<Star size={12}/>} {tag}{tag===brief.signature_tag&&signatureCategory&&<small> · {signatureCategory.label}</small>}</span>)}</div>{signatureCategory&&<p className="couture-signature-tip"><Sparkles size={13}/> Signature style: match <strong>{brief.signature_tag}</strong> with your <strong>{signatureCategory.label.toLowerCase()}</strong>. Other slots don’t count toward this tag.</p>}</div>
    <div className={`couture-body ${isVote?'couture-vote-body':''}`}>
      <div className="couture-showcase">
        <OutfitScene items={outfit} reducedMotion={settings.reducedMotion} runway={!isDress}/>
-       {isDress&&<div className="couture-meter"><div><span className="couture-overline">BRIEF MATCHES</span><strong>{hits.length}<small> / {brief.tags.length}</small></strong></div><div className="couture-star-row">{brief.tags.map(t=><Star key={t} size={24} fill={tagSet.has(t)?'#e9bb78':'none'} stroke={tagSet.has(t)?'#e9bb78':'#9c798e'}/>)}</div><div className="couture-budget"><span><CircleDollarSign size={16}/> TOKENS</span><strong>{cost}<small> / {budget}</small></strong></div></div>}
+       {isDress&&<div className="couture-meter"><div><span className="couture-overline">BRIEF MATCHES</span><strong>{hits.length}<small> / {brief.tags.length}</small></strong></div><div className="couture-star-row">{brief.tags.map(t=><Star key={t} size={24} fill={hits.includes(t)?'#e9bb78':'none'} stroke={hits.includes(t)?'#e9bb78':'#9c798e'}/>)}</div><div className="couture-budget"><span><CircleDollarSign size={16}/> TOKENS</span><strong>{cost}<small> / {budget}</small></strong></div></div>}
        {isVote&&currentLook&&<div className="couture-stage-note"><span>Look {currentLook.id.split('-').slice(-1)[0]}</span><strong>{currentLook.id===ownID?'Your entry':currentLook.id===ownVote?'Your vote is locked':'Anonymous contender'}</strong></div>}
        {!isDress&&!isVote&&currentLook&&<div className="couture-stage-note"><span>{currentLook.author||'Runway'} </span><strong>+{currentLook.points||0} points</strong></div>}
      </div>
      <div className="couture-workspace">
        {isDress?<>
          <div className="couture-workspace-top"><span className="couture-overline">THE WARDROBE</span><strong>{budget-cost} tokens left</strong></div>
-         <nav className="couture-tabs" aria-label="Wardrobe categories">{categories.map((c,index)=><button key={c.id} type="button" aria-current={index===category?'page':undefined} onClick={()=>setCategory(index)}>{c.label}<span>{index+1}</span></button>)}</nav>
+         <nav className="couture-tabs" aria-label="Wardrobe categories">{categories.map((c,index)=><button key={c.id} type="button" aria-label={`${c.label} ${index+1}`} aria-current={index===category?'page':undefined} onClick={()=>setCategory(index)}>{c.label}<span>{c.id===brief.signature_slot?'★':index+1}</span></button>)}</nav>
          <div className="couture-category-header"><div><h3>{categories[category].label}</h3><p>{categories[category].hint}</p></div><button type="button" className="couture-reset" disabled={!selectable} onClick={()=>{setItems(blank);setError('')}} aria-label="Reset outfit"><RotateCcw size={17}/> Reset</button></div>
+         <div className="couture-filter"><span>{options.length} / {allOptions.length} pieces</span><button type="button" aria-pressed={matchingOnly} onClick={()=>setMatchingOnly(v=>!v)}><Sparkles size={14}/> {matchingOnly?'Show all pieces':'Brief picks only'}</button></div>
          <div className="couture-catalog" role="group" aria-label={categories[category].label+' options'}>
            {options.map((item,index)=>{
              const selectedItem=selected.includes(item.id);
@@ -150,7 +165,7 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
                  }
                }
              }}>
-             <span className="couture-icon" style={{'--item-color':item.color} as CSSProperties}><WardrobeIcon item={item}/>{selectedItem&&<span className="couture-item-check"><Check size={12}/></span>}</span><div><strong>{item.name}</strong><span className="couture-item-tags">{item.tags.length?item.tags.map(t=><span key={t} className={brief.tags.includes(t)?'target-tag':''}>{t}</span>):'Minimal'}</span></div><span className="couture-price">{item.cost===0?'FREE':`${item.cost}¢`}</span>
+             <span className="couture-icon" style={{'--item-color':item.color} as CSSProperties}><WardrobeIcon item={item}/>{selectedItem&&<span className="couture-item-check"><Check size={12}/></span>}</span><div><strong>{item.name}</strong><span className="couture-item-tags">{item.tags.length?item.tags.map(t=><span key={t} className={brief.tags.includes(t)&&(t!==brief.signature_tag||item.slot===brief.signature_slot)?'target-tag':''}>{t}</span>):'Minimal'}</span></div><span className="couture-price">{item.cost===0?'FREE':`${item.cost}¢`}</span>
              </button>
            })}
          </div>
@@ -165,9 +180,13 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
          <div className="couture-workspace-top"><span className="couture-overline">{state.phase==='done'?'FINAL LOOKS':'AFTER THE SHOW'}</span><strong>{solo?'Completion stars':'Audience results'}</strong></div>
          <h3>{solo?'Your style report':'The results are in'}</h3>
          {results.length===0&&<p className="couture-muted">No looks were submitted this round. On to the next show!</p>}
-         <div className="couture-results" aria-live="polite">{results.map((look,index)=><button key={look.id} type="button" className={`couture-result ${currentLook?.id===look.id?'selected':''}`} onClick={()=>setPreview(look.id)} aria-pressed={currentLook?.id===look.id}>
-           <span className="couture-result-rank">{index===0?<Crown size={22}/>:index+1}</span><span className="couture-result-portrait"><CritterPortrait items={look.items}/></span><span className="couture-result-info"><strong>{look.author}</strong><small>{(look.tags||[]).length} brief matches{!solo?` · ${look.votes||0} audience votes`:''}</small>{solo&&<span className="couture-result-stars">{[0,1,2].map(i=><Star size={14} key={i} fill={i<(look.stars||0)?'#e9bb78':'none'}/>)}</span>}</span><span className="couture-result-points">+{look.points||0}<small>pts</small></span>
-         </button>)}</div>
+         <div className="couture-results" aria-live="polite">{results.map(look=>{
+           const rank=1+results.filter(other=>(other.points||0)>(look.points||0)).length;
+           const tied=results.some(other=>other.id!==look.id&&(other.points||0)===(look.points||0));
+           const rankLabel=`${tied?'Tied for place':'Place'} ${rank}`;
+           return <button key={look.id} type="button" className={`couture-result ${currentLook?.id===look.id?'selected':''}`} onClick={()=>setPreview(look.id)} aria-pressed={currentLook?.id===look.id}>
+           <span className="couture-result-rank" aria-label={rankLabel} title={rankLabel}>{rank===1?<Crown size={22}/>:rank}{tied&&<small>Tie</small>}</span><span className="couture-result-portrait"><CritterPortrait items={look.items}/></span><span className="couture-result-info"><strong>{look.author}</strong><small>{(look.tags||[]).length} brief matches{!solo?` · ${look.votes||0} audience votes`:''}</small>{!solo&&<small>{look.objective||0} brief + {Math.max(0,(look.points||0)-(look.objective||0))} audience pts</small>}{solo&&<span className="couture-result-stars">{[0,1,2].map(i=><Star size={14} key={i} fill={i<(look.stars||0)?'#e9bb78':'none'}/>)}</span>}</span><span className="couture-result-points">+{look.points||0}<small>pts</small></span>
+         </button>})}</div>
        </>}
        {error&&<p className="couture-error" role="alert">{error}</p>}
        {state.phase==='playing'&&<div className="couture-footer">

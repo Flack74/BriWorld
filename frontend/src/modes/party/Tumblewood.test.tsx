@@ -37,3 +37,17 @@ test('keyboard movement respects bounds and supports interact key',()=>{
  fireEvent.keyDown(zone,{code:'KeyE',key:'e'});
  expect(send).toHaveBeenCalledWith({kind:'place',choice:'path',number:16});
 });
+
+test('quick-build sends a single touch placement before the authoritative receipt',()=>{
+ localStorage.removeItem('briworld.tumblewood.quickPlace');
+ const send=jest.fn(); render(<Tumblewood state={fixture()} username="Ranger" onAction={send} timeRemaining={60}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Plan'}));
+ const quick=screen.getByRole('button',{name:'Tap to build'});
+ if(quick.getAttribute('aria-pressed')!=='true')fireEvent.click(quick);
+ const tile=screen.getByRole('button',{name:'Meadow, row 4, tile 3'});
+ fireEvent.click(tile,{detail:1});fireEvent.click(tile,{detail:1});
+ expect(send).toHaveBeenCalledTimes(1);
+ expect(send).toHaveBeenCalledWith({kind:'place',choice:'path',number:17});
+ expect(tile).toHaveClass('tumblewood-tile-pending');
+ localStorage.removeItem('briworld.tumblewood.quickPlace');
+});

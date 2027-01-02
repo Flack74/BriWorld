@@ -4,17 +4,19 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
 var serviceIngredients = []string{"tomato", "cheese", "bread", "egg", "mushroom", "rice", "avocado", "carrot", "spinach", "pepper", "apple", "berry"}
-var serviceGuests = []string{"Pip the fox", "Momo the cat", "Biscuit the bear", "Dot the owl", "Fern the rabbit", "Noodle the otter", "Kiwi the frog", "Marshmallow the panda"}
+var serviceGuests = []string{"Pip the fox", "Momo the cat", "Biscuit the bear", "Dot the owl", "Fern the rabbit", "Noodle the otter", "Kiwi the frog", "Marshmallow the panda", "Saffron the mouse", "Pickles the turtle", "Mitten the lynx", "Waffle the alpaca", "Toast the hedgehog", "Poppy the parrot", "Mango the monkey", "Bramble the badger", "Bean the beaver", "Peaches the pig", "Sundae the seal", "Sunny the duck", "Bubbles the dolphin", "Roo the kangaroo", "Fig the squirrel", "Puddle the penguin", "Sprout the deer", "Penny the raccoon", "Pesto the gecko", "Muffin the sheep", "Taco the tapir", "Chai the goat", "Pebble the koala", "Cocoa the capybara"}
 var serviceStations = []string{"Pantry", "Grill", "Garden", "Bakery", "Prep", "Market", "Garnish", "Cold station"}
 
 type serviceTicket struct {
 	Guest   string   `json:"guest"`
+	Dish    string   `json:"dish"`
 	Station string   `json:"station"`
 	Recipe  []string `json:"recipe"`
 }
@@ -48,19 +50,22 @@ type serviceResult struct {
 }
 
 type roomService struct {
-	players                  []string
-	index                    map[string]int
-	rng                      *rand.Rand
-	round, total             int
-	phase, stage             string
-	scores                   map[string]int
-	tickets                  []serviceTicket
-	supplies                 [][]serviceSupply
-	calls                    []serviceCall
-	dispatch                 map[string][]serviceDelivery
-	plates                   map[string][]string
-	results                  []serviceResult
-	totalCorrect, totalWaste int
+	players                               []string
+	index                                 map[string]int
+	rng                                   *rand.Rand
+	waves                                 []serviceWave
+	pairOrder, tripleOrder, guestOrder    []int
+	pairCursor, tripleCursor, guestCursor int
+	round, total                          int
+	phase, stage                          string
+	scores                                map[string]int
+	tickets                               []serviceTicket
+	supplies                              [][]serviceSupply
+	calls                                 []serviceCall
+	dispatch                              map[string][]serviceDelivery
+	plates                                map[string][]string
+	results                               []serviceResult
+	totalCorrect, totalWaste              int
 }
 
 func NewRoomService(players []string, seed int64) (Engine, error) {
@@ -81,14 +86,27 @@ func NewRoomService(players []string, seed int64) (Engine, error) {
 		s.index[p] = i
 		s.scores[p] = 0
 	}
+	// Unique dishes and guests across the full four-wave match.
+	s.pairOrder = s.rng.Perm(len(servicePairMenu))
+	s.tripleOrder = s.rng.Perm(len(serviceTripleMenu))
+	s.guestOrder = s.rng.Perm(len(serviceGuests))
+	for _, pool := range [][]serviceWave{serviceOpeningWaves, serviceMidWaves, serviceDinnerWaves, serviceFinalWaves} {
+		s.waves = append(s.waves, pool[s.rng.Intn(len(pool))])
+	}
 	s.startWave()
 	return s, nil
 }
 
-// Every ticket is solvable: one portion begins in its owner's station and
-// the other in the next station. The shuffled third portion is a decoy.
+// Each recipe slot is distributed by a bijective chef permutation, so each
+// pantry receives exactly k legitimate portions and every station gets all k
+// ingredients if the crew coordinates. Each wave anchors one portion at home and at least one away, with
+// independently shuffled rotations over a randomized roster. This prevents
+// the two-player version becoming a trivial "send everything to teammate". Decoys cannot equal any
+// legitimate ingredient in the supplying pantry.
 func (s *roomService) startWave() {
 	n := len(s.players)
+	wave := s.waves[s.round-1]
+	k := wave.Portions
 	s.stage, s.phase = "dispatch", "playing"
 	s.tickets = make([]serviceTicket, n)
 	s.supplies = make([][]serviceSupply, n)
@@ -96,25 +114,74 @@ func (s *roomService) startWave() {
 	s.dispatch = map[string][]serviceDelivery{}
 	s.plates = map[string][]string{}
 	s.results = nil
-	guests := s.rng.Perm(len(serviceGuests))
 	for i := range s.players {
-		ingredients := s.rng.Perm(len(serviceIngredients))
-		s.tickets[i] = serviceTicket{serviceGuests[guests[i]], serviceStations[(i+s.round-1)%len(serviceStations)], []string{serviceIngredients[ingredients[0]], serviceIngredients[ingredients[1]]}}
-	}
-	for i := range s.players {
-		own, previous := s.tickets[i].Recipe[0], s.tickets[(i+n-1)%n].Recipe[1]
-		// The preceding ticket can request the same ingredient. Each supply
-		// remains a separate portion identified by its slot, not its name.
-		decoy := serviceIngredients[s.rng.Intn(len(serviceIngredients))]
-		for decoy == own || decoy == previous {
-			decoy = serviceIngredients[s.rng.Intn(len(serviceIngredients))]
+		var recipe serviceRecipe
+		if k == 2 {
+			recipe = servicePairMenu[s.pairOrder[s.pairCursor]]
+			s.pairCursor++
+		} else {
+			recipe = serviceTripleMenu[s.tripleOrder[s.tripleCursor]]
+			s.tripleCursor++
 		}
-		items := []string{own, previous, decoy}
+		guest := serviceGuests[s.guestOrder[s.guestCursor]]
+		s.guestCursor++
+		ingredients := append([]string(nil), recipe.Ingredients...)
+		s.rng.Shuffle(len(ingredients), func(a, b int) { ingredients[a], ingredients[b] = ingredients[b], ingredients[a] })
+		s.tickets[i] = serviceTicket{Guest: guest, Dish: recipe.Name, Station: serviceStations[(i+s.round-1)%len(serviceStations)], Recipe: ingredients}
+	}
+	assigned := make([][]string, n)
+	roster := s.rng.Perm(n)
+	homeSlot := s.rng.Intn(k)
+	awaySlot := (homeSlot + 1 + s.rng.Intn(k-1)) % k
+	for slot := 0; slot < k; slot++ {
+		// Reserve both a local and an away portion; any remaining recipe
+		// slot can be local or away, chosen independently.
+		shift := s.rng.Intn(n)
+		if slot == homeSlot {
+			shift = 0
+		} else if slot == awaySlot {
+			shift = 1 + s.rng.Intn(n-1)
+		}
+		for i, p := range roster {
+			source := roster[(i+shift)%n]
+			assigned[source] = append(assigned[source], s.tickets[p].Recipe[slot])
+		}
+	}
+	for i, legitimate := range assigned {
+		items := append([]string(nil), legitimate...)
+		for len(items) < k+wave.Decoys {
+			candidate := serviceIngredients[s.rng.Intn(len(serviceIngredients))]
+			if !serviceHas(items, candidate) {
+				items = append(items, candidate)
+			}
+		}
 		s.rng.Shuffle(len(items), func(a, b int) { items[a], items[b] = items[b], items[a] })
-		for j, ingredient := range items {
-			s.supplies[i] = append(s.supplies[i], serviceSupply{fmt.Sprintf("%d-%d", i, j), ingredient})
+		for j, name := range items {
+			s.supplies[i] = append(s.supplies[i], serviceSupply{fmt.Sprintf("%d-%d", i, j), name})
 		}
 	}
+}
+func serviceHas(items []string, ingredient string) bool {
+	for _, x := range items {
+		if x == ingredient {
+			return true
+		}
+	}
+	return false
+}
+func serviceRecipeMatches(plate, recipe []string) bool {
+	if len(plate) != len(recipe) {
+		return false
+	}
+	a, b := append([]string(nil), plate...), append([]string(nil), recipe...)
+	sort.Strings(a)
+	sort.Strings(b)
+	for i, v := range a {
+		if b[i] != v {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *roomService) deliveriesFor(player string) []serviceDelivery {
@@ -147,7 +214,7 @@ func (s *roomService) Act(player string, a Action) error {
 		}
 		switch a.Kind {
 		case "call":
-			if len(a.Choices) != 0 || (a.Choice != s.tickets[i].Recipe[0] && a.Choice != s.tickets[i].Recipe[1]) {
+			if len(a.Choices) != 0 || !serviceHas(s.tickets[i].Recipe, a.Choice) {
 				return errors.New("Call a legitimate ingredient from your ticket")
 			}
 			for _, c := range s.calls {
@@ -158,8 +225,8 @@ func (s *roomService) Act(player string, a Action) error {
 			s.calls = append(s.calls, serviceCall{s.tickets[i].Guest, player, a.Choice})
 			return nil
 		case "dispatch":
-			if a.Choice != "" || len(a.Choices) > 2 {
-				return errors.New("Send at most two portions")
+			if a.Choice != "" || len(a.Choices) > s.waves[s.round-1].Portions {
+				return errors.New("Too many portions sent")
 			}
 			chosen := []serviceDelivery{}
 			seen := map[string]bool{}
@@ -189,8 +256,8 @@ func (s *roomService) Act(player string, a Action) error {
 			return nil
 		}
 	case "plate":
-		if a.Kind != "plate" || a.Choice != "" || len(a.Choices) > 2 {
-			return errors.New("Plate up to two delivered portions")
+		if a.Kind != "plate" || a.Choice != "" || len(a.Choices) > len(s.tickets[i].Recipe) {
+			return errors.New("Too many portions plated")
 		}
 		if _, ok := s.plates[player]; ok {
 			return errors.New("Plate already served")
@@ -248,10 +315,10 @@ func (s *roomService) Advance() {
 				}
 			}
 			r := s.tickets[i].Recipe
-			correct := len(plate) == 2 && ((plate[0] == r[0] && plate[1] == r[1]) || (plate[0] == r[1] && plate[1] == r[0]))
+			correct := serviceRecipeMatches(plate, r)
 			waste := len(delivered)
 			if correct {
-				waste -= 2
+				waste -= len(r)
 				teamCorrect++
 			}
 			s.totalWaste += waste
@@ -282,7 +349,7 @@ func (s *roomService) Advance() {
 
 func (s *roomService) Snapshot(viewer string) Snapshot {
 	d := map[string]any{
-		"stage": s.stage, "players": append([]string(nil), s.players...),
+		"stage": s.stage, "wave_name": s.waves[s.round-1].Name, "wave_detail": s.waves[s.round-1].Detail, "portion_count": s.waves[s.round-1].Portions, "players": append([]string(nil), s.players...),
 		"calls": append([]serviceCall{}, s.calls...), "total_correct": s.totalCorrect, "total_waste": s.totalWaste,
 	}
 	stations := []string{}
@@ -327,7 +394,7 @@ func (s *roomService) Snapshot(viewer string) Snapshot {
 	for _, p := range s.players {
 		score[p] = s.scores[p]
 	}
-	return Snapshot{Round: s.round, Total: s.total, Phase: s.phase, Title: "Room Service", Instruction: "Call your ingredients, send two portions to the right chefs, and plate your guest’s exact order.", Scores: score, Locked: locked, Data: d}
+	return Snapshot{Round: s.round, Total: s.total, Phase: s.phase, Title: "Room Service", Instruction: "Call your ingredients, send the requested number of portions to the right chefs, and plate your guest’s exact order.", Scores: score, Locked: locked, Data: d}
 }
 
 func (s *roomService) Duration() time.Duration {
@@ -338,7 +405,7 @@ func (s *roomService) Duration() time.Duration {
 		return 12 * time.Second
 	}
 	if s.stage == "dispatch" {
-		return 45 * time.Second
+		return time.Duration(45+(s.waves[s.round-1].Portions-2)*15+s.waves[s.round-1].Decoys*3) * time.Second
 	}
-	return 25 * time.Second
+	return time.Duration(25+(s.waves[s.round-1].Portions-2)*10) * time.Second
 }

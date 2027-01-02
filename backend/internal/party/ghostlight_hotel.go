@@ -16,11 +16,16 @@ type hotelProp struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Cell int    `json:"cell"`
+	Tint string `json:"tint"`
 }
 type hotelRequest struct {
 	Prop   string `json:"prop"`
 	Name   string `json:"name"`
 	Target int    `json:"target"`
+	Via    *int   `json:"via,omitempty"`
+	Guest  string `json:"guest"`
+	Brief  string `json:"brief"`
+	Tint   string `json:"tint"`
 }
 type hotelPlan struct {
 	Kind string `json:"kind"`
@@ -62,6 +67,10 @@ type ghostlightHotel struct {
 	acted        map[string]bool
 	fulfilled    int
 	caught       bool
+	themes       []hotelTheme
+	theme        hotelTheme
+	variants     map[string][]hotelVariant
+	alibis       map[string]string
 }
 
 var hotelPropList = []hotelProp{
@@ -103,6 +112,14 @@ func NewGhostlightHotel(players []string, seed int64) (Engine, error) {
 	e := &ghostlightHotel{players: append([]string(nil), players...), rng: rng, scores: scores}
 	e.pranksters = append([]string(nil), players...)
 	rng.Shuffle(len(e.pranksters), func(i, j int) { e.pranksters[i], e.pranksters[j] = e.pranksters[j], e.pranksters[i] })
+	e.themes = append([]hotelTheme(nil), hotelThemes...)
+	rng.Shuffle(len(e.themes), func(i, j int) { e.themes[i], e.themes[j] = e.themes[j], e.themes[i] })
+	e.variants = map[string][]hotelVariant{}
+	for _, p := range hotelPropList {
+		variants := append([]hotelVariant(nil), hotelVariants[p.ID]...)
+		rng.Shuffle(len(variants), func(i, j int) { variants[i], variants[j] = variants[j], variants[i] })
+		e.variants[p.ID] = variants
+	}
 	e.newShift()
 	return e, nil
 }
@@ -115,7 +132,13 @@ func (e *ghostlightHotel) newShift() {
 	e.pranked = false
 	e.caught = false
 	e.fulfilled = 0
+	e.theme = e.themes[e.round-1]
 	e.props = append([]hotelProp(nil), hotelPropList...)
+	for i, p := range e.props {
+		v := e.variants[p.ID][e.round-1]
+		e.props[i].Name = v.Name
+		e.props[i].Tint = v.Tint
+	}
 	e.rng.Shuffle(len(e.props), func(i, j int) { e.props[i], e.props[j] = e.props[j], e.props[i] })
 	e.requests = map[string]hotelRequest{}
 	e.plans = map[string]hotelPlan{}
@@ -124,37 +147,71 @@ func (e *ghostlightHotel) newShift() {
 	e.privateNotes = map[string]string{}
 	e.shared = map[string]bool{}
 	e.reports = []hotelReport{}
-	e.log = []string{"The night bell rings. A fresh collection of guest requests arrives."}
+	e.log = []string{e.theme.Brief}
 	e.results = []hotelResult{}
 	e.acted = map[string]bool{}
-	// Pair cells into adjacent start/target positions, guaranteeing each request is initially solvable in one move.
-	// Vary orientation and lane ordering so room layouts change from game to game.
-	pairs := [][2]int{}
-	vertical := e.rng.Intn(2) == 0
-	for a := 0; a < hotelSize; a++ {
-		for b := 0; b < hotelSize; b += 2 {
-			first, second := a*hotelSize+b, a*hotelSize+b+1
-			if vertical {
-				first, second = b*hotelSize+a, (b+1)*hotelSize+a
-			}
-			if e.rng.Intn(2) == 0 {
-				first, second = second, first
-			}
-			pairs = append(pairs, [2]int{first, second})
+	// Request routes are independent of roster and public props ordering.
+	count := len(e.players) - 1
+	long := e.round
+	if long > 8-count {
+		long = 8 - count
+	}
+	routes, ok := hotelRoutes(e.rng, count, long)
+	if !ok {
+		routes, ok = hotelRoutes(e.rng, count, 0)
+	}
+	if !ok { // Guaranteed fallback: disjoint horizontal dominoes.
+		routes = nil
+		for i := 0; i < count; i++ {
+			routes = append(routes, []int{2 * i, 2*i + 1})
 		}
 	}
-	e.rng.Shuffle(len(pairs), func(i, j int) { pairs[i], pairs[j] = pairs[j], pairs[i] })
-	for i := range e.props {
-		e.props[i].Cell = pairs[i][0]
-	}
-	idx := 0
+	e.rng.Shuffle(len(routes), func(i, j int) { routes[i], routes[j] = routes[j], routes[i] })
+	staff := []string{}
 	for _, p := range e.players {
 		if p != e.prankster {
-			prop := e.props[idx]
-			e.requests[p] = hotelRequest{prop.ID, prop.Name, pairs[idx][1]}
-			idx++
+			staff = append(staff, p)
 		}
 	}
+	e.rng.Shuffle(len(staff), func(i, j int) { staff[i], staff[j] = staff[j], staff[i] })
+	used := map[int]bool{}
+	for idx, p := range staff {
+		route := routes[idx]
+		for _, cell := range route {
+			used[cell] = true
+		}
+		prop := e.props[idx]
+		e.props[idx].Cell = route[0]
+		req := hotelRequest{Prop: prop.ID, Name: prop.Name, Target: route[len(route)-1], Guest: e.theme.Guest, Brief: e.theme.Request, Tint: prop.Tint}
+		if len(route) == 3 {
+			via := route[1]
+			req.Via = &via
+		}
+		e.requests[p] = req
+	}
+	empty := []int{}
+	for cell := 0; cell < 16; cell++ {
+		if !used[cell] {
+			empty = append(empty, cell)
+		}
+	}
+	e.rng.Shuffle(len(empty), func(i, j int) { empty[i], empty[j] = empty[j], empty[i] })
+	for i := count; i < len(e.props); i++ {
+		e.props[i].Cell = empty[i-count]
+	}
+	// Sort only after private assignment. Public prop order conveys no request or role information.
+	sort.Slice(e.props, func(i, j int) bool { return e.props[i].ID < e.props[j].ID })
+	// Each honest report clears a different honest bellhop, no self-alibis.
+	// The prankster's truthful-looking report clears a duplicate honest bellhop.
+	e.alibis = map[string]string{}
+	alibiOrder := append([]string(nil), staff...)
+	// Randomly permute staff, then a nonzero rotation produces a derangement.
+	e.rng.Shuffle(len(alibiOrder), func(i, j int) { alibiOrder[i], alibiOrder[j] = alibiOrder[j], alibiOrder[i] })
+	shift := 1 + e.rng.Intn(len(alibiOrder)-1)
+	for i, p := range alibiOrder {
+		e.alibis[p] = alibiOrder[(i+shift)%len(alibiOrder)]
+	}
+	e.alibis[e.prankster] = alibiOrder[e.rng.Intn(len(alibiOrder))]
 }
 func (e *ghostlightHotel) propIndex(id string) int {
 	for i, p := range e.props {
@@ -182,23 +239,9 @@ func (e *ghostlightHotel) fulfilledRequests() int {
 	return count
 }
 func (e *ghostlightHotel) inspectionNote(player string, cell int) string {
-	// Narrow suspects with a valid staff log; multiple reports can clear different staff.
-	others := []string{}
-	for _, p := range e.players {
-		if p != e.prankster && p != player {
-			others = append(others, p)
-		}
-	}
-	index := 0
-	for i, p := range e.players {
-		if p == player {
-			index = i
-		}
-	}
-	if len(others) > 0 {
-		return fmt.Sprintf("Hallway %s log clears %s for the midnight disturbance.", hotelCellName(cell), others[index%len(others)])
-	}
-	return fmt.Sprintf("Hallway %s camera is fogged.", hotelCellName(cell))
+	// Every genuine report can contribute to the one remaining suspect;
+	// no station or report format reveals the hidden role.
+	return fmt.Sprintf("Hallway %s: ", hotelCellName(cell)) + fmt.Sprintf(e.theme.Alibi, e.alibis[player])
 }
 func (e *ghostlightHotel) Snapshot(viewer string) Snapshot {
 	scores := map[string]int{}
@@ -210,7 +253,7 @@ func (e *ghostlightHotel) Snapshot(viewer string) Snapshot {
 		}
 	}
 	data := map[string]any{
-		"stage": e.stage, "turn": e.turn, "turn_total": hotelTurns, "size": hotelSize,
+		"stage": e.stage, "night_title": e.theme.Title, "night_brief": e.theme.Brief, "turn": e.turn, "turn_total": hotelTurns, "size": hotelSize,
 		"players": append([]string{}, e.players...), "props": append([]hotelProp{}, e.props...),
 		"fulfilled": e.fulfilledRequests(), "request_total": len(e.requests), "log": append([]string{}, e.log...),
 		"reports": append([]hotelReport{}, e.reports...),

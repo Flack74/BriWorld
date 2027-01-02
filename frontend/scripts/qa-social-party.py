@@ -15,62 +15,104 @@ def _wait_round(page, current, total, timeout=22000):
     header = page.locator(".bw-arena-round strong").filter(has_text=re.compile(rf"^\s*{current}\s*/\s*{total}\s*$"))
     header.wait_for(state="visible", timeout=timeout)
 
+def _route_solver(supplies,orders,k):
+    """Independent max-flow over visible private tickets and pantry portions."""
+    from collections import defaultdict,deque
+    graph=defaultdict(dict)
+    start=("start",);finish=("finish",)
+    def edge(a,b,c):graph[a][b]=c;graph[b].setdefault(a,0)
+    for chef,items in supplies.items():
+        pantry=("pantry",chef);edge(start,pantry,k)
+        for unit,ingredient in enumerate(items):
+            u=("unit",chef,unit);edge(pantry,u,1)
+            for target,recipe in orders.items():
+                for slot,need in enumerate(recipe):
+                    if ingredient==need:edge(u,("need",target,slot),1)
+    for target,recipe in orders.items():
+        for slot in range(len(recipe)):edge(("need",target,slot),finish,1)
+    flow=0
+    while True:
+        prev={start:None};q=deque([start])
+        while q and finish not in prev:
+            a=q.popleft()
+            for b,c in graph[a].items():
+                if c and b not in prev:prev[b]=a;q.append(b)
+        if finish not in prev:break
+        b=finish
+        while prev[b] is not None:
+            a=prev[b];graph[a][b]-=1;graph[b][a]+=1;b=a
+        flow+=1
+    assert flow==len(orders)*k,(flow,len(orders)*k)
+    routes={chef:[] for chef in supplies}
+    for chef,items in supplies.items():
+        for unit in range(len(items)):
+            for dest in graph[("unit",chef,unit)]:
+                if dest[0]=="need" and graph[dest][("unit",chef,unit)]:
+                    routes[chef].append((unit,dest[1]))
+    return routes
+
+def _shot(page,name):
+    page.evaluate("()=>{document.activeElement?.blur();document.querySelector('.bw-arena-scroll').scrollTop=0}")
+    page.screenshot(path=os.path.join(os.environ.get("QA_OUT","/tmp/briworld-qa-results"),name+".png"),animations="allow")
+
 def play_room_service(pages,capture):
-    """Drive every service wave, using actual private ingredient tickets."""
+    """Drive a full match, including two- and three-portion waves."""
     assert len(pages)>=2
     for p in pages:_visible(p,'.rs-stage')
     total=_round_total(pages[0])
     played=1 if os.environ.get("QA_SOCIAL_CAPTURE_ONLY")=="1" else total
+    seen_dishes=set();seen_guests=set();summary=[]
     for wave in range(1,played+1):
-        by_index={}
-        orders={}
+        by_index={};orders={};supplies={}
         for p in pages:
-            _visible(p,'.rs-supply select',22000)
+            _visible(p,'.rs-supply',22000)
             _wait_round(p,wave,total)
             select=p.locator('.rs-supply select').first
             own_idx=int(select.locator('option').filter(has_text='Your counter').get_attribute('value'))
             by_index[own_idx]=p
             orders[own_idx]=p.locator('.rs-recipe-item strong').all_inner_texts()
-            assert len(orders[own_idx])==2
+            supplies[own_idx]=p.locator('.rs-supply-controls>span').all_inner_texts()
+            dish=p.locator('.rs-ticket h3').inner_text()
+            guest=p.locator('.rs-ticket p').inner_text().split(' · ')[0]
+            assert dish not in seen_dishes and guest not in seen_guests
+            seen_dishes.add(dish);seen_guests.add(guest)
+        k=2 if wave<3 else 3
+        assert all(len(order)==k for order in orders.values())
         assert len(by_index)==len(pages)
-        for i,p in by_index.items():
-            # Calls are public, but every requested ingredient is validated
-            # against the owner's private ticket on the server.
+        routes=_route_solver(supplies,orders,k)
+        for p in by_index.values():
             for btn in p.locator('.rs-recipe-item button').all():btn.click()
         for i,p in by_index.items():
-            targets=[i,(i+len(pages)-1)%len(pages)]
-            desired=[orders[i][0],orders[targets[1]][1]]
-            used=set()
-            supplies=p.locator('.rs-supply').all()
-            for ingredient,target in zip(desired,targets):
-                matching=None
-                for j,s in enumerate(supplies):
-                    if j not in used and s.locator('label > span').inner_text()==ingredient:
-                        matching=(j,s)
-                        break
-                assert matching is not None, f"No matching stock for {ingredient}"
-                used.add(matching[0]);matching[1].locator('select').select_option(str(target))
-        if wave==1:
-            by_index[0].evaluate("()=>{document.activeElement?.blur();document.querySelector('.bw-arena-scroll').scrollTop=0}")
-            capture(by_index[0],"room-service-dispatch")
-        for p in by_index.values():
-            p.get_by_role('button',name=re.compile('Send two portions')).click()
+            units=p.locator('.rs-supply').all()
+            assert len(routes[i])==k
+            for unit,target in routes[i]:
+                supply=units[unit]
+                if supply.locator('.rs-touch-route').is_visible():
+                    supply.locator('.rs-touch-route').click()
+                    supply.locator('.rs-route-picker button').nth(target+1).click()
+                else:supply.locator('select').select_option(str(target))
+        if wave in (1,3):
+            _shot(pages[0],f"room-service-dispatch-wave-{wave}")
+            _shot(pages[-1],f"room-service-native-phone-wave-{wave}")
+        for p in by_index.values():p.get_by_role('button',name=re.compile(r'Send (two|three) portions')).click()
         for p in pages:
             _visible(p,'.rs-delivery',16000)
             delivered=p.locator('.rs-delivery').all()
-            assert len(delivered)==2, f"Expected two delivered portions, got {len(delivered)}"
+            assert len(delivered)==k, f"Expected {k} delivered portions, got {len(delivered)}"
             for btn in delivered:btn.click()
-            assert p.locator('.rs-delivery[aria-pressed="true"]').count()==2
-        if wave==1:capture(by_index[0],"room-service-plating")
-        for p in pages:
-            p.get_by_role('button',name=re.compile('Serve plate')).click()
+            assert p.locator('.rs-delivery[aria-pressed="true"]').count()==k
+        if wave==3:_shot(pages[0],"room-service-three-portion-plate")
+        for p in pages:p.get_by_role('button',name=re.compile('Serve plate')).click()
         for p in pages:
             _visible(p,'.rs-result',18000)
             assert p.locator('.rs-result-ok').count()==len(pages)
             assert p.locator('.rs-results-grid').get_by_text('+100',exact=True).count()==len(pages)
             assert p.get_by_text(f"{wave*len(pages)} correct plates across the game · 0 wasted portions",exact=True).is_visible()
-        if wave==1 or wave==total:capture(by_index[0],f"room-service-reveal-{wave}")
-    return {"mode":"ROOM_SERVICE","waves":played,"configured_waves":total,"players":len(pages),"correct_plates":played*len(pages),"waste":0,"points_per_player":played*100}
+        summary.append({"wave":wave,"portions":k,"theme":pages[0].locator('.rs-wave-brief strong').inner_text()})
+    # Final reveal remains visible after match completion; do costly multi-size
+    # reflows only now so illustration captures do not burn active timers.
+    capture(pages[0],"room-service-finale")
+    return {"mode":"ROOM_SERVICE","waves":played,"configured_waves":total,"players":len(pages),"correct_plates":played*len(pages),"waste":0,"points_per_player":played*100,"distinct_dishes":len(seen_dishes),"distinct_guests":len(seen_guests),"wave_types":summary}
 
 def play_court_of_nonsense(pages,capture):
     """Drive each case, read the revealed evidence and vote through the real UI."""
@@ -78,6 +120,7 @@ def play_court_of_nonsense(pages,capture):
     for p in pages:_visible(p,'.cn-stage')
     total=_round_total(pages[0])
     played=1 if os.environ.get("QA_SOCIAL_CAPTURE_ONLY")=="1" else total
+    visited=set()
     for case in range(1,played+1):
         advocates=[]
         jury=[]
@@ -91,6 +134,7 @@ def play_court_of_nonsense(pages,capture):
                 if len(advocates)==1:p.get_by_role("textbox",name="Your own closing line").fill("Your Honor, the exhibits deserve a parade!")
             else:jury.append(p)
         assert len(advocates)==2 and len(jury)==len(pages)-2
+        case_title=pages[0].locator(".cn-case h3").inner_text();assert case_title not in visited;visited.add(case_title)
         def submit_arguments():
             for p in advocates:p.get_by_role('button',name=re.compile('Submit argument')).click(timeout=8000)
             for p in pages:
@@ -101,13 +145,8 @@ def play_court_of_nonsense(pages,capture):
                 assert p.locator('.cn-statement-title strong').all_inner_texts()==['Counsel A','Counsel B']
                 p.locator('.cn-votes button').first.click(timeout=8000)
                 p.locator('.cn-reasons button').nth(1).click(timeout=8000)
-        if case==1:
-            advocates[0].evaluate("()=>{document.activeElement?.blur();document.querySelector('.bw-arena-scroll').scrollTop=0}")
-            # The real timer keeps running. Submit as soon as the still/reflow
-            # capture is finished, before collecting animation frames.
-            capture(advocates[0],"court-of-nonsense-argument",submit_arguments)
-        else:
-            submit_arguments()
+        if case==1:_shot(advocates[0],"court-of-nonsense-argument")
+        submit_arguments()
         def submit_and_assert_verdict():
             for p in jury:p.get_by_role('button',name=re.compile('Lock verdict')).click(timeout=8000)
             for p in pages:
@@ -122,11 +161,7 @@ def play_court_of_nonsense(pages,capture):
                 juror.evaluate("()=>{document.activeElement?.blur();document.querySelector('.bw-arena-scroll').scrollTop=0}")
                 path=os.path.join(os.environ.get("QA_OUT","/tmp/briworld-qa-results"),f"court_of_nonsense-verdict-{case}-immediate.png")
                 juror.screenshot(path=path,animations="allow")
-        if case==1:
-            capture(jury[0],"court-of-nonsense-jury",submit_and_assert_verdict)
-        else:
-            submit_and_assert_verdict()
-        if case==played and case!=1:
-            if jury[0].locator('.cn-result-list').count():
-                capture(jury[0],f"court-of-nonsense-verdict-{case}")
-    return {"mode":"COURT_OF_NONSENSE","cases":played,"configured_cases":total,"players":len(pages),"jury_votes_per_case":len(pages)-2,"advocate_rotation":"complete" if played==total else "preview only"}
+        if case==1:_shot(jury[0],"court-of-nonsense-jury")
+        submit_and_assert_verdict()
+    capture(pages[0],"court-of-nonsense-finale")
+    return {"mode":"COURT_OF_NONSENSE","cases":played,"configured_cases":total,"players":len(pages),"jury_votes_per_case":len(pages)-2,"advocate_rotation":"complete" if played==total else "preview only","distinct_cases":len(visited)}

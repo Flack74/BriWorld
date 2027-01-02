@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export type HotelProp = { id:string; name:string; cell:number };
+export type HotelProp = { id:string; name:string; cell:number; tint?:string };
 export interface HotelSceneProps {
   props:HotelProp[];
   cursor:number;
   selectedCell:number|null;
   targetCell:number|null;
   requestCell:number|null;
+  viaCell?:number|null;
   validCells:number[];
   reducedMotion:boolean;
   disabled:boolean;
@@ -18,8 +19,8 @@ export interface HotelSceneProps {
 export const cellLabel=(cell:number)=>String.fromCharCode(65+Math.floor(cell/4))+(1+cell%4);
 const coords=(cell:number)=>new THREE.Vector3((cell%4-1.5)*1.18,0,(Math.floor(cell/4)-1.5)*1.18);
 const colorMap: Record<string,string>={lamp:'#f7c467',tea:'#a5e4df',bag:'#bf986f',key:'#f9ce7a',flowers:'#d6a0e8',clock:'#c88169',parcel:'#abcabb',bell:'#e7bb64'};
-export function HotelPropIcon({id,className}:{id:string;className?:string}) {
- const gold='#efc477',edge='#483a3e',wash=colorMap[id]??'#d6b9e7';
+export function HotelPropIcon({id,tint,className}:{id:string;tint?:string;className?:string}) {
+ const gold=tint??'#efc477',edge='#483a3e',wash=tint??colorMap[id]??'#d6b9e7';
  return <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
   <ellipse cx="32" cy="56" rx="23" ry="5" fill="#17233444"/>
   {id==='lamp'?<><path d="M20 12h24l5 7-5 8v22H20V27l-5-8Z" fill={gold} stroke={edge} strokeWidth="1.8"/><path d="M25 25h14v20H25z" fill="#fff2b0"/><path d="M21 23h22M20 48h24" stroke="#936244" strokeWidth="4"/><path d="M26 12v-3q6-9 12 0v3" stroke={gold} strokeWidth="3" fill="none"/></>:
@@ -51,8 +52,8 @@ function rod(a:THREE.Vector3,b:THREE.Vector3,r:number,m:THREE.Material){
  m1.position.copy(a.clone().add(b).multiplyScalar(.5));m1.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());return m1;
 }
 
-function propModel(id:string){
- const g=new THREE.Group(), brass=standard('#d6a252',.34,.5), dark=standard('#4b313d'), ivory=standard('#e6d8ba',.35), teal=standard('#8dbdbb',.34), rose=standard('#ab5772',.68);
+function propModel(id:string,tint?:string){
+ const g=new THREE.Group(), brass=standard(tint??'#d6a252',.34,.5), dark=standard('#4b313d'), ivory=standard('#e6d8ba',.35), teal=standard(tint??'#8dbdbb',.34), rose=standard('#ab5772',.68);
  if(id==='lamp'){
   const light=new THREE.MeshStandardMaterial({color:'#ffe29d',emissive:'#f5ad39',emissiveIntensity:.65,roughness:.4});
   g.add(cylinder(.26,.32,.10,brass,0,.06),cylinder(.16,.25,.12,brass,0,.48),cylinder(.17,.17,.35,light,0,.27));
@@ -65,7 +66,7 @@ function propModel(id:string){
   const handle=torus(.13,.035,teal,-.30,.24,0);g.add(handle);
   g.add(cylinder(.084,.06,.11,ivory,.19,.095,.14));
  }else if(id==='bag'){
-  const leather=standard('#926447'),strap=standard('#684536');
+  const leather=standard(tint??'#926447'),strap=standard('#684536');
   g.add(cube(.46,.36,.25,leather,0,.19),cube(.46,.10,.27,strap,0,.34),cube(.05,.34,.26,brass,-.16,.19),cube(.05,.34,.26,brass,.16,.19));
   g.add(cube(.07,.07,.028,brass,0,.25,.155));const handle=torus(.10,.026,strap,0,.40,0);handle.scale.y=.7;g.add(handle);
  }else if(id==='key'){
@@ -73,10 +74,10 @@ function propModel(id:string){
   g.add(cube(.37,.08,.08,brass,.13,.11,0),cube(.05,.08,.12,brass,.22,.11,.09),cube(.07,.08,.17,brass,.32,.11,.10));
  }else if(id==='flowers'){
   g.add(cylinder(.18,.12,.27,teal,0,.145),cylinder(.19,.19,.045,brass,0,.285));
-  const stem=standard('#579783'), petal=[standard('#d696cb'),standard('#f0c877'),standard('#b79dd8')];
+  const stem=standard('#579783'), petal=[standard(tint??'#d696cb'),standard('#f0c877'),standard(tint??'#b79dd8')];
   for(let i=0;i<3;i++){const x=(i-1)*.16,y=.51+(i%2)*.06,z=i%2*.06;g.add(rod(new THREE.Vector3(0,.28,0),new THREE.Vector3(x,y,z),.019,stem));for(let j=0;j<5;j++){const a=j*Math.PI*2/5;g.add(sphere(.075,petal[i],x+.073*Math.cos(a),y+.06*Math.sin(a),z,.8,1,.7))}g.add(sphere(.046,brass,x,y,z+.055))}
  }else if(id==='clock'){
-  const wood=standard('#995b54'),face=cylinder(.18,.18,.06,ivory,0,.34,.09);face.rotation.x=Math.PI/2;
+  const wood=standard(tint??'#995b54'),face=cylinder(.18,.18,.06,ivory,0,.34,.09);face.rotation.x=Math.PI/2;
   g.add(cube(.42,.42,.20,wood,0,.225),sphere(.21,wood,0,.44,0,1,.95,.52),face);
   const rim=torus(.18,.023,brass,0,.34,.13);g.add(rim,cube(.025,.13,.03,dark,0,.39,.147),cube(.10,.025,.03,dark,.04,.34,.147),cube(.48,.065,.25,brass,0,.04));
  }else if(id==='parcel'){
@@ -95,8 +96,8 @@ function disposeTree(object:THREE.Object3D){
  geometries.forEach(x=>x.dispose());materials.forEach(x=>x.dispose());
 }
 
-function FlatBoard({props,cursor,selectedCell,targetCell,requestCell,validCells,disabled,onCell,onFocusCell}:HotelSceneProps) {
- return <div className="gh-flat-grid" role="group" aria-label="Hotel floor tiles">{Array.from({length:16},(_,i)=>{const prop=props.find(p=>p.cell===i);return <button type="button" key={i} data-cell={i} className={['gh-flat-cell',cursor===i?'gh-cursor':'',selectedCell===i||targetCell===i?'gh-chosen':'',requestCell===i?'gh-destination':'',validCells.includes(i)?'gh-valid':''].join(' ')} disabled={disabled} onFocus={()=>onFocusCell(i)} onClick={()=>onCell(i)} aria-label={cellLabel(i)+' '+(prop?.name??'empty')+(requestCell===i?' target':'')} aria-pressed={selectedCell===i||targetCell===i}><span>{cellLabel(i)}</span>{prop?<HotelPropIcon id={prop.id}/>:<span className="gh-empty-tile">·</span>}<small>{prop?.name??(requestCell===i?'Deliver here':'Empty')}</small></button>})}</div>;
+function FlatBoard({props,cursor,selectedCell,targetCell,requestCell,viaCell,validCells,disabled,onCell,onFocusCell}:HotelSceneProps) {
+ return <div className="gh-flat-grid" role="group" aria-label="Hotel floor tiles">{Array.from({length:16},(_,i)=>{const prop=props.find(p=>p.cell===i);return <button type="button" key={i} data-cell={i} className={['gh-flat-cell',cursor===i?'gh-cursor':'',selectedCell===i||targetCell===i?'gh-chosen':'',requestCell===i?'gh-destination':'',viaCell===i?'gh-via':'',validCells.includes(i)?'gh-valid':''].join(' ')} disabled={disabled} onFocus={()=>onFocusCell(i)} onClick={()=>onCell(i)} aria-label={cellLabel(i)+' '+(prop?.name??'empty')+(requestCell===i?' target':'')} aria-pressed={selectedCell===i||targetCell===i}><span>{cellLabel(i)}</span>{prop?<HotelPropIcon id={prop.id} tint={prop.tint}/>:<span className="gh-empty-tile">·</span>}<small>{prop?.name??(requestCell===i?'Deliver here':viaCell===i?'Route stop':'Empty')}</small></button>})}</div>;
 }
 
 export default function GhostlightHotelScene(props:HotelSceneProps) {
@@ -116,7 +117,8 @@ export default function GhostlightHotelScene(props:HotelSceneProps) {
   if(!el||flat||failed||!supported)return;
   let renderer:THREE.WebGLRenderer;
   try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'low-power'});}catch{setFailed(true);return;}
-  renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+  const coarse=window.matchMedia('(pointer: coarse)').matches;
+  renderer.setPixelRatio(Math.min(coarse?1.3:1.75,window.devicePixelRatio||1));
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   // The hotel is mostly static; refresh its shadow map only for actual prop
   // moves/model loads, not for decorative idle motion on every frame.
@@ -129,7 +131,7 @@ export default function GhostlightHotelScene(props:HotelSceneProps) {
   camera.position.set(6.45,7.0,8.4);camera.lookAt(0,.35,0);
   scene.add(new THREE.HemisphereLight('#d8bdf8','#56445f',2.1));
   const key=new THREE.DirectionalLight('#ffd4a0',3);key.position.set(-2,7,5);key.castShadow=true;
-  key.shadow.mapSize.set(1024,1024);key.shadow.camera.left=-5;key.shadow.camera.right=5;key.shadow.camera.top=5;key.shadow.camera.bottom=-5;key.shadow.bias=-.0003;key.shadow.normalBias=.015;scene.add(key);
+  key.shadow.mapSize.set(coarse?512:1024,coarse?512:1024);key.shadow.camera.left=-5;key.shadow.camera.right=5;key.shadow.camera.top=5;key.shadow.camera.bottom=-5;key.shadow.bias=-.0003;key.shadow.normalBias=.015;scene.add(key);
   const fill=new THREE.DirectionalLight('#8da4e8',1.1);fill.position.set(5,4,-5);scene.add(fill);
   // Original cutaway hotel architecture: carved plinth, copper inlay, checkerboard tiles and two arched back walls.
   const wood=standard('#452e49'),trim=standard('#c49462',.38,.35),border=standard('#72506b'),wall=standard('#6f4c72'),plaster=standard('#846282'),windowMat=standard('#5062a6',.35),night=standard('#29395d',.36);
@@ -188,7 +190,7 @@ export default function GhostlightHotelScene(props:HotelSceneProps) {
   // Mesh picking makes the whole miniature floor/prop interactive rather
   // than forcing players to hit a small overlaid coordinate badge.
   const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();
-  const pick=(event:MouseEvent)=>{
+  const pick=(event:PointerEvent)=>{
     const current=latest.current;if(current.disabled)return;
     const r=renderer.domElement.getBoundingClientRect();if(!r.width||!r.height)return;
     pointer.set((event.clientX-r.left)/r.width*2-1,1-(event.clientY-r.top)/r.height*2);
@@ -205,19 +207,24 @@ export default function GhostlightHotelScene(props:HotelSceneProps) {
     const hitTiles=raycaster.intersectObjects(tileMeshes,false);
     if(hitTiles.length){const tile=tileMeshes.findIndex(m=>m===hitTiles[0].object);if(tile>=0)current.onCell(tile)}
   };
-  renderer.domElement.addEventListener('click',pick);
+  let start:{x:number;y:number;id:number}|null=null;
+  const pointerDown=(e:PointerEvent)=>{if(e.isPrimary&&e.button===0)start={x:e.clientX,y:e.clientY,id:e.pointerId}};
+  const pointerUp=(e:PointerEvent)=>{const p=start;start=null;if(p&&p.id===e.pointerId&&Math.hypot(p.x-e.clientX,p.y-e.clientY)<=12)pick(e)};
+  const pointerCancel=()=>{start=null};
+  renderer.domElement.addEventListener('pointerdown',pointerDown);renderer.domElement.addEventListener('pointerup',pointerUp);renderer.domElement.addEventListener('pointercancel',pointerCancel);
+  let visible=true;const observerVisibility=typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{visible=entries.some(entry=>entry.isIntersecting)}):null;observerVisibility?.observe(el);
   const clock=new THREE.Clock();
   function animate(now:number){
     if(!alive)return;
-    const cap=document.hasFocus()?0:90;
-    if(now-lastRender<cap||document.hidden){frame=requestAnimationFrame(animate);return}
+    const cap=document.hasFocus()?(coarse?32:16):100;
+    if(now-lastRender<cap||document.hidden||!visible){frame=requestAnimationFrame(animate);return}
     lastRender=now;
     const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
     const current=latest.current;
     if(!el.clientWidth||!el.clientHeight){frame=requestAnimationFrame(animate);return}
     for(const item of current.props){
       let model=models.get(item.id);
-      if(!model){model=propModel(item.id);const p=coords(item.cell);model.position.set(p.x,.06,p.z);scene.add(model);models.set(item.id,model);renderer.shadowMap.needsUpdate=true}
+      if(!model){model=propModel(item.id,item.tint);const p=coords(item.cell);model.position.set(p.x,.06,p.z);scene.add(model);models.set(item.id,model);renderer.shadowMap.needsUpdate=true}
       const dest=coords(item.cell);dest.y=.06;
       if(model.position.distanceToSquared(dest)>.001)renderer.shadowMap.needsUpdate=true;
       if(current.reducedMotion)model.position.copy(dest);else model.position.lerp(dest,Math.min(1,dt*9));
@@ -225,10 +232,10 @@ export default function GhostlightHotelScene(props:HotelSceneProps) {
     }
     for(let i=0;i<tileMeshes.length;i++){
       const sel=i===current.selectedCell||i===current.targetCell;
-      const isRequest=i===current.requestCell;
+      const isRequest=i===current.requestCell;const via=i===current.viaCell;
       const valid=current.validCells.includes(i);
       const material=tileMeshes[i].material;
-      material.color.set(sel?'#f4c350':isRequest?'#a5d5bc':valid?'#87c6b5':(Math.floor(i/4)+i%4)%2?'#aa8e9e':'#c0a5b1');
+      material.color.set(sel?'#f4c350':isRequest?'#a5d5bc':via?'#b2bbf2':valid?'#87c6b5':(Math.floor(i/4)+i%4)%2?'#aa8e9e':'#c0a5b1');
       material.emissive.set(sel?'#5a3512':valid?'#163c35':'#000000');
       material.emissiveIntensity=sel ? .33 : .13;
     }
@@ -239,7 +246,7 @@ export default function GhostlightHotelScene(props:HotelSceneProps) {
   const lost=(event:Event)=>{event.preventDefault();setAvailable(false);setFailed(true)};
   renderer.domElement.addEventListener('webglcontextlost',lost);
   return ()=>{
-    alive=false;cancelAnimationFrame(frame);observer?.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);renderer.domElement.removeEventListener('click',pick);disposeTree(scene);renderer.dispose();renderer.forceContextLoss();if(el.contains(renderer.domElement))el.removeChild(renderer.domElement);
+    alive=false;cancelAnimationFrame(frame);observer?.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);observerVisibility?.disconnect();renderer.domElement.removeEventListener('pointerdown',pointerDown);renderer.domElement.removeEventListener('pointerup',pointerUp);renderer.domElement.removeEventListener('pointercancel',pointerCancel);disposeTree(scene);renderer.dispose();renderer.forceContextLoss();if(el.contains(renderer.domElement))el.removeChild(renderer.domElement);
   }
  },[flat,failed,supported]);
  const showFlat=flat||!available||failed;
@@ -247,7 +254,7 @@ export default function GhostlightHotelScene(props:HotelSceneProps) {
    <div className="gh-scene-toolbar"><span>{showFlat?'Floor plan':'Miniature 3D lobby'}</span>{supported&&!failed&&<button type="button" className="gh-view-toggle" onClick={toggleView}>{flat?'3D view':'Flat view'}</button>}</div>
    <div className="gh-viewport" hidden={showFlat}><div className="gh-scene" ref={host}/>
    {!showFlat&&<div className="gh-overlay" role="group" aria-label="Hotel floor tiles">{points.map((p,i)=>{const item=props.props.find(x=>x.cell===i);const chosen=props.selectedCell===i||props.targetCell===i;return <button key={i} type="button" data-cell={i}
-    style={{left:p.left+'%',top:p.top+'%'}} className={['gh-world-cell',chosen?'gh-chosen':'',props.requestCell===i?'gh-destination':'',props.validCells.includes(i)?'gh-valid':'',props.cursor===i?'gh-cursor':''].join(' ')}
+    style={{left:p.left+'%',top:p.top+'%'}} className={['gh-world-cell',chosen?'gh-chosen':'',props.requestCell===i?'gh-destination':'',props.viaCell===i?'gh-via':'',props.validCells.includes(i)?'gh-valid':'',props.cursor===i?'gh-cursor':''].join(' ')}
     disabled={props.disabled} aria-label={cellLabel(i)+' '+(item?.name??'empty')+(props.requestCell===i?' target':'')} aria-pressed={chosen} onFocus={()=>props.onFocusCell(i)} onClick={()=>props.onCell(i)} title={item?.name??cellLabel(i)}>{cellLabel(i)}</button>})}</div>}</div>
    {showFlat&&<FlatBoard {...props}/>}
  </div>

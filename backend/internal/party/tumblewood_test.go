@@ -84,6 +84,7 @@ func TestTumblewoodPathConnectivityAndWish(t *testing.T) {
 			e.board[i] = "grass"
 		}
 	}
+	e.contract = nil
 	e.guests = []tumblewoodGuest{{ID: "fern", Name: "Fern", Features: [2]string{"tree", "bench"}}}
 	for _, a := range []Action{{Kind: "place", Choice: "tree", Number: 11}, {Kind: "place", Choice: "bench", Number: 13}, {Kind: "place", Choice: "path", Number: 12}} {
 		if err := e.Act("a", a); err != nil {
@@ -174,6 +175,7 @@ func TestTumblewoodZoneAndCompactBonus(t *testing.T) {
 			e.board[i] = "grass"
 		}
 	}
+	e.contract = nil
 	e.guests = []tumblewoodGuest{{ID: "fern", Name: "Fern", Zone: "quiet", Features: [2]string{"tree", "bench"}}}
 	for _, a := range []Action{{Kind: "place", Choice: "path", Number: 17}, {Kind: "place", Choice: "tree", Number: 16}, {Kind: "place", Choice: "bench", Number: 18}} {
 		if err := e.Act("a", a); err != nil {

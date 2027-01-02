@@ -82,16 +82,16 @@
  .ss-workspace[data-tool-layout=left] .ss-notebook{grid-column:1;grid-row:1}
  .ss-photo-panel{padding:6px;gap:5px}
  .ss-photo-header h3{font-size:.98rem}
- .ss-view-controls .ss-control{min-height:44px;padding:6px}
+ .ss-view-controls .ss-control{min-height:max(44px,calc(44px * var(--ss-touch-scale,1)));padding:6px}
  .ss-photo-footer{display:none}
  .ss-viewer:not(.ss-viewer--zoom) .ss-scene-art{width:min(100%,calc(88dvh));margin:auto}
  .ss-notebook{padding:6px;gap:5px}
  .ss-side-heading .ss-kicker,.ss-number-stamp{display:none}
  .ss-side-heading h3{font-size:1rem}
  .ss-object-grid{grid-template-columns:repeat(4,minmax(44px,1fr));gap:4px}
- .ss-object-button{min-height:44px;font-size:8px;padding:2px}
+ .ss-object-button{min-height:max(44px,calc(44px * var(--ss-touch-scale,1)));font-size:8px;padding:2px}
  .ss-object-button svg.ss-prop-thumbnail{width:23px}
- .ss-primary-button,.ss-pin-button,.ss-clear-picks{min-height:44px}
+ .ss-primary-button,.ss-pin-button,.ss-clear-picks{min-height:max(44px,calc(44px * var(--ss-touch-scale,1)))}
  .ss-a11y-description,.ss-status{font-size:10px;line-height:1.25}
 }
 @media(max-width:480px) and (orientation:landscape){.ss-workspace,.ss-workspace[data-tool-layout=left]{grid-template-columns:1fr}.ss-workspace[data-tool-layout=left] .ss-photo-panel,.ss-workspace[data-tool-layout=left] .ss-notebook{grid-column:auto;grid-row:auto}}

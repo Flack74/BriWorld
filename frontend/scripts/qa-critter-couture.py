@@ -2,9 +2,9 @@
 import re
 
 OUTFITS = [
-    ('Mochi the frog','Tiny crown','Candy floatie','Explorer camera','Grand bow'),
-    ('Fig the raccoon','Velvet beret','Little tuxedo','Starlight wand','A friendly wave'),
-    ('Pip the fox','Star antennae','Cosmic jacket','Wildflower bunch','Runway twirl'),
+    ('Mochi the frog','Frosted crystal crown','Baker’s pocket apron','Glow lantern','Celebration jump'),
+    ('Fig the raccoon','Mint café beret','Explorer utility vest','Pocket storybook','A friendly wave'),
+    ('Pip the fox','Orbit visor','Stargazer hoodie','Petal teacup','Moonwalk sway'),
 ]
 TABS = ['Critter 1','Headwear 2','Outfit 3','Prop 4','Pose 5']
 

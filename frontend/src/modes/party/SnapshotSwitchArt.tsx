@@ -1,7 +1,10 @@
 import { useId, type ReactNode, type KeyboardEvent } from 'react';
+import { EXTRA_SNAPSHOT_VARIANTS, ExtraSnapshotProp, ExtraSnapshotBackdrop, EXTRA_SCENE_PALETTES, type ExtraSceneName } from './SnapshotSwitchExtraArt';
 
 export type SnapshotProp = { id: string; label: string; variant: number };
-export type SceneName = 'observatory' | 'market' | 'greenhouse' | 'workshop';
+export const SNAPSHOT_SCENES=['observatory','market','greenhouse','workshop','library','bakery','musicroom','campground'] as const;
+export type SceneName = typeof SNAPSHOT_SCENES[number];
+export function isSnapshotScene(name: unknown): name is SceneName { return typeof name==='string' && (SNAPSHOT_SCENES as readonly string[]).includes(name); }
 
 // Each alternative changes shape, count, orientation or pattern in addition to
 // colour. Names also supply an equivalent clue for assistive technology.
@@ -38,6 +41,7 @@ export const SNAPSHOT_VARIANTS: Record<string, [string, string, string]> = {
   bottle: ['Upright message bottle', 'Horizontal message bottle', 'Tall thin message bottle'],
   anchor: ['Round-fluke anchor', 'Arrow-fluke anchor', 'Three-pronged anchor'],
   flag: ['Triangular pennant', 'Square flag', 'Swallowtail flag'],
+  ...EXTRA_SNAPSHOT_VARIANTS,
 };
 
 const INK = '#213f46';
@@ -70,9 +74,10 @@ function PlantSilhouette({ x, y, scale = 1 }: { x: number; y: number; scale?: nu
   return <g transform={`translate(${x} ${y}) scale(${scale})`} opacity=".32" stroke="#244a3a" strokeWidth="3"><path d="M-38 3h76l-12 49h-49Z" fill="#abc29a"/><path d="M0 4q-2-60-32-100M0 4Q20-51 41-87M0-10Q-5-45 2-112" fill="none" strokeWidth="5"/><path d="M-10-40q-57-8-53-49 39-6 53 49M10-32q55-3 60-42-39-11-60 42M0-68q-24-30 1-61 28 35-1 61" fill="#426d52"/></g>;
 }
 function SceneBackdrop({ scene, uid }: { scene: SceneName; uid: string }) {
+  const extraPalette = EXTRA_SCENE_PALETTES[scene as ExtraSceneName];
   const defs = <defs>
     <linearGradient id={uid+'wall'} x1="0" y1="0" x2="0" y2="1">
-      {scene === 'observatory' ? <><stop stopColor="#235066"/><stop offset="1" stopColor="#487a87"/></> : scene === 'market' ? <><stop stopColor="#a7625e"/><stop offset="1" stopColor="#dca477"/></> : scene === 'greenhouse' ? <><stop stopColor="#9cb69a"/><stop offset="1" stopColor="#c9d7ad"/></> : <><stop stopColor="#3e7483"/><stop offset="1" stopColor="#8ca7a1"/></>}
+      {extraPalette ? <><stop stopColor={extraPalette[0]}/><stop offset="1" stopColor={extraPalette[1]}/></> : scene === 'observatory' ? <><stop stopColor="#235066"/><stop offset="1" stopColor="#487a87"/></> : scene === 'market' ? <><stop stopColor="#a7625e"/><stop offset="1" stopColor="#dca477"/></> : scene === 'greenhouse' ? <><stop stopColor="#9cb69a"/><stop offset="1" stopColor="#c9d7ad"/></> : <><stop stopColor="#3e7483"/><stop offset="1" stopColor="#8ca7a1"/></>}
     </linearGradient>
     <linearGradient id={uid+'floor'} x1="0" y1="0" x2="0" y2="1"><stop stopColor={scene === 'market' ? '#9f805d' : '#9a8d76'}/><stop offset="1" stopColor={scene === 'market' ? '#584945' : '#5c6860'}/></linearGradient>
     <linearGradient id={uid+'lit'} x1="0" y1="0" x2="1" y2=".7"><stop stopColor="#fff1c7" stopOpacity=".35"/><stop offset="1" stopColor="#fff0cb" stopOpacity="0"/></linearGradient>
@@ -136,6 +141,8 @@ function SceneBackdrop({ scene, uid }: { scene: SceneName; uid: string }) {
         <path d="M90 625h1100v80H90Z" fill="#8a8264" stroke="#54634e" strokeWidth="3"/>
         {Array.from({length:5},(_,i)=><g key={i}><rect x={103+i*218} y="643" width="195" height="49" rx="5" fill="#ada783" stroke="#66745b" strokeWidth="2"/><circle cx={200+i*218} cy="654" r="4" fill="#ecdb9d"/></g>)}
       </g>; break;
+    case 'library':case 'bakery':case 'musicroom':case 'campground':
+      setting = <ExtraSnapshotBackdrop scene={scene}/>; break;
     default:
       setting = <g>
         <path d="M0 65h1280m-1280 57h1280m-1280 56h1280m-1280 57h1280m-1280 57h1280m-1280 57h1280" stroke="#2b5664" strokeWidth="3" opacity=".43"/>
@@ -186,7 +193,7 @@ function PropArt({ id, v }: { id: string; v: number }) {
       art=<g>{v===0?<circle cy={cy} r="63" fill={pigment(GOLD)}/>:v===1?<rect x="-61" y={cy-61} width="122" height="122" rx="7" fill={color}/>:<path d={`M-53 ${cy-31}L0 ${cy-64} 53 ${cy-31} 53 ${cy+31} 0 ${cy+64} -53 ${cy+31}Z`} fill={color}/>}<circle cy={cy} r="46" fill={pigment(IVORY)}/>{Array.from({length:12},(_,i)=><path key={i} d={`M0 ${cy-40}v${i%3===0?8:5}`} stroke="#806f59" strokeWidth="2" transform={`rotate(${i*30} 0 ${cy})`}/>)}{comp?<path d={`M0 ${cy-35}l12 35-12 35-12-35Z`} fill={v===1?MINT:CORAL} transform={`rotate(${v*35-25} 0 ${cy})`}/>:<path d={`M0 ${cy}L${[-22,20,0][v]} ${cy-18}M0 ${cy}l5 30`} strokeWidth="5" fill="none"/>}<circle cy={cy} r="5" fill={INK}/></g>;break;
     }
     case 'lantern':art=<g><path d="M-15-143q0-23 15-23t15 23" fill="none" strokeWidth="4"/><path d={['M-45-120h90v115h-90Z','M-50-83q0-53 50-62 50 9 50 62v78H-50Z','M-21-137q-70 32-58 85Q-68 2 0 4 68 2 78-52 90-105 21-137Z'][v]} fill="#f1c885"/><path d="M0-116v102m-37-51h74" fill="none" stroke="#7b6547" strokeWidth="4"/><path d="M-46-124h92m-101 124h110" stroke={color} strokeWidth="11" strokeLinecap="round"/></g>;break;
-    case 'fruit':art=<g>{Array.from({length:6},(_,i)=>{const x=(i%3-1)*37+(i>2?11:0),y=-47-Math.floor(i/3)*32;return v===1?<path key={i} d={`M${x-8} ${y-18}q8-19 16 0 0 12 10 17 19 25-17 30-36-3-15-30 10-7 6-17Z`} fill="#b0c57a"/>:<g key={i}><circle cx={x} cy={y} r={v===0?21:23} fill={v===0?pigment(CORAL):'#e9a54c'}/><path d={`M${x} ${y-20}q4-9 10-12`} stroke="#62876b" strokeWidth="3" fill="none"/></g>})}<path d="M-85-56h170L65 1H-65Z" fill="#d6b481"/>{[0,1,2,3].map(i=><path key={i} d={`M-75 ${-44+i*12}h150`} stroke="#947657" fill="none" strokeWidth="2.4"/>)}{Array.from({length:7},(_,i)=><path key={i} d={`M${-60+i*20} -53l-7 51`} stroke="#947657" fill="none" strokeWidth="2.4"/>)}</g>;break;
+    case 'fruit':art=<g>{Array.from({length:6},(_,i)=>{const x=(i%3-1)*37+(i>2?11:0),y=-47-Math.floor(i/3)*32;return v===1?<path key={i} d={`M${x-8} ${y-18}q8-19 16 0 0 12 10 17 19 25-17 30-36-3-15-30 10-7 6-17Z`} fill="#b0c57a"/>:<g key={i}>{v===0?<path d={`M${x} ${y-17}q-24-12-23 12 0 24 16 26l7-3 7 3q16-2 16-26 1-24-23-12Z`} fill={pigment(CORAL)}/>:<circle cx={x} cy={y} r="23" fill="#e9a54c"/>}<path d={`M${x} ${y-20}q4-9 10-12`} stroke="#62876b" strokeWidth="3" fill="none"/></g>})}<path d="M-85-56h170L65 1H-65Z" fill="#d6b481"/>{[0,1,2,3].map(i=><path key={i} d={`M-75 ${-44+i*12}h150`} stroke="#947657" fill="none" strokeWidth="2.4"/>)}{Array.from({length:7},(_,i)=><path key={i} d={`M${-60+i*20} -53l-7 51`} stroke="#947657" fill="none" strokeWidth="2.4"/>)}</g>;break;
     case 'flowers':case 'plant':{
       const foliage=id==='plant';const flowerCount=foliage?3:5;
       art=<g>{Array.from({length:flowerCount},(_,i)=>{const x=(i-(flowerCount-1)/2)*29,y=-88-(i%2)*38;
@@ -222,7 +229,7 @@ function PropArt({ id, v }: { id: string; v: number }) {
     case 'bottle':art=<g transform={v===1?"translate(0 -35) rotate(90) translate(0 44)":''}><path d={v===2?'M-14-154h28v45q25 22 25 45V0h-78v-64q0-23 25-45Z':'M-16-126h32v37q33 17 33 41V0h-98v-48q0-24 33-41Z'} fill="#8db7a0"/><rect x="-19" y={v===2?-165:-138} width="38" height="14" rx="3" fill="#b7976a"/><path d="M-24-66q38-12 46 3v46q-28 7-46-4Z" fill={pigment(IVORY)}/><path d="M-12-50h24m-24 11h17m-17 11h22" stroke="#9a805d" strokeWidth="2"/></g>;break;
     case 'anchor':art=<g><circle cy="-135" r="13" fill="none" stroke="#bdad89" strokeWidth="10"/><path d="M0-120v108M-30-97h60" strokeWidth="10" stroke="#a5b1a4" fill="none"/>{v===0?<path d="M-70-52Q-58 4 0 4T70-52" stroke="#a5b1a4" strokeWidth="12" fill="none"/>:v===1?<><path d="M-67-46Q-42 2 0 0t67-46" stroke="#a5b1a4" strokeWidth="12" fill="none"/><path d="M-78-60l25 15-24 10ZM78-60 53-45 77-35Z" fill="#a5b1a4"/></>:<><path d="M-68-36Q-60 4 0 4t68-40M0 0v-27" stroke="#a5b1a4" strokeWidth="11" fill="none"/><path d="M-68-56l-17 27h34ZM68-56 51-29h34ZM0-47l-17 27h34Z" fill="#a5b1a4"/></>}</g>;break;
     case 'flag':art=<><path d="M-58 1v-150" stroke="#ba9d70" strokeWidth="8"/><circle cx="-58" cy="-153" r="7" fill={pigment(GOLD)}/><path d={['M-54-143 78-105-54-66Z','M-54-143H77v83H-54Z','M-54-143H80L46-101 80-59H-54Z'][v]} fill={color}/><path d="M-19-110l10 18 20-2-15 14 7 19-16-10-18 10 7-19-14-14 19 2Z" fill={pigment(IVORY)}/><path d="M-85 3h53" stroke="#9e8b62" strokeWidth="7" strokeLinecap="round"/></>;break;
-    default:art=<path d="M-40-95h80V0h-80Z" fill={color}/>;
+    default:art=Object.prototype.hasOwnProperty.call(EXTRA_SNAPSHOT_VARIANTS,id)?<ExtraSnapshotProp id={id} v={v} pigment={pigment}/>:<path d="M-40-95h80V0h-80Z" fill={color}/>;
   }
   return <g stroke={INK} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><defs>{swatches.map(base=><linearGradient key={base} id={`${propUid}${base.slice(1)}`} x1="0" y1="0" x2=".89" y2="1"><stop offset="0" stopColor={tint(base,.20)}/><stop offset=".45" stopColor={base}/><stop offset="1" stopColor={tint(base,-.20)}/></linearGradient>)}</defs>{art}</g>;
 }
@@ -233,6 +240,10 @@ const SCENE_LAYOUT: Record<SceneName, Array<[number,number,number]>> = {
   market: [[170,305,.9],[480,305,.92],[795,305,.92],[1100,305,.94],[170,595,1.15],[480,595,1.25],[795,595,1.2],[1100,595,1.18]],
   greenhouse: [[170,310,1.0],[480,310,.93],[795,310,1.02],[1100,310,.94],[170,595,1.05],[480,595,1.15],[795,595,1.25],[1100,595,1.2]],
   workshop: [[170,304,.86],[480,304,.9],[795,304,.9],[1100,304,.9],[170,595,1.15],[480,595,1.05],[795,595,1.12],[1100,595,1.08]],
+  library: [[170,305,.88],[480,305,.9],[795,305,.92],[1100,305,.87],[170,595,1.12],[480,595,1.08],[795,595,1.12],[1100,595,1.1]],
+  bakery: [[170,305,.88],[480,305,.92],[795,305,.9],[1100,305,.9],[170,595,1.12],[480,595,1.12],[795,595,1.08],[1100,595,1.1]],
+  musicroom: [[170,305,.87],[480,305,.88],[795,305,.9],[1100,305,.88],[170,595,1.05],[480,595,1.12],[795,595,1.08],[1100,595,1.08]],
+  campground: [[170,305,.86],[480,305,.87],[795,305,.9],[1100,305,.88],[170,595,1.06],[480,595,1.08],[795,595,1.1],[1100,595,1.06]],
 };
 
 export function SnapshotSceneArt({scene, objects, selected = [], changed = [], interactive = false, onObject, onObjectKey, showLabels = false}: {

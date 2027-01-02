@@ -49,3 +49,16 @@ test('spectator role has no private request; deduction vote is a validated selec
  fireEvent.click(screen.getByRole('button',{name:/Niko/}));fireEvent.click(submit);
  expect(send).toHaveBeenCalledWith({kind:'vote',choice:'Niko'});
 });
+test('two-step private request offers quick source selection and valid route stop',()=>{
+ const send=jest.fn(),state=base();state.data.request={prop:'lamp',name:'Violet Storm Lamp',target:8,via:4,guest:'The stargazer',brief:'Before the moon changes.',tint:'#ad9ae5'};
+ render(<GhostlightHotel state={state} username="Mira" onAction={send} timeRemaining={30}/>);
+ expect(screen.getByText('The stargazer')).toBeInTheDocument();
+ expect(screen.getByText(/Two-step delivery/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Select request item'}));
+ fireEvent.click(screen.getByRole('button',{name:'Tile 8'}));
+ expect(screen.getByRole('button',{name:/Commit plan/})).toBeDisabled();
+ fireEvent.click(screen.getByRole('button',{name:'Select request item'}));
+ fireEvent.click(screen.getByRole('button',{name:'Tile 4'}));
+ fireEvent.click(screen.getByRole('button',{name:/Commit plan/}));
+ expect(send).toHaveBeenCalledWith({kind:'move',choice:'lamp',number:4});
+});

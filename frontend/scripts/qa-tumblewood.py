@@ -15,27 +15,51 @@ def neighbors(c):
  if c<20:r.append(c+5)
  return r
 def dist(a,b):return abs(a%5-b%5)+abs(a//5-b//5)
-def match_wishes(wishes,free,assignment=None,i=0):
+def match_wishes(wishes,free,assignment=None,i=0,contract=None,path_count=0):
  if assignment is None:assignment={}
- if i==len(wishes):return assignment
- x,y,zone=wishes[i]
+ if i==len(wishes):
+  assignment=dict(assignment)
+  c=contract or {}
+  target=int(c.get("target",0))
+  kind=c.get("kind")
+  counts=Counter(assignment.values())
+  spare=[cell for cell in free if cell not in assignment]
+  if kind=="duo":
+   f=c["feature"].capitalize()
+   if f not in SUPPLY:return None
+   for _ in range(max(0,target-counts[f])):
+    if not spare or counts[f]>=SUPPLY[f]:return None
+    assignment[spare.pop(0)]=f;counts[f]+=1
+  if kind=="diversity":
+   for f in SUPPLY:
+    if len(counts)>=target:break
+    if f not in counts:
+     if not spare:return None
+     assignment[spare.pop(0)]=f;counts[f]+=1
+   if len(counts)<target:return None
+  if len(assignment)+path_count>min(16,target if kind=="budget" else 16):return None
+  return assignment
+ x,y,zone,*spacing=wishes[i]
+ maxdist=spacing[0] if spacing else 2
  available=free
  free=[c for c in free if zone=="any" or (zone=="quiet" and dist(c,GATE)>=3) or (zone=="near" and dist(c,GATE)<=2)]
- for a,b in sorted(((a,b) for a in free for b in free if a!=b and dist(a,b)<=2 and assignment.get(a,x)==x and assignment.get(b,y)==y),key=lambda ab:(int(ab[0] not in assignment)+int(ab[1] not in assignment),dist(*ab),ab)):
+ for a,b in sorted(((a,b) for a in free for b in free if a!=b and dist(a,b)<=maxdist and assignment.get(a,x)==x and assignment.get(b,y)==y),key=lambda ab:(int(ab[0] not in assignment)+int(ab[1] not in assignment),dist(*ab),ab)):
   nexta=dict(assignment);nexta[a]=x;nexta[b]=y
   if any(v>SUPPLY[k] for k,v in Counter(nexta.values()).items()):continue
-  result=match_wishes(wishes,available,nexta,i+1)
+  result=match_wishes(wishes,available,nexta,i+1,contract,path_count)
   if result is not None:return result
  return None
-def solve(wishes,rocks,gate=GATE):
+def solve(wishes,rocks,gate=GATE,contract=None):
+ contract=contract or {}
  wave={frozenset()}
  for depth in range(7):
+  if contract.get("kind")=="compact" and depth>int(contract["target"]):break
   nxt=set()
   for paths in sorted(wave,key=lambda p:(sum(abs(c%5-gate%5) for c in p),tuple(sorted(p)))):
    reachable=set(paths)|{gate}
    free=sorted(set(n for c in reachable for n in neighbors(c))-reachable-set(rocks))
-   if len(free)>=len(set(sum((list(w[:2]) for w in wishes),[]))):
-    habitats=match_wishes(wishes,free)
+   if len(free)>=len(set(sum((list(w[:2]) for w in wishes),[]))) and (contract.get("kind")!="landmark" or int(contract["cell"]) in paths):
+    habitats=match_wishes(wishes,free,contract=contract,path_count=len(paths))
     if habitats is not None:
      return sorted(paths),sorted(habitats.items())
    for p in free:nxt.add(paths|{p})
@@ -46,6 +70,8 @@ def switch_plan(page):
     b=page.get_by_role("button",name="Plan",exact=True)
     if b.get_attribute("aria-pressed")!="true": b.click()
     expect(page.locator(".tumblewood-plan-grid")).to_be_visible()
+    quick=page.get_by_role("button",name="Tap to build")
+    if quick.count() and quick.get_attribute("aria-pressed")=="true":quick.click()
 
 def place(page,cell,kind):
     switch_plan(page)
@@ -70,10 +96,12 @@ def play_tumblewood(pages,capture):
         wishes=[]
         for card in lead.locator(".tumblewood-guest").all():
             features=card.locator(".tumblewood-guest-features span").all_text_contents()
-            wishes.append([v.strip() for v in features]+[card.get_attribute("data-zone") or "any"])
+            wishes.append([v.strip() for v in features]+[card.get_attribute("data-zone") or "any",int(card.get_attribute("data-distance") or "2")])
         assert len(wishes)==3, wishes
         rocks=[int(tile.get_attribute("data-cell")) for tile in lead.locator('.tumblewood-tile[aria-label^="Boulders,"]').all()]
-        paths,solution=solve(wishes,rocks)
+        c=lead.locator(".tumblewood-contract")
+        contract={k:c.get_attribute("data-"+k) for k in ["kind","cell","target","feature"]} if c.count() else {}
+        paths,solution=solve(wishes,rocks,contract=contract)
         for index,cell in enumerate(paths):
             place(pages[index%len(pages)],cell,"Path")
         for index,(cell,feature) in enumerate(solution):

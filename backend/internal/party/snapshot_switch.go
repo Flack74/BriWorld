@@ -46,6 +46,22 @@ func snapshotsScenes() []snapshotScene {
 			{"ship", "Model ship"}, {"compass", "Compass"}, {"buoys", "Buoys"}, {"fish", "Fish plaque"},
 			{"rope", "Rope coil"}, {"bottle", "Message bottle"}, {"anchor", "Anchor"}, {"flag", "Flag"},
 		}),
+		makeScene("library", "Lanternwick Library", [][2]string{
+			{"books", "Books"}, {"clock", "Clock"}, {"scroll", "Scroll"}, {"inkwell", "Inkwell"},
+			{"quill", "Quill"}, {"bookend", "Bookend"}, {"magnifier", "Magnifying glass"}, {"bookmark", "Bookmark"},
+		}),
+		makeScene("bakery", "Honeycrust Bakery", [][2]string{
+			{"fruit", "Fruit basket"}, {"jug", "Water jug"}, {"bread", "Bread"}, {"cake", "Cake"},
+			{"rollingpin", "Rolling pin"}, {"cookiejar", "Cookie jar"}, {"whisk", "Whisk"}, {"cup", "Cup"},
+		}),
+		makeScene("musicroom", "Bluebell Music Studio", [][2]string{
+			{"clock", "Clock"}, {"chest", "Storage chest"}, {"guitar", "Guitar"}, {"trumpet", "Trumpet"},
+			{"drum", "Drum"}, {"metronome", "Metronome"}, {"maracas", "Shakers"}, {"record", "Record"},
+		}),
+		makeScene("campground", "Pineglow Camp Supply", [][2]string{
+			{"lantern", "Lantern"}, {"boots", "Hiking boots"}, {"backpack", "Backpack"}, {"tent", "Model tent"},
+			{"campmug", "Camp mug"}, {"binoculars", "Binoculars"}, {"flashlight", "Flashlight"}, {"sleepingbag", "Sleeping bag"},
+		}),
 	}
 }
 
@@ -104,6 +120,11 @@ func (s *snapshotSwitch) beginRound() {
 	s.results = nil
 	props := s.scenes[s.round-1].Props
 	s.before = append([]snapshotProp(nil), props...)
+	// The authored shelves provide eight equally usable positions. Shuffle
+	// the prop placement for each case, then photograph it. The second photo
+	// always preserves that exact placement: only two prop variants change,
+	// so a rearranged layout can never become an ambiguous "third answer".
+	s.rng.Shuffle(len(s.before), func(i, j int) { s.before[i], s.before[j] = s.before[j], s.before[i] })
 	for i := range s.before {
 		s.before[i].Variant = s.rng.Intn(3)
 	}

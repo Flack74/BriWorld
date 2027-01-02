@@ -225,3 +225,145 @@
  .tumblewood-dpad button,.tumblewood-undo{width:max(44px,calc(38px * var(--tw-touch-scale,1)));height:max(44px,calc(38px * var(--tw-touch-scale,1)))}
  .tumblewood-cta{min-height:max(44px,calc(38px * var(--tw-touch-scale,1)))}
 }
+
+/* Each season's ranger challenge remains visible alongside the live guest score. */
+.tumblewood-contract{display:flex;align-items:center;gap:9px;border:1px solid #786e43;background:linear-gradient(105deg,#41402c,#29362b 65%);border-radius:10px;padding:8px 10px}
+.tumblewood-contract-icon{display:grid;place-items:center;width:37px;height:37px;border:1px solid #a4985e;background:#5d513777;color:#f0d68e;border-radius:9px;flex:none}
+.tumblewood-contract-copy{flex:1;min-width:0}
+.tumblewood-contract-copy p{color:#e5c984;font-size:9px;font-weight:800;letter-spacing:.09em;margin:0}
+.tumblewood-contract-copy p span{color:#b9b496}
+.tumblewood-contract-copy b{display:block;color:#f5e8bd;font-size:14px;line-height:1.25}
+.tumblewood-contract-copy small{display:block;color:#c9cfb4;font-size:11px;line-height:1.3;margin-top:1px}
+.tumblewood-contract-progress{text-align:right;flex:none;max-width:36%;color:#eee2ab}
+.tumblewood-contract-progress b{display:block;font-size:12px;line-height:1.2}.tumblewood-contract-progress span{display:block;font-size:9px;line-height:1.2;color:#c6bfa1}
+.tumblewood-contract[data-complete=true]{border-color:#8ea86b;background:linear-gradient(105deg,#3b5337,#29362b 65%)}
+.tumblewood-contract[data-complete=true] .tumblewood-contract-icon{color:#d9f5b1;border-color:#a3c479;background:#5f824a77}
+.tumblewood-quick-wishes,.tumblewood-touch-hint,.tumblewood-landscape-details{display:none}
+.tumblewood-quick-toggle{display:flex;align-items:center;gap:4px;padding:5px 7px;color:#e1e7ca;border:1px solid #596d51;background:#293b2e;border-radius:8px;min-height:36px;font-size:10px!important;white-space:nowrap}
+.tumblewood-quick-toggle i{font-size:9px;font-weight:750;font-style:normal;color:#b8c2ac;border-radius:6px;background:#17281e;padding:3px 4px}
+.tumblewood-quick-toggle[aria-pressed=true] i{color:#253b27;background:#cadc92}
+.tumblewood-plan-key{flex-wrap:wrap;white-space:normal}
+.tumblewood-plan-key .tumblewood-key-marker{color:#ffda85}
+.tumblewood-tile.tumblewood-landmark{box-shadow:inset 0 0 0 2px #efb851;border-color:#d9a947}
+.tumblewood-tile.tumblewood-landmark-done{box-shadow:inset 0 0 0 2px #e4ffa5;border-color:#c7e79c}
+.tumblewood-marker-tag{position:absolute;top:2px;left:2px;background:#775825;color:#ffde93;border-radius:4px;padding:2px;display:grid;place-items:center}
+.tumblewood-landmark-done .tumblewood-marker-tag{background:#446827;color:#ecffcb}
+.tumblewood-tile-pending svg{opacity:.67}
+.tumblewood button{touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+.tumblewood-dpad button{touch-action:none}
+.tumblewood[data-motion=full] .tumblewood-score-preview[data-celebrating=true]{animation:tw-delight .56s ease-out}
+@keyframes tw-delight{0%,100%{transform:scale(1)}35%{transform:scale(1.08);filter:drop-shadow(0 0 5px #d5e48a)}}
+@media(pointer:coarse){
+ .tumblewood-map-buttons button,.tumblewood-quick-toggle,.tumblewood-landscape-details,.tumblewood-ghost-button{min-height:44px;min-width:44px}
+ .tumblewood-piece{min-height:48px}
+ .tumblewood-touch-hint{display:flex!important;color:#e1ebbb;font-size:10px}
+ .tumblewood-keyhint{display:none!important}
+ .tumblewood-plan-card{min-width:min(95%,258px)}
+ .tumblewood-plan-grid{gap:3px}
+ .tumblewood-tile{min-height:44px;min-width:44px}
+}
+@media(max-width:540px){
+ .tumblewood-contract{gap:6px;padding:6px 8px}
+ .tumblewood-contract-icon{width:32px;height:32px}
+ .tumblewood-contract-copy b{font-size:12px}
+ .tumblewood-contract-copy small{font-size:10px}
+ .tumblewood-contract-progress{max-width:29%}
+ .tumblewood-contract-progress b{font-size:10px}
+ .tumblewood-contract-progress span{font-size:8px}
+ .tumblewood-scene-frame{height:clamp(275px,76vw,355px)}
+ .tumblewood-editor-head{gap:6px}
+ .tumblewood-editor-head h3{font-size:15px}
+ .tumblewood-editor-head p{font-size:10px}
+ .tumblewood-quick-toggle{padding:4px!important}
+}
+@media(max-width:380px){
+ .tumblewood-map-buttons button span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+ .tumblewood-map-toolbar>div:first-child span:last-child{font-size:10px;white-space:normal;line-height:1.15}
+ .tumblewood-quick-toggle svg{display:none}
+ .tumblewood-quick-toggle span{font-size:9px}
+ .tumblewood-budget strong{font-size:16px}
+}
+@media(orientation:landscape) and (min-width:560px) and (max-height:560px){
+ .tumblewood{gap:6px}
+ .tumblewood-header{padding:5px 9px}
+ .tumblewood-brand-icon{display:none}
+ .tumblewood-heading h2{font-size:20px}
+ .tumblewood-heading p:last-child{font-size:10px}
+ .tumblewood-overline{font-size:8px}
+ .tumblewood-mission{padding:4px 8px}
+ .tumblewood-mission-wish{font-size:10px}
+ .tumblewood-contract{padding:4px 8px}
+ .tumblewood-contract-icon{width:30px;height:30px}
+ .tumblewood-contract-copy b{font-size:12px}
+ .tumblewood-contract-copy small{font-size:10px}
+ .tumblewood-quick-wishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .tumblewood-quick-wishes>div{display:flex;align-items:center;gap:3px;border:1px solid #475b44;border-radius:8px;padding:4px;background:#26382e;min-width:0}
+ .tumblewood-quick-wishes svg{width:24px;height:24px;flex:none}
+ .tumblewood-quick-wishes>div>span{min-width:0}
+ .tumblewood-quick-wishes b,.tumblewood-quick-wishes small{display:block;line-height:1.12;font-size:10px}
+ .tumblewood-quick-wishes small{font-size:9px;color:#c0ccb3}
+ .tumblewood-workspace{grid-template-columns:minmax(0,1fr) minmax(265px,.83fr);gap:6px;align-items:start}
+ .tumblewood-main{display:contents}
+ .tumblewood-map-shell{grid-column:1;grid-row:1/span 2}
+ .tumblewood-editor,.tumblewood-reveal{grid-column:2;grid-row:1;padding:7px}
+ .tumblewood-aside{grid-column:2;grid-row:2;gap:5px}
+ .tumblewood-landscape-details{display:block;border:1px solid #546a50;border-radius:8px;background:#293b30;color:#dce7c3;font-size:11px!important;padding:4px 8px}
+ .tumblewood-aside[data-details=collapsed] .tumblewood-guests{display:none}
+ .tumblewood-scene-frame{height:clamp(270px,calc(100dvh - 80px),330px)}
+ .tumblewood-plan-card{width:min(95%,275px);min-width:min(95%,258px)}
+ .tumblewood-map-toolbar{padding:3px 6px}
+ .tumblewood-editor-head{gap:5px;flex-wrap:wrap}
+ .tumblewood-editor-head h3{font-size:14px}
+ .tumblewood-editor-head p{font-size:9px}
+ .tumblewood-editor .tumblewood-controls{flex-wrap:wrap;justify-content:space-between;gap:5px}
+ .tumblewood-dpad{flex-wrap:wrap;gap:min(10px,var(--tw-touch-spacing,8px))}
+ .tumblewood-palette{gap:4px;margin-top:4px;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .tumblewood-piece{min-height:44px;padding:3px!important}
+ .tumblewood-piece svg{width:26px;height:26px}
+ .tumblewood-piece span{font-size:10px}
+ .tumblewood-piece small{display:none}
+ .tumblewood-open{padding:7px}
+}
+@media(prefers-reduced-motion:reduce){.tumblewood-score-preview{animation:none!important}}
+/* The arena already owns the title and live timer in landscape. Avoid a second
+   full header, keeping the park and satchel at the top of the playable area. */
+@media(orientation:landscape) and (min-width:560px) and (max-height:560px){
+ .tumblewood{display:grid;grid-template-columns:minmax(0,.66fr) minmax(0,1.34fr);align-items:start}
+ .tumblewood-header{display:none}
+ .tumblewood-mission{grid-column:1;min-width:0;align-self:stretch;justify-content:center}
+ .tumblewood-mission-wish{display:none}
+ .tumblewood-contract{grid-column:2;min-width:0;padding:3px 5px;gap:4px}
+ .tumblewood-contract-copy p{font-size:8px}
+ .tumblewood-contract-copy small{font-size:9px;overflow-wrap:anywhere}
+ .tumblewood-contract-progress{max-width:31%;min-width:0;overflow-wrap:anywhere}
+ .tumblewood-contract-progress b{font-size:10px}
+ .tumblewood-contract-progress span{font-size:8px}
+ .tumblewood-quick-wishes,.tumblewood-workspace,.tumblewood-footer{grid-column:1/-1;min-width:0}
+ .tumblewood-quick-wishes small{overflow-wrap:anywhere}
+ .tumblewood-workspace{grid-template-columns:minmax(0,1fr) minmax(0,.87fr)}
+ .tumblewood-editor .tumblewood-controls .tumblewood-dpad{min-width:0;flex-basis:100%;justify-content:space-between}
+ .tumblewood-editor .tumblewood-controls .tumblewood-build-actions{min-width:0;flex-basis:100%}
+ .tumblewood-editor .tumblewood-cta{min-width:0}
+ .tumblewood-map-footer{flex-wrap:wrap}
+ .tumblewood-map-buttons{min-width:0;flex:none}
+ .tumblewood-map-toolbar>div:first-child{white-space:normal;min-width:0}
+ .tumblewood-piece>span{overflow-wrap:anywhere}
+ .tumblewood-footer{flex-wrap:wrap}
+}
+@media(max-width:540px){
+ .tumblewood-header{padding:4px 8px;min-height:34px}
+ .tumblewood-heading{gap:5px}
+ .tumblewood-brand-icon{display:none}
+ .tumblewood-heading h2,.tumblewood-heading .tumblewood-overline{display:none}
+ .tumblewood-heading p:last-child{display:block;margin:0;font-size:11px;font-weight:700;color:#e8eed2}
+ .tumblewood-weather{font-size:10px;padding:4px 6px}
+ .tumblewood-mission{padding:4px 8px;justify-content:center}
+ .tumblewood-mission-wish{display:none}
+ .tumblewood-score-preview{line-height:1.3}
+ .tumblewood-map-toolbar{padding:4px 7px}
+}
+@media(max-width:540px){
+ .tumblewood-quick-wishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .tumblewood-quick-wishes>div{align-items:flex-start}
+ .tumblewood-quick-wishes small{font-size:9px;line-height:1.2}
+}

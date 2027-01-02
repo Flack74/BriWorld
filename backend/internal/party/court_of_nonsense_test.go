@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -180,4 +181,95 @@ func TestCourtCustomLinePrivacy(t *testing.T) {
 	if reveal.Data["arguments"].([]courtArgument)[0].Player != c.advocates[0] {
 		t.Fatal("revealed argument author missing")
 	}
+}
+
+func TestCourtCaseCorpusAndSeededReplayVariety(t *testing.T) {
+	pool := append(append([]courtCase(nil), courtCases...), additionalCourtCases...)
+	if len(pool) < 60 {
+		t.Fatalf("case corpus too small: %d", len(pool))
+	}
+	titles := map[string]bool{}
+	exhibits := map[string]bool{}
+	frames := map[string]bool{}
+	for _, c := range pool {
+		if titles[c.Title] || c.Title == "" || c.Brief == "" || c.Sides[0] == "" || c.Sides[1] == "" || c.Sides[0] == c.Sides[1] {
+			t.Fatalf("invalid or duplicated case: %+v", c)
+		}
+		titles[c.Title] = true
+		for side := 0; side < 2; side++ {
+			for _, v := range c.Evidence[side] {
+				key := strings.TrimSpace(v)
+				if key == "" || len(key) > 160 || exhibits[key] {
+					t.Fatalf("invalid or repeated exhibit %q", v)
+				}
+				exhibits[key] = true
+			}
+			for _, v := range c.Framing[side] {
+				key := strings.TrimSpace(v)
+				if key == "" || len(key) > 160 || frames[key] {
+					t.Fatalf("invalid or repeated framing %q", v)
+				}
+				frames[key] = true
+			}
+		}
+	}
+	visited := map[string]bool{}
+	firstCases := map[string]bool{}
+	players := []string{"Ada", "Bert", "Cal", "Dot", "Eve", "Fern", "Gia", "Hoot"}
+	for seed := int64(0); seed < 100; seed++ {
+		e, err := NewCourtOfNonsense(players, seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := e.(*courtOfNonsense)
+		again, _ := NewCourtOfNonsense(players, seed)
+		if !reflect.DeepEqual(c.cases, again.(*courtOfNonsense).cases) {
+			t.Fatal("seed not deterministic")
+		}
+		seen := map[string]bool{}
+		firstCases[c.cases[0].Title] = true
+		for _, v := range c.cases {
+			if seen[v.Title] {
+				t.Fatal("case repeated within match")
+			}
+			seen[v.Title] = true
+			visited[v.Title] = true
+			// Each exhibit/framing remains associated with the original side after
+			// independent ordering and optional side reversal.
+			var original courtCase
+			for _, base := range pool {
+				if base.Title == v.Title {
+					original = base
+					break
+				}
+			}
+			for side := 0; side < 2; side++ {
+				source := side
+				if v.Sides[side] != original.Sides[source] {
+					source = 1 - side
+				}
+				for _, x := range v.Evidence[side] {
+					if !courtHas(original.Evidence[source], x) {
+						t.Fatal("exhibit crossed sides")
+					}
+				}
+				for _, x := range v.Framing[side] {
+					if !courtHas(original.Framing[source], x) {
+						t.Fatal("framing crossed sides")
+					}
+				}
+			}
+		}
+	}
+	if len(visited) != len(pool) || len(firstCases) < 40 {
+		t.Fatalf("poor replay variety %d/%d distinct first %d", len(visited), len(pool), len(firstCases))
+	}
+}
+func courtHas(a [3]string, x string) bool {
+	for _, v := range a {
+		if v == x {
+			return true
+		}
+	}
+	return false
 }

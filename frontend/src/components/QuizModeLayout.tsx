@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Clock3, Gamepad2 } from 'lucide-react';
+import { Clock3, Gamepad2, Maximize, Minimize } from 'lucide-react';
+import {useArcadeDisplay} from '@/hooks/useArcadeDisplay';
 import { ModeRenderer } from '@/modes/ModeRenderer';
 import { GameChatMessage, GameState, LeaderboardPlayer } from '@/types/game';
 import type { PartyAction } from '@/modes/party/types';
@@ -25,13 +26,15 @@ interface QuizModeLayoutProps {
 export function QuizModeLayout({roomCode,roomType,gameState,username,players,chatMessages,onLeave,onSubmitAnswer,onSendMessage,onPartyAction,footer}:QuizModeLayoutProps) {
   const [controlsOpen,setControlsOpen]=useState(false);
   const arcade=isArcadeMode(gameState?.game_mode??"");
+  const display=useArcadeDisplay(arcade);
   const title=Object.values(GAME_MODES).find(mode=>mode.id===gameState?.game_mode)?.title || "BriWorld";
   const round=gameState?.current_round||1;
   const total=gameState?.total_rounds||10;
   const time=gameState?.time_remaining;
-  return <><BriArenaShell title={title} roomCode={roomCode} roomType={roomType} players={players} chatMessages={chatMessages} onLeave={onLeave} onSendMessage={onSendMessage} headerContent={<>
+  return <><BriArenaShell arcade={arcade} immersive={display.immersive} displayNotice={display.notice} onDismissDisplayNotice={display.dismiss} title={title} roomCode={roomCode} roomType={roomType} players={players} chatMessages={chatMessages} onLeave={onLeave} onSendMessage={onSendMessage} headerContent={<>
     {roomType==="SINGLE"&&<div className="bw-arena-score"><small>Score</small><strong>{gameState?.scores?.[username]??0}</strong></div>}
     <div className="bw-arena-round"><small>Round</small><strong>{round}<span> / {total}</span></strong></div>
+    {arcade&&<button type="button" className="bw-icon-button" aria-label={display.immersive?"Exit fullscreen":"Enter fullscreen"} title={display.immersive?"Exit fullscreen or focus mode":"Fullscreen (orientation in Controls)"} aria-pressed={display.immersive} disabled={display.busy} onClick={()=>void display.toggle()}>{display.immersive?<Minimize size={20}/>:<Maximize size={20}/>}</button>}
     {arcade&&<button className="bw-icon-button" aria-label="Customize game controls" title="Controls" onClick={()=>setControlsOpen(true)}><Gamepad2 size={20}/></button>}
     {time!==undefined&&time>0&&<div className={"bw-arena-timer"+(time<=5?" is-urgent":"")} aria-label={`${time} seconds remaining`}><Clock3 size={17}/><strong>{time}s</strong></div>}
   </>}>

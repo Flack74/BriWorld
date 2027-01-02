@@ -8,11 +8,12 @@ import type {HotelProp} from './GhostlightHotelScene';
 import './MysteryArcade.css';
 import {useMysteryGamepad,type MysteryPadAction} from './MysteryGamepad';
 
-type Request={prop:string;name:string;target:number};
+type Request={prop:string;name:string;target:number;via?:number;guest?:string;brief?:string;tint?:string};
 type Plan={kind:'move'|'prank'|'inspect'|'wait';prop?:string;from?:number;to?:number};
 type HotelResult={player:string;vote:string;points:number;request?:Request;completed:boolean;prankster:boolean};
 interface HotelData {
  stage:'service'|'deduction'|'reveal'|'done';
+ night_title?:string;night_brief?:string;
  turn:number;turn_total:number;players:string[];props:HotelProp[];
  fulfilled:number;request_total:number;log:string[];reports:{player:string;text:string}[];
  role?:'bellhop'|'prankster';request?:Request;prank_used?:boolean;note?:string;note_shared?:boolean;own_plan?:Plan;own_vote?:string;
@@ -60,6 +61,7 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
  const request=data.request;
  const requestProp=props.find(p=>p.id===request?.prop);
  const requestDone=!!request&&requestProp?.cell===request.target;
+ const viaCell=request?.via!==undefined&&requestProp&&requestProp.cell!==request.target&&requestProp.cell!==request.via?request.via:null;
  const roleGuide=data.role==='prankster'?'Use one secret prank to move or swap props. Avoid the group vote. Ordinary moves help you blend in.':data.role==='bellhop'?'Deliver your guest’s request and work with other staff. Inspect the lobby to narrow down the prankster.':'Watch the hotel without seeing private requests or plans.';
  const own=data.own_plan;
  const validCells=(mode==='move'||mode==='prank')&&prop?Array.from({length:16},(_,i)=>i).filter(i=>adjacent(prop.cell,i)&&(mode==='prank'||!props.some(p=>p.cell===i))):mode==='inspect'?Array.from({length:16},(_,i)=>i):[];
@@ -114,7 +116,7 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
  const visibleLogs=data.log??[];
  return <section ref={arena} className="mystery-stage gh-stage" data-reduced-motion={settings.reducedMotion} data-controls-side={settings.touchLayout} style={style} aria-label="Ghostlight Hotel" onKeyDown={handleKey} tabIndex={0}>
   <header className="mystery-hero gh-hero"><img src="/art/ghostlight-hotel.webp" alt=""/><div className="mystery-hero-shade"/>
-   <div className="mystery-hero-copy"><div className="mystery-kicker"><Bell size={16}/> Grand Hotel · Night {state.round}/{state.total}</div><h2>Ghostlight Hotel</h2><p>{service?'Moonlight check-in. Keep the guests happy.':voting?'Someone has been playing tricks.':'The night shift has ended.'}</p></div>
+   <div className="mystery-hero-copy"><div className="mystery-kicker"><Bell size={16}/> Grand Hotel · Night {state.round}/{state.total}</div><h2>Ghostlight Hotel</h2><p>{service?(data.night_title?data.night_title+' · '+data.night_brief:'Moonlight check-in. Keep the guests happy.'):voting?(data.night_title??'Someone has been playing tricks.'):'The night shift has ended.'}</p></div>
    <div className="mystery-phase"><span><Clock3 size={14}/> {timeRemaining}s</span><strong>{service?'SERVICE '+data.turn+'/'+data.turn_total:voting?'FINAL VOTE':'HOTEL AUDIT'}</strong><small>{state.locked.length}/{players.length} ready</small></div>
   </header>
   <div className="gh-progress" aria-label="Guest requests fulfilled"><div><Bell size={18}/><span><strong>{data.fulfilled??0}</strong> / {data.request_total??0} deliveries complete</span></div><div className="gh-progress-track">{Array.from({length:data.request_total??0},(_,i)=><span key={i} className={i<data.fulfilled?'full':''}/>)}</div></div>
@@ -122,8 +124,8 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
     <div className="gh-arena mystery-panel">
       <div className="mystery-kicker"><MapPin size={14}/> Lobby floor <span>Shift {data.turn}/{data.turn_total}</span></div>
       <p className="mystery-muted">Every staff member makes one plan. The hotel resolves them together when the bell rings.</p>
-      <GhostlightHotelScene props={props} cursor={cursor} selectedCell={prop?.cell??null} targetCell={target} requestCell={request?.target??null} validCells={validCells} reducedMotion={settings.reducedMotion} disabled={!editable} onCell={chooseCell} onFocusCell={setCursor}/>
-      <div className="gh-board-legend"><span><i className="gh-legend-valid"/> Allowed destination</span><span><i className="gh-legend-target"/> Your guest's room</span><span><i className="gh-legend-current"/> Selection</span></div>
+      <GhostlightHotelScene props={props} cursor={cursor} selectedCell={prop?.cell??null} targetCell={target} requestCell={request?.target??null} viaCell={viaCell} validCells={validCells} reducedMotion={settings.reducedMotion} disabled={!editable} onCell={chooseCell} onFocusCell={setCursor}/>
+      <div className="gh-board-legend"><span><i className="gh-legend-valid"/> Allowed destination</span><span><i className="gh-legend-target"/> Your guest's room</span>{viaCell!==null&&<span><i className="gh-legend-via"/> Suggested route stop</span>}<span><i className="gh-legend-current"/> Selection</span></div>
       {active&&<div className="gh-controls" data-side={settings.touchLayout}>
         <div className="gh-dpad" role="group" aria-label="Move selection"><HotelButton label="Move cursor up" className="gh-up" disabled={!editable} onClick={()=>moveCursor(-1,0)}><ArrowUp size={19}/></HotelButton><HotelButton label="Move cursor left" className="gh-left" disabled={!editable} onClick={()=>moveCursor(0,-1)}><ArrowLeft size={19}/></HotelButton><HotelButton label="Move cursor down" className="gh-down" disabled={!editable} onClick={()=>moveCursor(1,0)}><ArrowDown size={19}/></HotelButton><HotelButton label="Move cursor right" className="gh-right" disabled={!editable} onClick={()=>moveCursor(0,1)}><ArrowRight size={19}/></HotelButton></div>
         <div className="gh-control-action"><span>Cursor {cellLabel(cursor)}</span><HotelButton disabled={!editable||mode==='wait'} onClick={()=>chooseCell(cursor)}><MapPin size={17}/> Select <kbd>{formatArcadeKey(keyFor('interact'))}</kbd></HotelButton><small>Tap a tile, or use your mapped movement and interact keys.</small></div>
@@ -131,7 +133,7 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
     </div>
     <aside className="gh-side mystery-primary">
       <div className="mystery-panel gh-role"><div><div className="mystery-kicker"><LockKeyhole size={14}/> Private staff badge</div><h3>{data.role==='prankster'?'Secret prankster':data.role==='bellhop'?'Night bellhop':'Lobby observer'}</h3><p className="gh-role-guidance">{roleGuide}</p><details className="gh-role-help"><summary>Role guide</summary><p>{roleGuide}</p></details></div><HotelGhost prank={data.role==='prankster'}/></div>
-      {request&&<div className="mystery-panel gh-request"><div className="mystery-kicker"><Bell size={14}/> Your guest request</div><div><HotelPropIcon id={request.prop}/><div><strong>{request.name}</strong><span>{requestProp?cellLabel(requestProp.cell):'?'} → <b>{cellLabel(request.target)}</b></span><small>{requestDone?'Delivered — keep it safe!':'Reach the marked green room'}</small></div>{requestDone&&<Check size={21}/>}</div></div>}
+      {request&&<div className="mystery-panel gh-request"><div className="mystery-kicker"><Bell size={14}/> Your guest request</div><div><HotelPropIcon id={request.prop} tint={request.tint}/><div><strong>{request.name}</strong><span>{requestProp?cellLabel(requestProp.cell):'?'} → {viaCell!==null&&<>{cellLabel(viaCell)} → </>}<b>{cellLabel(request.target)}</b></span><small>{requestDone?'Delivered — keep it safe!':viaCell!==null?'Two-step delivery · stop at blue tile':request.brief??'Reach the marked green room'}</small></div>{requestDone&&<Check size={21}/>}</div>{request.guest&&<p className="gh-guest">{request.guest}</p>}{editable&&!requestDone&&requestProp&&<HotelButton className="gh-quick-item" onClick={()=>{setMode('move');setSelected(request.prop);setTarget(null);setCursor(requestProp.cell)}}>Select request item</HotelButton>}</div>}
       {active&&<div className="mystery-panel gh-plans"><div className="mystery-kicker"><Footprints size={14}/> Plan one action</div><div className="gh-actions" role="group" aria-label="Choose hotel action">
         <HotelButton disabled={!editable} pressed={mode==='move'} onClick={()=>chooseMode('move')}><Footprints size={16}/> Move</HotelButton>
         <HotelButton disabled={!editable||!!data.note} pressed={mode==='inspect'} onClick={()=>chooseMode('inspect')}><Search size={16}/> Inspect</HotelButton>
@@ -149,7 +151,7 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
   </div>}
   {voting&&<div className="mystery-workspace gh-deduce">
     <div className="mystery-panel"><div className="mystery-kicker"><Vote size={16}/> Final staff vote</div><h3>Who was playing tricks?</h3><p className="mystery-muted">A strict majority of bellhops catches the prankster. Bellhops earn 50 points for identifying them and 100 for delivering their request. The prankster earns points for a successful prank and escape.</p>
-      {request&&<div className="gh-audit-request"><HotelPropIcon id={request.prop}/><span><strong>{request.name}</strong><small>{requestDone?'Your delivery is complete.':'Your delivery is unfinished.'}</small></span></div>}
+      {request&&<div className="gh-audit-request"><HotelPropIcon id={request.prop} tint={request.tint}/><span><strong>{request.name}</strong><small>{requestDone?'Your delivery is complete.':'Your delivery is unfinished.'}</small></span></div>}
       <div className="mm-suspects">{players.map((p,i)=><HotelButton key={p} className="mm-suspect" disabled={!editable} pressed={(data.own_vote??suspect)===p} onClick={()=>setSuspect(p)}><span className="mm-player-stamp">{String(i+1).padStart(2,'0')}</span><span>{p}{p===username?' (you)':''}</span><Ghost size={16}/></HotelButton>)}</div>
       {active&&<HotelButton className="mystery-accent mystery-wide" disabled={!editable||!suspect} onClick={confirm}><LockKeyhole size={16}/>{locked?'Vote locked':'Lock prankster vote'}</HotelButton>}
     </div><aside className="mystery-panel"><div className="mystery-kicker"><Search size={14}/> Staff reports</div><h3>What does the night tell us?</h3>{data.note&&<div className="gh-report gh-private"><p>{data.note}</p><HotelButton disabled={!editable||!!data.note_shared} onClick={()=>onAction({kind:'share_note'})}>{data.note_shared?'Shared':'Share my report'}</HotelButton></div>}{(data.reports??[]).map((r,i)=><p key={i} className="gh-shared"><strong>{r.player}</strong> · {r.text}</p>)}<div className="gh-log-list">{visibleLogs.map((log,i)=><p key={i}><span>{String(i+1).padStart(2,'0')}</span>{log}</p>)}</div></aside>

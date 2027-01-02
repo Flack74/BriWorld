@@ -20,7 +20,7 @@ for i in $(seq 1 30); do grep -q "ready to accept connections" "$QA_OUT/postgres
 # The postgres database is created by initdb, and the same app migrations run
 # here as in a production startup. No external DB connection is configured.
 cd "$ROOT/backend"
-go build -o "$WORK/backend" ./cmd/server
+go build -buildvcs=false -o "$WORK/backend" ./cmd/server
 ENV=development DB_HOST=127.0.0.1 DB_PORT=55432 DB_USER=arcadeqa DB_PASSWORD=local-only DB_NAME=postgres DB_SSL_MODE=disable JWT_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" REDIS_ADDR=127.0.0.1:56379 PORT=8085 ARCADE_EIGHT_PLAYER_ROOMS=true "$WORK/backend" >"$QA_OUT/backend.log" 2>&1 & BE=$!
 for i in $(seq 1 45); do curl -fsS --noproxy '*' http://localhost:8085/api/v2/health >/dev/null 2>&1 && break; sleep .5; done
 curl -fsS --noproxy '*' http://localhost:8085/api/v2/health || { tail -40 "$QA_OUT/backend.log"; exit 1; }
@@ -29,4 +29,8 @@ VITE_API_URL=/api/v2 ./node_modules/.bin/vite build --outDir "$WORK/dist" >"$QA_
 ./node_modules/.bin/vite preview --outDir "$WORK/dist" --host 127.0.0.1 --port 5173 --strictPort >"$QA_OUT/vite.log" 2>&1 & FE=$!
 for i in $(seq 1 30); do curl -fsS --noproxy '*' http://localhost:5173/ >/dev/null 2>&1 && break; sleep .5; done
 curl -fsS --noproxy '*' http://localhost:5173/ >/dev/null
-python "$ROOT/frontend/scripts/qa-arcade.py" "$@"
+if [[ "${QA_DISPLAY_ONLY:-0}" == 1 ]]; then
+  python "$ROOT/frontend/scripts/qa-arcade-display.py" "$@"
+else
+  python "$ROOT/frontend/scripts/qa-arcade.py" "$@"
+fi

@@ -111,8 +111,23 @@ func NewCourtOfNonsense(players []string, seed int64) (Engine, error) {
 	// Every participant advocates once before someone receives their second
 	// turn. Even 3-player rooms get a single juror each case.
 	total := len(players)
-	for _, i := range r.Perm(len(courtCases))[:total] {
-		c.cases = append(c.cases, courtCases[i])
+	pool := append(append([]courtCase(nil), courtCases...), additionalCourtCases...)
+	for _, i := range r.Perm(len(pool))[:total] {
+		selected := pool[i] // copy the fixed-size arrays; never mutate the catalogue
+		if r.Intn(2) == 1 {
+			selected.Sides[0], selected.Sides[1] = selected.Sides[1], selected.Sides[0]
+			selected.Evidence[0], selected.Evidence[1] = selected.Evidence[1], selected.Evidence[0]
+			selected.Framing[0], selected.Framing[1] = selected.Framing[1], selected.Framing[0]
+		}
+		for side := 0; side < 2; side++ {
+			r.Shuffle(len(selected.Evidence[side]), func(a, b int) {
+				selected.Evidence[side][a], selected.Evidence[side][b] = selected.Evidence[side][b], selected.Evidence[side][a]
+			})
+			r.Shuffle(len(selected.Framing[side]), func(a, b int) {
+				selected.Framing[side][a], selected.Framing[side][b] = selected.Framing[side][b], selected.Framing[side][a]
+			})
+		}
+		c.cases = append(c.cases, selected)
 	}
 	c.startCase()
 	return c, nil
@@ -242,6 +257,13 @@ func (c *courtOfNonsense) Act(player string, a Action) error {
 	case "vote":
 		if role >= 0 || a.Kind != "vote" || (a.Choice != "A" && a.Choice != "B") || len(a.Choices) != 0 || a.Number < 0 || a.Number >= len(courtReasons) {
 			return errors.New("Only jurors may vote with a reason")
+		}
+		side := 0
+		if a.Choice == "B" {
+			side = 1
+		}
+		if _, ok := c.arguments[c.advocates[side]]; !ok {
+			return errors.New("Only a submitted argument is eligible for a verdict")
 		}
 		if _, ok := c.votes[player]; ok {
 			return errors.New("Verdict ballot already submitted")
@@ -399,6 +421,9 @@ func (c *courtOfNonsense) Duration() time.Duration {
 	}
 	if c.stage == "argument" {
 		return 55 * time.Second
+	}
+	if len(c.arguments) == 0 {
+		return 3 * time.Second
 	}
 	return 40 * time.Second
 }

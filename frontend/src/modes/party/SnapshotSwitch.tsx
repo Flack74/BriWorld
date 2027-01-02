@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } f
 import { ArrowLeftRight, Camera, Check, Clock3, Eye, Focus, Images, MapPin, ScanLine, Search, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PartyModeProps } from './types';
 import { useArcadeControls } from '@/hooks/useArcadeControls';
-import { SnapshotSceneArt, SnapshotPropThumb, SNAPSHOT_VARIANTS, type SceneName, type SnapshotProp } from './SnapshotSwitchArt';
+import { SnapshotSceneArt, SnapshotPropThumb, SNAPSHOT_VARIANTS, isSnapshotScene, type SceneName, type SnapshotProp } from './SnapshotSwitchArt';
 import './SnapshotSwitch.css';
 
 type SwitchData={
@@ -18,7 +18,7 @@ type SwitchData={
   own_pin?:string;
   results?:Array<{player:string;choices?:string[]|null;hits:number;points:number}>;
 };
-const validScene = (name?: string): SceneName => name==='market'||name==='greenhouse'||name==='workshop' ? name : 'observatory';
+const validScene = (name?: string): SceneName => isSnapshotScene(name) ? name : 'observatory';
 const labelOf = (objects: SnapshotProp[], id: string) => objects.find(object=>object.id===id)?.label ?? 'Object';
 const variantsOf = (object: SnapshotProp) => SNAPSHOT_VARIANTS[object.id]?.[object.variant] ?? object.label;
 

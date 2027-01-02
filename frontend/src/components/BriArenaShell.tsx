@@ -12,10 +12,10 @@ interface Props {
   players: LeaderboardPlayer[]; chatMessages: GameChatMessage[];
   onSendMessage: (message:string) => void;
   headerContent: ReactNode; children: ReactNode;
-  showPlayerColors?: boolean; isMap?: boolean;
+  showPlayerColors?: boolean; isMap?: boolean; arcade?:boolean; immersive?:boolean; displayNotice?:string; onDismissDisplayNotice?:()=>void;
 }
 
-export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessages,onSendMessage,headerContent,children,showPlayerColors,isMap}:Props) {
+export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessages,onSendMessage,headerContent,children,showPlayerColors,isMap,arcade,immersive,displayNotice,onDismissDisplayNotice}:Props) {
   const viewport=useBriViewport();
   const arenaRef=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
@@ -34,7 +34,8 @@ export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessa
     else if(rect.top<bounds.top+8) scroll.scrollTop-=bounds.top+8-rect.top;
   },[viewport.height,viewport.width,viewport.top,viewport.left]);
   const multiplayer=roomType!=="SINGLE";
-  const wide=viewport.width>=1240&&viewport.height>=600;
+  const landscape=viewport.width>=600&&viewport.width>viewport.height;
+  const wide=viewport.width>=1240&&viewport.height>=600&&!immersive;
   const style={
     "--bw-viewport-width":`${viewport.width}px`,
     "--bw-viewport-height":`${viewport.height}px`,
@@ -42,7 +43,7 @@ export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessa
     "--bw-viewport-left":`${viewport.left}px`,
   } as CSSProperties;
   const classes=["bw-app","bw-arena",multiplayer&&"is-multiplayer",isMap&&"is-map",
-    multiplayer&&wide&&"has-wide-rails",viewport.height<400&&"is-compact-viewport",
+    multiplayer&&wide&&"has-wide-rails",arcade&&"is-arcade",arcade&&immersive&&"is-immersive",arcade&&landscape&&"is-landscape",viewport.height<400&&"is-compact-viewport",
     viewport.height<240&&"is-short-viewport"].filter(Boolean).join(" ");
   return <div ref={arenaRef} className={classes} style={style}>
     <header className="bw-arena-header">
@@ -54,6 +55,7 @@ export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessa
         <div className="bw-arena-header-right">{headerContent}<MuteButton/></div>
       </div>
     </header>
+    {displayNotice&&<div className="bw-display-notice" role="status"><span>{displayNotice}</span><button type="button" onClick={onDismissDisplayNotice} aria-label="Dismiss display message">Dismiss</button></div>}
     <div className="bw-arena-grid">
       {multiplayer&&wide&&<aside className="bw-arena-rail bw-score-rail"><Leaderboard players={players} messageCount={chatMessages.length} showPlayerColors={showPlayerColors}/></aside>}
       <main className="bw-arena-content">{children}</main>

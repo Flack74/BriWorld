@@ -22,8 +22,8 @@ export function MobileMultiplayerPanels({players,chatMessages,onSendMessage,show
   const sheetHeight=Math.min(vh*.86,Math.max(0,vh-12));
   return <>
     <div className="bw-arena-dock" aria-label="Multiplayer panels">
-      <button type="button" className="bw-dock-button" onClick={event=>{triggerRef.current=event.currentTarget;setActivePanel("leaderboard")}} aria-haspopup="dialog"><Trophy size={18}/><span>Scores</span><small>{players.length}</small></button>
-      <button type="button" className="bw-dock-button" onClick={event=>{triggerRef.current=event.currentTarget;setActivePanel("chat")}} aria-haspopup="dialog"><MessageCircle size={18}/><span>Chat</span><small>{chatMessages.length}</small></button>
+      <button type="button" className="bw-dock-button" aria-label="Room scores" title="Room scores" onClick={event=>{triggerRef.current=event.currentTarget;setActivePanel("leaderboard")}} aria-haspopup="dialog"><Trophy size={18}/><span>Scores</span><small>{players.length}</small></button>
+      <button type="button" className="bw-dock-button" aria-label="Game chat" title="Game chat" onClick={event=>{triggerRef.current=event.currentTarget;setActivePanel("chat")}} aria-haspopup="dialog"><MessageCircle size={18}/><span>Chat</span><small>{chatMessages.length}</small></button>
     </div>
     <Sheet open={!!activePanel} onOpenChange={open=>{if(!open)setActivePanel(null);}}>
       <SheetContent side="bottom" className="bw-arena-sheet" style={{height:sheetHeight,top:vTop+vh-sheetHeight,bottom:"auto"}} onOpenAutoFocus={event=>{event.preventDefault();titleRef.current?.focus({preventScroll:true});}} onCloseAutoFocus={event=>{event.preventDefault();triggerRef.current?.focus({preventScroll:true});}}>

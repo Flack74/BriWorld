@@ -82,14 +82,15 @@ function CourtRound({state,username,onAction,timeRemaining,data}:PartyModeProps&
   const locked=state.locked.includes(username);
   const isAdvocate=data.role==="A"||data.role==="B";
   const canArgue=playing&&data.stage==="argument"&&isAdvocate&&!locked;
-  const canVote=playing&&data.stage==="vote"&&data.role==="jury"&&!locked;
+  const validSides=new Set((data.arguments??[]).map(a=>a.side));
+  const canVote=playing&&data.stage==="vote"&&data.role==="jury"&&!locked&&validSides.size>0;
   const [evidence,setEvidence]=useState(data.my_argument?.evidence??"");
   const [framing,setFraming]=useState(data.my_argument?.framing??"");
   const [custom,setCustom]=useState(data.my_argument?.custom??"");
   const [vote,setVote]=useState<Side|null>(data.my_vote?.side??null);
   const [reason,setReason]=useState<number|null>(data.my_vote?Math.max(0,(data.reasons??[]).indexOf(data.my_vote.reason)):null);
   const canSubmit=canArgue&&!!evidence&&!!framing;
-  const canSubmitVote=canVote&&vote!==null&&reason!==null;
+  const canSubmitVote=canVote&&vote!==null&&validSides.has(vote)&&reason!==null;
   const currentSide=data.role==="B"?1:0;
   const verdict=data.result?.verdict;
   const advocateLocked=(side:Side)=>state.locked.includes(data.advocates?.[side==="A"?0:1]);
@@ -144,8 +145,8 @@ function CourtRound({state,username,onAction,timeRemaining,data}:PartyModeProps&
       })}</div>
     </div>}
     {playing&&data.stage==="vote"&&(data.role==="jury"?<div className="cn-panel">
-      <div className="cn-panel-head"><span className="cn-kicker">Secret jury ballot</span><h3>What is your verdict?</h3><p>Choose the more convincing side and tell the court why. Your ballot stays private until the reveal.</p></div>
-      <div className="cn-side-row cn-votes">{(data.sides??[]).map((text,i)=>{const side:Side=i?"B":"A";return <button key={side} type="button" className={`cn-side cn-side-${side.toLowerCase()}`} aria-pressed={vote===side} disabled={!canVote} onClick={()=>setVote(side)}><span>Vote {side}</span><strong>{text}</strong>{vote===side&&<Check size={17}/>}</button>;})}</div>
+      <div className="cn-panel-head"><span className="cn-kicker">Secret jury ballot</span><h3>What is your verdict?</h3><p>{validSides.size===0?"No arguments arrived. Court will declare a hung jury shortly.":validSides.size===1?"One counsel submitted an argument. Vote only for the eligible case.":"Choose the more convincing side and tell the court why. Your ballot stays private until the reveal."}</p></div>
+      <div className="cn-side-row cn-votes">{(data.sides??[]).map((text,i)=>{const side:Side=i?"B":"A";return <button key={side} type="button" className={`cn-side cn-side-${side.toLowerCase()}`} aria-pressed={vote===side} disabled={!canVote||!validSides.has(side)} onClick={()=>setVote(side)}><span>{validSides.has(side)?`Vote ${side}`:`Side ${side} · no argument`}</span><strong>{text}</strong>{vote===side&&<Check size={17}/>}</button>;})}</div>
       <div className="cn-reasons"><h4>Reason for your decision</h4><div>{(data.reasons??[]).map((text,i)=><button type="button" key={text} aria-pressed={reason===i} disabled={!canVote} onClick={()=>setReason(i)}>{text}{reason===i&&<Check size={14}/>}</button>)}</div></div>
       <button type="button" className="cn-primary" disabled={!canSubmitVote} onClick={submit}>{locked?<><Check size={17}/> Vote recorded</>:<><Vote size={17}/> Lock verdict <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
     </div>:<div className="cn-panel cn-wait"><Scale size={28}/><div><h3>{isAdvocate?"Your fate is in their hands.":"The jury is deliberating."}</h3><p>Jurors cast their ballots secretly. Sit tight for the ruling.</p></div></div>)}

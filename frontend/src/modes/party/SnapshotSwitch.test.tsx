@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import SnapshotSwitch from './SnapshotSwitch';
-import { SNAPSHOT_VARIANTS, type SnapshotProp } from './SnapshotSwitchArt';
+import { SNAPSHOT_VARIANTS, SNAPSHOT_SCENES, isSnapshotScene, SnapshotPropThumb, type SnapshotProp } from './SnapshotSwitchArt';
 import type { PartySnapshot } from './types';
 
 const objects:SnapshotProp[]=[
@@ -14,10 +14,23 @@ const state=(stage:string,data:Record<string,unknown>={},phase:PartySnapshot['ph
   round:1,total:4,phase,title:'Snapshot Switch',instruction:'Study',scores:{Ada:0,Bex:0},locked:[],data:{stage,scene:'observatory',scene_name:'Starlight Observatory',objects,change_count:2,...data}
 });
 test('each authored prop offers three non-color-only described variants',()=>{
-  expect(Object.keys(SNAPSHOT_VARIANTS)).toHaveLength(32);
+  expect(Object.keys(SNAPSHOT_VARIANTS)).toHaveLength(56);
   for(const variants of Object.values(SNAPSHOT_VARIANTS)){
     expect(new Set(variants).size).toBe(3);
   }
+});
+test('all prop variants change actual geometry rather than only color',()=>{
+  for (const id of Object.keys(SNAPSHOT_VARIANTS)) {
+    const signatures = [0,1,2].map(variant => {
+      const {container,unmount} = render(<SnapshotPropThumb object={{id,label:id,variant}}/>);
+      const attrs = ['d','x','y','width','height','cx','cy','r','rx','ry','x1','y1','x2','y2','points','transform'];
+      const signature = Array.from(container.querySelectorAll('path,rect,ellipse,circle,line,polygon,polyline,g')).filter(node=>!node.closest('defs')).map(node=>[node.tagName,...attrs.map(attr=>node.getAttribute(attr))].join(':')).join('|');
+      unmount(); return signature;
+    });
+    if(new Set(signatures).size!==3) throw new Error(`Non-distinct variant geometry: ${id}`);
+  }
+  expect(SNAPSHOT_SCENES).toHaveLength(8);
+  expect(SNAPSHOT_SCENES.every(isSnapshotScene)).toBe(true);
 });
 test('observe stage shows only the visible scene and Ready sends the proper command',()=>{
   const send=jest.fn();

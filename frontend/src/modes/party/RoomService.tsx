@@ -5,14 +5,14 @@ import type { PartyModeProps } from "./types";
 import "./RoomService.css";
 
 type Ingredient = string;
-type ServiceTicket = {guest:string; station:string; recipe:string[]};
+type ServiceTicket = {guest:string; station:string; dish?:string; recipe:string[]};
 type Supply = {id:string; ingredient:Ingredient};
 type Delivery = Supply & {from:string;to:string};
 type Result = {player:string;ticket:ServiceTicket;plate:string[];delivered:number;waste:number;correct:boolean;points:number};
 type ServiceData = {
   stage:"dispatch"|"plate"|"results";players:string[];stations:string[];guests:string[];
   calls:{player:string;guest:string;ingredient:string}[];
-  total_correct:number;total_waste:number;
+  total_correct:number;total_waste:number; wave_name?:string;wave_detail?:string;portion_count?:number;
   ticket?:ServiceTicket;supply?:Supply[];sent?:Delivery[];deliveries?:Delivery[];my_plate?:string[];results?:Result[];
 };
 
@@ -70,6 +70,7 @@ function ServiceRound({state,username,onAction,timeRemaining,data}:PartyModeProp
   const [assign,setAssign]=useState<Record<string,string>>(()=>Object.fromEntries((data.sent??[]).map(item=>[item.id,String((data.players??[]).indexOf(item.to))])));
   const [plated,setPlated]=useState<string[]>(data.my_plate??[]);
   const [confirmEmpty,setConfirmEmpty]=useState(false);
+  const [routeOpen,setRouteOpen]=useState<string|null>(null);
   const [boardOpen,setBoardOpen]=useState(()=>typeof window!=="undefined"&&!window.matchMedia?.("(max-width: 640px)").matches);
   useEffect(()=>{
     const mq=window.matchMedia?.("(max-width: 640px)");
@@ -80,16 +81,18 @@ function ServiceRound({state,username,onAction,timeRemaining,data}:PartyModeProp
   const dispatchCount=Object.values(assign).filter(v=>v!=="").length;
   const selected=(data.deliveries??[]).filter(item=>plated.includes(item.id));
   const recipe=data.ticket?.recipe??[];
+  const portions=data.portion_count??(recipe.length||2);
+  const portionWord=portions===3?"three":"two";
   const totalOrders=data.players?.length??0;
   const correct=data.results?.filter(r=>r.correct).length??0;
   const stageTitle=data.stage==="dispatch"?"Prep & pass":data.stage==="plate"?"Plate the order":"Service results";
   const canAct=member&&isPlaying&&!locked;
   function submitDispatch(){
-    if(!canAct||dispatchCount>2)return;
+    if(!canAct||dispatchCount>portions)return;
     onAction({kind:"dispatch",choices:Object.entries(assign).filter(([,to])=>to!=="").map(([id,to])=>`${id}:${to}`)});
   }
   function submitPlate(){
-    if(!canAct||plated.length>2)return;
+    if(!canAct||plated.length>portions)return;
     if(plated.length===0&&!confirmEmpty){setConfirmEmpty(true);return;}
     onAction({kind:"plate",choices:plated});
   }
@@ -98,19 +101,19 @@ function ServiceRound({state,username,onAction,timeRemaining,data}:PartyModeProp
       const t=e.target as HTMLElement|null;
       if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||t?.closest("input,textarea,select,button,[contenteditable=true],[role=dialog]"))return;
       if(!canAct||!matchesKey("confirm",e.code))return;
-      if(data.stage==="dispatch"&&dispatchCount===2){e.preventDefault();submitDispatch();}
+      if(data.stage==="dispatch"&&dispatchCount===portions){e.preventDefault();submitDispatch();}
       if(data.stage==="plate"){e.preventDefault();submitPlate();}
     };
     window.addEventListener("keydown",keydown);return()=>window.removeEventListener("keydown",keydown);
-  },[matchesKey,canAct,data.stage,dispatchCount,assign,plated,confirmEmpty,onAction]);
-  return <section className={`rs-stage bw-party-stage ${settings.reducedMotion?"rs-reduced":""}`} style={{"--rs-touch":settings.touchScale} as CSSProperties} data-party="room-service" data-stage={data.stage} aria-label="Room Service game">
+  },[matchesKey,canAct,data.stage,dispatchCount,assign,plated,confirmEmpty,onAction,portions]);
+  return <section className={`rs-stage bw-party-stage ${settings.reducedMotion?"rs-reduced":""}`} style={{"--rs-touch":settings.touchScale} as CSSProperties} data-party="room-service" data-stage={data.stage} data-portions={portions} aria-label="Room Service game">
     <header className="rs-hud">
       <div className="rs-title"><div className="rs-icon"><CookingPot size={23}/></div><div><p className="rs-kicker">Little Bri Café</p><h2>Room Service</h2></div></div>
       <div className="rs-status"><span><Clock3 size={14}/>{isPlaying?Math.max(0,timeRemaining)+"s":"Reveal"}</span><span><UtensilsCrossed size={15}/>{data.total_correct??0} served</span><span><ChefHat size={15}/>Wave {state.round}/{state.total}</span></div>
     </header>
     <div className="rs-scene">
       <div className="rs-scene-shade"></div>
-      <div className="rs-stage-note"><span className="rs-kicker">Kitchen · {stageTitle}</span><strong>{data.stage==="dispatch"?"Order up!":data.stage==="plate"?"Service, please!":correct===totalOrders?"Perfect service!":"Another busy rush!"}</strong><span>{isPlaying?data.stage==="dispatch"?"Call your ticket. Send two portions.":"Build your guest’s exact plate.":`${correct}/${totalOrders} plates served correctly`}</span></div>
+      <div className="rs-stage-note"><span className="rs-kicker">{data.wave_name??"Kitchen"} · {stageTitle}</span><strong>{data.stage==="dispatch"?"Order up!":data.stage==="plate"?"Service, please!":correct===totalOrders?"Perfect service!":"Another busy rush!"}</strong><span>{isPlaying?data.stage==="dispatch"?`Call your ticket. Send ${portionWord} portions.`:"Build your guest’s exact plate.":`${correct}/${totalOrders} plates served correctly`}</span></div>
       <div className="rs-crew" aria-label="Kitchen stations">
         {(data.players??[]).map((p,i)=><div className="rs-station" key={p} data-own={p===username}>
           <Chef index={i} ready={state.locked.includes(p)||(!isPlaying&&data.results?.find(r=>r.player===p)?.correct)}/>
@@ -121,9 +124,10 @@ function ServiceRound({state,username,onAction,timeRemaining,data}:PartyModeProp
     <div className="rs-flow" aria-label="Service stages">
       {["dispatch","plate","results"].map((step,i)=><div key={step} className={data.stage===step?"rs-flow-current":""}><span>{i+1}</span>{["Prep & pass","Plate","Results"][i]}</div>)}
     </div>
+    {data.wave_detail&&<div className="rs-wave-brief"><strong>{data.wave_name}</strong><span>{data.wave_detail}</span></div>}
 
     {isPlaying&&data.ticket&&<div className="rs-ticket">
-      <div><span className="rs-kicker">Your guest · {data.ticket.station}</span><h3>{data.ticket.guest}</h3><p>Needs exactly these two ingredients.</p></div>
+      <div><span className="rs-kicker">Your guest · {data.ticket.station}</span><h3>{data.ticket.dish??data.ticket.guest}</h3><p>{data.ticket.dish?data.ticket.guest+" · ":""}Needs exactly {portionWord} ingredients.</p></div>
       <div className="rs-recipe">{recipe.map(ingredient=>{
         const called=data.calls?.some(c=>c.player===username&&c.ingredient===ingredient);
         return <div className="rs-recipe-item" key={ingredient}><IngredientIcon ingredient={ingredient}/><strong>{ingredient}</strong>{data.stage==="dispatch"&&<button type="button" disabled={!canAct||called} onClick={()=>onAction({kind:"call",choice:ingredient})}><Bell size={12}/>{called?"Called":"Call"}</button>}</div>;
@@ -132,27 +136,36 @@ function ServiceRound({state,username,onAction,timeRemaining,data}:PartyModeProp
 
     {data.stage==="dispatch"&&isPlaying&&<div className="rs-prep">
       <details className="rs-panel rs-board" open={boardOpen} onToggle={e=>setBoardOpen(e.currentTarget.open)}>
-        <summary className="rs-board-summary"><span><span className="rs-kicker">Crew communication</span><strong>Order board</strong></span><span className="rs-board-meta"><span>{data.calls?.length??0}/{totalOrders*2} called</span><ChevronDown size={17}/></span></summary>
+        <summary className="rs-board-summary"><span><span className="rs-kicker">Crew communication</span><strong>Order board</strong></span><span className="rs-board-meta"><span>{data.calls?.length??0}/{totalOrders*portions} called</span><ChevronDown size={17}/></span></summary>
         <div className="rs-board-content"><p className="rs-board-copy">Called ingredients tell teammates which station needs a hand.</p>
         {(data.players??[]).map((p,i)=><div className="rs-call-row" key={p}><div><strong>{p===username?"Your ticket":p}</strong><small>{data.stations?.[i]}</small></div><div className="rs-call-items">{(data.calls??[]).filter(c=>c.player===p).map(c=><span className="rs-call-chip" key={c.ingredient}><IngredientIcon ingredient={c.ingredient}/>{c.ingredient}</span>)}{!(data.calls??[]).some(c=>c.player===p)&&<span className="rs-unheard">No call yet</span>}</div></div>)}</div>
       </details>
       <div className="rs-panel rs-pantry">
-        <div className="rs-panel-head"><span className="rs-kicker">Your pantry</span><h3>Send ingredients <span className="rs-badge">{dispatchCount}/2</span></h3><p>Direct two portions to the stations that called for them.</p></div>
-        {member?<><div className="rs-supplies">{(data.supply??[]).map(supply=><div className="rs-supply" key={supply.id}><IngredientIcon ingredient={supply.ingredient}/><label><span>{supply.ingredient}</span><select aria-label={`Destination for ${supply.ingredient} ${supply.id}`} disabled={!canAct||(!assign[supply.id]&&dispatchCount>=2)} value={assign[supply.id]??""} onChange={e=>setAssign(a=>({...a,[supply.id]:e.target.value}))}><option value="">Keep in pantry</option>{(data.players??[]).map((p,i)=><option value={String(i)} key={p}>{data.stations?.[i]}{(data.calls??[]).some(c=>c.player===p&&c.ingredient===supply.ingredient)?" · Requested":""} · {p===username?"Your counter":p}</option>)}</select></label></div>)}</div>
-          <button type="button" className="rs-primary" disabled={!canAct||dispatchCount!==2} onClick={submitDispatch}>{locked?<><Check size={19}/> Tray sent</>:<><Send size={17}/> Send two portions <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
+        <div className="rs-panel-head"><span className="rs-kicker">Your pantry</span><h3>Send ingredients <span className="rs-badge">{dispatchCount}/{portions}</span></h3><p>Direct {portionWord} portions to the stations that called for them.</p></div>
+        {member?<><div className="rs-supplies">{(data.supply??[]).map(supply=>{
+ const disabled=!canAct||(!assign[supply.id]&&dispatchCount>=portions);
+ const requested=(p:string)=>(data.calls??[]).some(c=>c.player===p&&c.ingredient===supply.ingredient);
+ const target=assign[supply.id]??"";
+ const route=(to:string)=>{setAssign(a=>({...a,[supply.id]:to}));setRouteOpen(null)};
+ return <div className="rs-supply" key={supply.id} data-assigned={!!target}>
+ <IngredientIcon ingredient={supply.ingredient}/><div className="rs-supply-controls"><span>{supply.ingredient}</span><select className="rs-native-route" aria-label={`Destination for ${supply.ingredient} ${supply.id}`} disabled={disabled} value={target} onChange={e=>route(e.target.value)}><option value="">Keep in pantry</option>{(data.players??[]).map((p,i)=><option value={String(i)} key={p}>{data.stations?.[i]}{requested(p)?" · Requested":""} · {p===username?"Your counter":p}</option>)}</select>
+ <button type="button" className="rs-touch-route" aria-label={`Choose station for ${supply.ingredient} ${supply.id}`} aria-expanded={routeOpen===supply.id} disabled={disabled} onClick={()=>setRouteOpen(v=>v===supply.id?null:supply.id)}><span>{target!==""?data.stations?.[Number(target)]??"Assigned":"Keep in pantry"}</span>{target!==""?<Check size={16}/>:<ChevronDown size={16}/>}</button></div>
+ {routeOpen===supply.id&&!disabled&&<div className="rs-route-picker" role="group" aria-label={`Send ${supply.ingredient} to station`}><button type="button" aria-pressed={target===""} onClick={()=>route("")}>Keep here</button>{(data.players??[]).map((p,i)=><button type="button" key={p} aria-pressed={target===String(i)} data-requested={requested(p)} onClick={()=>route(String(i))}><strong>{data.stations?.[i]}</strong><small>{requested(p)?"Requested · ":""}{p===username?"Your counter":p}</small></button>)}</div>}</div>
+ })}</div>
+          <button type="button" className="rs-primary" disabled={!canAct||dispatchCount!==portions} onClick={submitDispatch}>{locked?<><Check size={19}/> Tray sent</>:<><Send size={17}/> Send {portionWord} portions <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
           <small className="rs-hint" aria-live="polite">{locked?"The crew is preparing the remaining trays.":`${state.locked.length}/${totalOrders} chefs sent trays`}</small></>:<p className="rs-hint">You’re watching the chefs coordinate.</p>}
       </div>
     </div>}
 
     {isPlaying&&data.stage==="plate"&&<div className="rs-prep">
       <div className="rs-panel rs-plate-panel">
-        <div className="rs-panel-head"><span className="rs-kicker">Final assembly</span><h3>Make the guest’s plate</h3><p>Tap up to two items you received, then serve.</p></div>
-        <div className="rs-plate"><div className="rs-plate-inner">{[0,1].map(i=><div className="rs-plate-slot" key={i}>{selected[i]?<IngredientIcon ingredient={selected[i].ingredient}/>:<span>+</span>}</div>)}</div></div>
-        <div className="rs-plate-caption">{selected.length}/2 portions</div>
+        <div className="rs-panel-head"><span className="rs-kicker">Final assembly</span><h3>Make the guest’s plate</h3><p>Tap up to {portionWord} items you received, then serve.</p></div>
+        <div className="rs-plate"><div className="rs-plate-inner">{Array.from({length:portions},(_,i)=>i).map(i=><div className="rs-plate-slot" key={i}>{selected[i]?<IngredientIcon ingredient={selected[i].ingredient}/>:<span>+</span>}</div>)}</div></div>
+        <div className="rs-plate-caption">{selected.length}/{portions} portions</div>
       </div>
       <div className="rs-panel">
         <div className="rs-panel-head"><span className="rs-kicker">Delivered to your station</span><h3>Incoming portions</h3><p>{data.deliveries?.length??0} items delivered. Extras are counted as waste.</p></div>
-        {member?<><div className="rs-deliveries">{(data.deliveries??[]).map(item=><button type="button" key={item.id} aria-pressed={plated.includes(item.id)} disabled={!canAct||(!plated.includes(item.id)&&plated.length>=2)} onClick={()=>{setConfirmEmpty(false);setPlated(v=>v.includes(item.id)?v.filter(x=>x!==item.id):[...v,item.id]);}} className="rs-delivery"><IngredientIcon ingredient={item.ingredient}/><span>{item.ingredient}<small>From {item.from===username?"you":item.from}</small></span>{plated.includes(item.id)&&<Check size={17}/>}</button>)}</div>
+        {member?<><div className="rs-deliveries">{(data.deliveries??[]).map(item=><button type="button" key={item.id} aria-pressed={plated.includes(item.id)} disabled={!canAct||(!plated.includes(item.id)&&plated.length>=portions)} onClick={()=>{setConfirmEmpty(false);setPlated(v=>v.includes(item.id)?v.filter(x=>x!==item.id):[...v,item.id]);}} className="rs-delivery"><IngredientIcon ingredient={item.ingredient}/><span>{item.ingredient}<small>From {item.from===username?"you":item.from}</small></span>{plated.includes(item.id)&&<Check size={17}/>}</button>)}</div>
           {!data.deliveries?.length&&<p className="rs-empty">No deliveries reached your counter. Submit what you have; a new wave is coming.</p>}
           <button type="button" className="rs-primary" disabled={!canAct} onClick={submitPlate}>{locked?<><Check size={18}/> Plate served</>:<><Bell size={18}/> {confirmEmpty?"Confirm empty plate":"Serve plate"} <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
           <small className="rs-hint" aria-live="polite">{state.locked.length}/{totalOrders} chefs served</small></>:<p className="rs-hint">Watching the service rush.</p>}
@@ -161,7 +174,7 @@ function ServiceRound({state,username,onAction,timeRemaining,data}:PartyModeProp
 
     {!isPlaying&&<div className="rs-panel rs-results">
       <div className="rs-result-banner"><Sparkles size={25}/><div><span className="rs-kicker">Wave complete</span><h3>{correct===totalOrders?"A five-star rush!":`${correct} of ${totalOrders} guests served`}</h3><p>{data.total_correct??0} correct plates across the game · {data.total_waste??0} wasted portions</p></div></div>
-      <div className="rs-results-grid">{(data.results??[]).map(result=><article key={result.player} className={`rs-result ${result.correct?"rs-result-ok":""}`}><div><strong>{result.player===username?"Your plate":result.player}</strong><small>{result.ticket.guest}</small></div><span className="rs-badge">+{result.points}</span><div className="rs-result-recipe">{result.ticket.recipe.map(i=><IngredientIcon key={i} ingredient={i}/>)}</div><div><b>{result.correct?"Perfect match":"Missed the order"}</b><small>{result.plate.length?result.plate.join(" + "):"Empty plate"} · {result.waste} waste</small></div></article>)}</div>
+      <div className="rs-results-grid">{(data.results??[]).map(result=><article key={result.player} className={`rs-result ${result.correct?"rs-result-ok":""}`}><div><strong>{result.player===username?"Your plate":result.player}</strong><small>{result.ticket.guest}{result.ticket.dish?` · ${result.ticket.dish}`:""}</small></div><span className="rs-badge">+{result.points}</span><div className="rs-result-recipe">{result.ticket.recipe.map(i=><IngredientIcon key={i} ingredient={i}/>)}</div><div><b>{result.correct?"Perfect match":"Missed the order"}</b><small>{result.plate.length?result.plate.join(" + "):"Empty plate"} · {result.waste} waste</small></div></article>)}</div>
     </div>}
     {isPlaying&&!member&&<p className="rs-hint">Spectators can see public calls and progress without seeing private orders.</p>}
   </section>;

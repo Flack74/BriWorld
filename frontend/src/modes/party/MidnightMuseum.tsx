@@ -6,13 +6,14 @@ import type { PartyModeProps } from './types';
 import './MysteryArcade.css';
 import {useMysteryGamepad,type MysteryPadAction} from './MysteryGamepad';
 
-type Exhibit = { id: string; name:string; gallery:string };
+type Exhibit = { id: string; name:string; gallery:string; shape?:string; tint?:string };
 type Statement = {player:string;kind:'clue'|'statement'|'inspection';text:string};
 type Station = {id:string;title:string;description:string};
 type Ballot = {suspect:string;object:string};
 type Result = Ballot & {player:string;points:number;thief:boolean};
 interface MuseumData {
   stage:'investigate'|'vote'|'reveal'|'done';
+  case_title?:string;case_brief?:string;
   players:string[];
   exhibits:Exhibit[];
   board:Statement[];
@@ -23,21 +24,26 @@ interface MuseumData {
   thief?:string;target?:string;target_id?:string;caught?:boolean;results?:Result[];
 }
 
-export function MuseumArtifact({id, className}: {id:string;className?:string}) {
+export function MuseumArtifact({id,shape,tint,className}: {id:string;shape?:string;tint?:string;className?:string}) {
+ const family=shape??({opal:"gem",astrolabe:"instrument",bird:"bird",clock:"clock"}[id]||"clock");
   const uid = useId().replace(/:/g,'');
   const gold = `url(#${uid}-gold)`, glass=`url(#${uid}-glass)`, jade=`url(#${uid}-jade)`;
   return <svg viewBox="0 0 120 100" className={className} aria-hidden="true">
     <defs>
       <linearGradient id={uid+'-gold'} x1="0" x2=".85" y2="1"><stop stopColor="#fff3a2"/><stop offset=".42" stopColor="#e1a74c"/><stop offset="1" stopColor="#875023"/></linearGradient>
-      <radialGradient id={uid+'-glass'} cx=".28" cy=".24" r=".85"><stop stopColor="#ffffef"/><stop offset=".25" stopColor="#d6f7ff"/><stop offset=".6" stopColor="#76b9d4"/><stop offset="1" stopColor="#7e63ba"/></radialGradient>
-      <linearGradient id={uid+'-jade'} x2=".7" y2="1"><stop stopColor="#c5f6bf"/><stop offset=".52" stopColor="#70bc9e"/><stop offset="1" stopColor="#226962"/></linearGradient>
+      <radialGradient id={uid+'-glass'} cx=".28" cy=".24" r=".85"><stop stopColor="#ffffef"/><stop offset=".25" stopColor="#d6f7ff"/><stop offset=".6" stopColor={tint??"#76b9d4"}/><stop offset="1" stopColor="#7e63ba"/></radialGradient>
+      <linearGradient id={uid+'-jade'} x2=".7" y2="1"><stop stopColor="#c5f6bf"/><stop offset=".52" stopColor={tint??"#70bc9e"}/><stop offset="1" stopColor="#226962"/></linearGradient>
     </defs>
     <ellipse cx="60" cy="92" rx="38" ry="5" fill="#0005"/>
     <path d="M28 85 35 77h50l7 8-5 6H33Z" fill={gold}/><path d="M36 77h48v5H36z" fill="#fff0b0" opacity=".7"/>
-    {id==='opal'?<g><path d="M37 68Q23 53 35 32 42 12 61 11 80 10 89 31 100 49 82 69L64 82Z" fill={gold}/><ellipse cx="61" cy="44" rx="25" ry="32" fill={glass} stroke="#fff8d2" strokeWidth="2"/><path d="m45 26 14 7 9-9 8 18-14 10-15-8Z" fill="#fff" opacity=".34"/><path d="m39 53 14 12 14-6-4 13-17-4Z" fill="#f4cbfa" opacity=".8"/><path d="m25 74 15-12 10 15 11-5 13 5 10-15 12 12-7 8H32Z" fill={gold}/><path d="M47 19q5-7 12-7" stroke="#fff" strokeWidth="4" strokeLinecap="round"/></g>:
-    id==='astrolabe'?<g stroke={gold} fill="none" strokeWidth="5"><path d="m60 15 0-7m0 55v14"/><ellipse cx="60" cy="42" rx="30" ry="31"/><ellipse cx="60" cy="42" rx="15" ry="30" transform="rotate(-33 60 42)"/><ellipse cx="60" cy="42" rx="30" ry="10" transform="rotate(18 60 42)"/><path d="m41 20 39 43m-42-5 46-27" strokeWidth="2"/><circle cx="60" cy="42" r="6" fill={gold}/><path d="m56 7h8m-16 70h24" strokeWidth="4"/></g>:
-    id==='bird'?<g><path d="M38 71Q28 53 44 36 52 30 56 18L66 10 80 16 83 27 96 32 85 38 79 36 76 50 92 61Q101 70 84 77L65 79 63 86H51l1-8Z" fill={jade} stroke="#b9e9bf" strokeWidth="1.5"/><path d="M47 39Q67 37 76 55L62 70 44 71q5-12 3-32" fill="#b1e7af" opacity=".66"/><path d="M54 45 66 57 49 65M58 16q7-8 17 1" fill="none" stroke="#e0f5c4" strokeWidth="3" strokeLinecap="round"/><circle cx="75" cy="23" r="3" fill="#244a46"/><path d="M61 72 83 65 72 74" fill="#1c7774"/></g>:
-    <g><path d="M34 36Q34 15 60 10 86 15 86 36v44H34Z" fill="#35536c" stroke={gold} strokeWidth="4"/><path d="m30 38 30-25 30 25" stroke={gold} strokeWidth="5" fill="none"/><circle cx="60" cy="44" r="20" fill="#fbdf9b" stroke="#8b5b29" strokeWidth="2"/><path d="M60 28v4m16 12h-4M60 60v-4M44 44h4m12 0V32m0 12 9 8" stroke="#543d38" strokeWidth="2" strokeLinecap="round"/><path d="m49 68h22v9H49Z" fill={gold}/><circle cx="60" cy="72" r="3.5" fill="#fff0a7"/></g>}
+    {family==='gem'?<g><path d="M37 68Q23 53 35 32 42 12 61 11 80 10 89 31 100 49 82 69L64 82Z" fill={gold}/><ellipse cx="61" cy="44" rx="25" ry="32" fill={glass} stroke="#fff8d2" strokeWidth="2"/><path d="m45 26 14 7 9-9 8 18-14 10-15-8Z" fill="#fff" opacity=".34"/><path d="m39 53 14 12 14-6-4 13-17-4Z" fill="#f4cbfa" opacity=".8"/><path d="m25 74 15-12 10 15 11-5 13 5 10-15 12 12-7 8H32Z" fill={gold}/><path d="M47 19q5-7 12-7" stroke="#fff" strokeWidth="4" strokeLinecap="round"/></g>:
+    family==='instrument'?<g stroke={gold} fill="none" strokeWidth="5"><path d="m60 15 0-7m0 55v14"/><ellipse cx="60" cy="42" rx="30" ry="31"/><ellipse cx="60" cy="42" rx="15" ry="30" transform="rotate(-33 60 42)"/><ellipse cx="60" cy="42" rx="30" ry="10" transform="rotate(18 60 42)"/><path d="m41 20 39 43m-42-5 46-27" strokeWidth="2"/><circle cx="60" cy="42" r="6" fill={gold}/><path d="m56 7h8m-16 70h24" strokeWidth="4"/></g>:
+    family==='bird'?<g><path d="M38 71Q28 53 44 36 52 30 56 18L66 10 80 16 83 27 96 32 85 38 79 36 76 50 92 61Q101 70 84 77L65 79 63 86H51l1-8Z" fill={jade} stroke="#b9e9bf" strokeWidth="1.5"/><path d="M47 39Q67 37 76 55L62 70 44 71q5-12 3-32" fill="#b1e7af" opacity=".66"/><path d="M54 45 66 57 49 65M58 16q7-8 17 1" fill="none" stroke="#e0f5c4" strokeWidth="3" strokeLinecap="round"/><circle cx="75" cy="23" r="3" fill="#244a46"/><path d="M61 72 83 65 72 74" fill="#1c7774"/></g>:
+    family==='vessel'?<g><path d="M45 12h30l-4 15q0 7 13 19 16 16-3 32H39q-19-16-3-32 13-12 13-19Z" fill={jade} stroke={gold} strokeWidth="2"/><ellipse cx="60" cy="14" rx="15" ry="5" fill={gold}/><path d="M35 51q25 12 50 0M39 66q21 9 42 0" fill="none" stroke={gold} strokeWidth="3"/><path d="m43 33-13 6q-9 10 3 18m45-24 13 6q9 10-3 18" stroke={gold} strokeWidth="4" fill="none"/></g>:
+    family==='scroll'?<g><path d="m31 22 63-6-8 54-53 9Z" fill={tint??"#d4bc8a"} stroke={gold} strokeWidth="3"/><path d="M31 22q-11-12-15 4l9 51q3 10 16 1M94 16q13-6 13 7l-11 49q-2 7-13 1" fill="#d8c7a0" stroke={gold} strokeWidth="3"/><path d="m39 31 42-6m-40 15 32-5m-30 15 39-6m-38 15 23-4" stroke="#5c5257" strokeWidth="2" strokeLinecap="round"/><circle cx="76" cy="63" r="8" fill="#a74751" stroke="#efb783" strokeWidth="2"/></g>:
+    family==='mask'?<g><path d="M24 28q13-19 36 1 25-20 37-1l-7 32-16 10-14-13-14 13-15-10z" fill={tint??"#bc8eb5"} stroke={gold} strokeWidth="3"/><path d="M31 38q13-5 23 8-16 12-24-2m59-6q-13-5-23 8 16 12 24-2" fill="#203143"/><path d="M60 30v26m-33-9-8 10m75-11 9 11" stroke={gold} strokeWidth="3"/><circle cx="60" cy="34" r="4" fill="#fff4cc"/><path d="M48 68h24" stroke={gold} strokeWidth="5"/></g>:
+    family==='box'?<g><path d="m24 39 35-17 37 17-35 19Z" fill={tint??"#cfa888"} stroke={gold} strokeWidth="3"/><path d="M24 39v28l36 17 36-17V39L60 58Z" fill={jade} stroke={gold} strokeWidth="3"/><path d="M60 58v25m-35-31 35 17 36-17" stroke={gold} strokeWidth="3"/><path d="M54 59h13v15H54z" fill={gold}/><circle cx="60" cy="66" r="3" fill="#624449"/></g>:
+    <g><path d="M34 36Q34 15 60 10 86 15 86 36v44H34Z" fill={tint??"#35536c"} stroke={gold} strokeWidth="4"/><path d="m30 38 30-25 30 25" stroke={gold} strokeWidth="5" fill="none"/><circle cx="60" cy="44" r="20" fill="#fbdf9b" stroke="#8b5b29" strokeWidth="2"/><path d="M60 28v4m16 12h-4M60 60v-4M44 44h4m12 0V32m0 12 9 8" stroke="#543d38" strokeWidth="2" strokeLinecap="round"/><path d="m49 68h22v9H49Z" fill={gold}/><circle cx="60" cy="72" r="3.5" fill="#fff0a7"/></g>}
   </svg>;
 }
 
@@ -130,7 +136,7 @@ function MuseumRound({state,username,onAction,timeRemaining}:PartyModeProps) {
   <header className="mystery-hero mm-hero">
     <img src="/art/midnight-museum.webp" alt=""/>
     <div className="mystery-hero-shade"/>
-    <div className="mystery-hero-copy"><div className="mystery-kicker"><Gem size={16}/> The Grand Gallery · Case {state.round}/{state.total}</div><h2>Midnight Museum</h2><p>{investigate?'The lights went out. One of us knows why.':voting?'The shutters are closing. Make your accusation.':'The gallery reveals its secrets.'}</p></div>
+    <div className="mystery-hero-copy"><div className="mystery-kicker"><Gem size={16}/> The Grand Gallery · Case {state.round}/{state.total}</div><h2>Midnight Museum</h2><p>{investigate?(data.case_title?data.case_title+' · '+data.case_brief:'The lights went out. One of us knows why.'):voting?(data.case_title??'The shutters are closing. Make your accusation.'):'The gallery reveals its secrets.'}</p></div>
     <div className="mystery-phase"><span><Clock3 size={14}/> {timeRemaining}s</span><strong>{investigate?'INVESTIGATE':voting?'ACCUSE':'CASE CLOSED'}</strong><small>{state.locked.length}/{players.length} ready</small></div>
    </header>
    {playing&&<div className="mystery-steps" aria-label="Case progression"><span className={investigate?'is-current':'is-done'}>01 / Investigate</span><span className={voting?'is-current':''}>02 / Accuse</span><span>03 / Reveal</span>{investigate&&active&&<MysteryButton className="mystery-accent mm-ready" disabled={!editable} onClick={confirm}><Check size={15}/> {locked?'Ready — waiting':'Finish investigation'}</MysteryButton>}</div>}
@@ -147,7 +153,7 @@ function MuseumRound({state,username,onAction,timeRemaining}:PartyModeProps) {
        <div className="mystery-kicker"><Search size={14}/> Inspect the gallery <span>{data.inspect_used?'0':'1'} token</span></div>
        <h3>One look behind the glass.</h3>
        <div className="mm-stations">{(data.stations??[]).map((station)=>{return <MysteryButton key={station.id} className="mm-station" disabled={!editable||!!data.inspect_used} onClick={()=>onAction({kind:'inspect',choice:station.id})}><MuseumStationArt id={station.id}/><strong>{station.title}</strong><small>{station.description}</small></MysteryButton>})}</div>
-       <div className="mm-gallery-strip" aria-label="Exhibits on display">{artifacts.map(x=><div key={x.id}><MuseumArtifact id={x.id}/><span>{x.name}</span></div>)}</div>
+       <div className="mm-gallery-strip" aria-label="Exhibits on display">{artifacts.map(x=><div key={x.id}><MuseumArtifact id={x.id} shape={x.shape} tint={x.tint}/><span>{x.name}</span></div>)}</div>
        {!!data.inspect_result&&<div className="mm-inspect" role="status"><div><strong>Inspection note</strong><p>{data.inspect_result}</p></div><MysteryButton disabled={!editable||shareInspection} onClick={()=>onAction({kind:'share_inspection'})}>{shareInspection?'Shared':'Share note'}</MysteryButton></div>}
      </div>
      {active&&<div className="mystery-panel">
@@ -161,13 +167,13 @@ function MuseumRound({state,username,onAction,timeRemaining}:PartyModeProps) {
         <div className="mystery-kicker"><Vote size={16}/> Secret ballot</div><h3>Who took what?</h3><p className="mystery-muted">Only your own ballot is visible until reveal. A correct thief earns 100 points, correct exhibit earns 50. The thief earns 150 by evading the majority.</p>
         {!active&&<p className="mystery-muted">You are spectating this case.</p>}
         <fieldset><legend>Choose the suspect</legend><div className="mm-suspects">{players.map((p,i)=><MysteryButton key={p} className="mm-suspect" disabled={!editable} pressed={(own?.suspect??suspect)===p} onClick={()=>setSuspect(p)}><span className="mm-player-stamp">{String(i+1).padStart(2,'0')}</span><span>{p}{p===username?' (you)':''}</span><Fingerprint size={16}/></MysteryButton>)}</div></fieldset>
-        <fieldset><legend>Choose the missing exhibit</legend><div className="mm-exhibits">{artifacts.map(x=><MysteryButton key={x.id} className="mm-exhibit" disabled={!editable} pressed={(own?.object??artifact)===x.id} onClick={()=>setArtifact(x.id)}><MuseumArtifact id={x.id}/><strong>{x.name}</strong><small>{x.gallery}</small></MysteryButton>)}</div></fieldset>
+        <fieldset><legend>Choose the missing exhibit</legend><div className="mm-exhibits">{artifacts.map(x=><MysteryButton key={x.id} className="mm-exhibit" disabled={!editable} pressed={(own?.object??artifact)===x.id} onClick={()=>setArtifact(x.id)}><MuseumArtifact id={x.id} shape={x.shape} tint={x.tint}/><strong>{x.name}</strong><small>{x.gallery}</small></MysteryButton>)}</div></fieldset>
         {active&&<MysteryButton className="mystery-accent mystery-wide" disabled={!canVote} onClick={confirm}><LockKeyhole size={16}/>{locked?'Accusation locked':'Lock accusation'} <kbd>{formatArcadeKey(keyFor('confirm'))}</kbd></MysteryButton>}
       </div>
       <MuseumBoard board={board}/>
    </div>}
    {!playing&&<div className="mystery-reveal">
-       <div className="mystery-panel mm-reveal-head"><div className="mystery-kicker"><ShieldCheck size={16}/> Case report</div><h3>{data.caught?'The thief was caught!':'The thief escaped!'}</h3><div className="mm-reveal-feature"><MuseumPortrait thief/><div><p>The culprit</p><strong>{data.thief}</strong><p>Missing exhibit</p><strong>{data.target}</strong></div><MuseumArtifact id={data.target_id??''}/></div></div>
+       <div className="mystery-panel mm-reveal-head"><div className="mystery-kicker"><ShieldCheck size={16}/> Case report</div><h3>{data.caught?'The thief was caught!':'The thief escaped!'}</h3><div className="mm-reveal-feature"><MuseumPortrait thief/><div><p>The culprit</p><strong>{data.thief}</strong><p>Missing exhibit</p><strong>{data.target}</strong></div><MuseumArtifact id={data.target_id??''} shape={artifacts.find(x=>x.id===data.target_id)?.shape} tint={artifacts.find(x=>x.id===data.target_id)?.tint}/></div></div>
        <div className="mystery-panel"><div className="mystery-kicker"><Users size={16}/> {state.phase==='done'?'Final standings':'Investigation results'}</div><div className="mystery-results">{(data.results??[]).map(r=><div key={r.player}><div><strong>{r.player} {r.thief&&<small> · Thief</small>}</strong><span>{r.suspect? r.suspect+' / '+r.object:'No ballot'}</span></div><b>+{r.points}</b><small>{state.scores[r.player]} total</small></div>)}</div></div>
        <MuseumBoard board={board}/>
    </div>}
