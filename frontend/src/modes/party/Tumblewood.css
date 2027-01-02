@@ -177,8 +177,8 @@
 @media(prefers-reduced-motion:reduce){.tumblewood *, .tumblewood *:before,.tumblewood *:after{animation-duration:0s!important;transition:none!important}}
 .tumblewood[data-motion=reduced] *{transition:none!important;animation:none!important}
 .tumblewood-quick-wishes{display:none}
-@media(max-width:800px){.tumblewood-quick-wishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.tumblewood-quick-wishes>div{display:flex;gap:4px;align-items:center;background:#25382c;border:1px solid #465e42;border-radius:7px;padding:4px;min-width:0}.tumblewood-quick-wishes .tumblewood-guest-icon{width:23px;height:23px;flex:none}.tumblewood-quick-wishes span{min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.2}.tumblewood-quick-wishes b{font-size:10px;font-weight:700;color:#e6ebcf}.tumblewood-quick-wishes small{font-size:9px;color:#b9caad;overflow-wrap:anywhere}.tumblewood-quick-wishes>div>svg:last-child:not(.tumblewood-guest-icon){color:#bdd796;flex:none}}
-@media(max-width:540px){.tumblewood-dpad button,.tumblewood-undo{width:max(44px,calc(37px * var(--tw-touch-scale,1)))}.tumblewood-quick-wishes{gap:3px}.tumblewood-quick-wishes>div{padding:4px 2px;gap:3px}.tumblewood-quick-wishes .tumblewood-guest-icon{width:20px;height:20px}.tumblewood-quick-wishes small{font-size:8px}.tumblewood-quick-wishes>div>svg:last-child:not(.tumblewood-guest-icon){width:9px}}
+@media(max-width:800px){.tumblewood-quick-wishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.tumblewood-quick-wishes>button{display:flex;gap:4px;align-items:center;background:#25382c;border:1px solid #465e42;border-radius:7px;padding:4px;min-width:0}.tumblewood-quick-wishes .tumblewood-guest-icon{width:23px;height:23px;flex:none}.tumblewood-quick-wishes span{min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.2}.tumblewood-quick-wishes b{font-size:10px;font-weight:700;color:#e6ebcf}.tumblewood-quick-wishes small{font-size:9px;color:#b9caad;overflow-wrap:anywhere}.tumblewood-quick-wishes>button>svg:last-child:not(.tumblewood-guest-icon){color:#bdd796;flex:none}}
+@media(max-width:540px){.tumblewood-dpad button,.tumblewood-undo{width:max(44px,calc(37px * var(--tw-touch-scale,1)))}.tumblewood-quick-wishes{gap:3px}.tumblewood-quick-wishes>button{padding:4px 2px;gap:3px}.tumblewood-quick-wishes .tumblewood-guest-icon{width:20px;height:20px}.tumblewood-quick-wishes small{font-size:8px}.tumblewood-quick-wishes>button>svg:last-child:not(.tumblewood-guest-icon){width:9px}}
 .tumblewood-zone{display:flex;align-items:center;gap:3px;font-size:9px;font-weight:650;color:#dacda6;margin-top:4px}
 .tumblewood-zone svg{flex:none;color:#d4bd89}
 /* Keep every directional control and build action distinct at real touch sizes.
@@ -297,9 +297,9 @@
  .tumblewood-contract-copy b{font-size:12px}
  .tumblewood-contract-copy small{font-size:10px}
  .tumblewood-quick-wishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
- .tumblewood-quick-wishes>div{display:flex;align-items:center;gap:3px;border:1px solid #475b44;border-radius:8px;padding:4px;background:#26382e;min-width:0}
+ .tumblewood-quick-wishes>button{display:flex;align-items:center;gap:3px;border:1px solid #475b44;border-radius:8px;padding:4px;background:#26382e;min-width:0}
  .tumblewood-quick-wishes svg{width:24px;height:24px;flex:none}
- .tumblewood-quick-wishes>div>span{min-width:0}
+ .tumblewood-quick-wishes>button>span{min-width:0}
  .tumblewood-quick-wishes b,.tumblewood-quick-wishes small{display:block;line-height:1.12;font-size:10px}
  .tumblewood-quick-wishes small{font-size:9px;color:#c0ccb3}
  .tumblewood-workspace{grid-template-columns:minmax(0,1fr) minmax(265px,.83fr);gap:6px;align-items:start}
@@ -364,6 +364,93 @@
 }
 @media(max-width:540px){
  .tumblewood-quick-wishes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
- .tumblewood-quick-wishes>div{align-items:flex-start}
+ .tumblewood-quick-wishes>button{align-items:flex-start}
  .tumblewood-quick-wishes small{font-size:9px;line-height:1.2}
+}
+
+/* Visitor-area overlay is optional, and never changes the real park state. */
+.tumblewood-quick-wishes>button{text-align:left;color:#e8f1db;min-height:44px}
+.tumblewood-quick-wishes>button[aria-pressed=true]{border-color:#8dd9e8;background:#264b50;color:#e3f9fb}
+.tumblewood-guide-button{margin-left:auto;flex:none;min-height:32px;background:#213a34;color:#d4eae5;border:1px solid #547c76;border-radius:6px;padding:4px 6px;font-size:10px!important;white-space:nowrap}
+.tumblewood-guide-button[aria-pressed=true]{color:#c6f7ff;border-color:#8dd9e8;background:#264b50}
+.tumblewood-zone>span{flex:1;min-width:0}
+.tumblewood-map-guide{display:flex;align-items:center;gap:6px;padding:4px 8px;background:#21484b;color:#e1f7f9;border-top:1px solid #6caab0;font-size:10px;line-height:1.3}
+.tumblewood-map-guide>svg{flex:none;color:#a7f0f7}
+.tumblewood-map-guide>span{flex:1;min-width:0}
+.tumblewood-map-guide button{min-height:32px;min-width:42px;border:1px solid #78a7aa;border-radius:6px;background:#244441;color:#c9eff0;padding:4px;font-size:10px}
+.tumblewood-tile[data-guided=zone]{background:#79b8bd;border-color:#3b8a96}
+.tumblewood-tile[data-guided=reachable]{background:#a7e1de;border-color:#e2fcff;box-shadow:inset 0 0 0 2px #398c97}
+.tumblewood-tile[data-guided]:is(.tumblewood-selected,.tumblewood-landmark){outline-color:#31585f;box-shadow:inset 0 0 0 2px #d9f8f8}
+.tumblewood-guest-features span[data-reached=yes]{border-color:#85a96b;background:#345139;color:#e0f4be}
+.tumblewood-guest-features .tumblewood-wish-check{margin-left:auto;width:13px;height:13px;color:#ddf4bc}
+@media(pointer:coarse){.tumblewood-map-guide button,.tumblewood-guide-button{min-height:44px;min-width:44px}}
+@media(max-width:540px){.tumblewood-zone{flex-wrap:wrap}.tumblewood-guide-button{margin-left:0}}
+
+/* On ultrashort landscape displays the playable park begins immediately under
+   the shared arena bar. Wishes and controls scroll alongside it, rather than
+   pushing the board itself below several duplicated status rows. */
+@media(orientation:landscape) and (min-width:560px) and (max-height:560px){
+ .tumblewood{grid-template-columns:minmax(0,1fr) minmax(0,.87fr);grid-template-rows:auto auto auto auto auto;align-items:start}
+ .tumblewood-workspace{display:contents}
+ .tumblewood-map-shell{grid-column:1;grid-row:1/span 5;position:sticky;top:0;align-self:start;display:flex;flex-direction:column}
+ .tumblewood-map-toolbar{order:0}
+ .tumblewood-map-guide{order:2}
+ .tumblewood-scene-frame{order:1;height:clamp(252px,calc(100dvh - 100px),320px);flex:none}
+ .tumblewood-map-footer{order:3}
+ .tumblewood-plan-card{padding:6px}
+ .tumblewood-mission{grid-column:2;grid-row:1;padding:4px}
+ .tumblewood-contract{grid-column:2;grid-row:2;padding:4px}
+ .tumblewood-quick-wishes{grid-column:2;grid-row:3;grid-template-columns:1fr}
+ .tumblewood-quick-wishes>button{min-height:35px}
+ .tumblewood-quick-wishes small{font-size:10px}
+ .tumblewood-editor,.tumblewood-reveal{grid-column:2;grid-row:4}
+ .tumblewood-aside{grid-column:2;grid-row:5}
+ .tumblewood-footer{grid-column:1/-1;grid-row:6}
+}
+@media(orientation:landscape) and (min-width:560px) and (max-height:560px) and (pointer:coarse){
+ .tumblewood-quick-wishes>button{min-height:44px}
+ .tumblewood[data-control-side=left]{grid-template-columns:minmax(0,.87fr) minmax(0,1fr)}
+ .tumblewood[data-control-side=left] .tumblewood-map-shell{grid-column:2}
+ .tumblewood[data-control-side=left] :is(.tumblewood-mission,.tumblewood-contract,.tumblewood-quick-wishes,.tumblewood-editor,.tumblewood-reveal,.tumblewood-aside){grid-column:1}
+}
+.tumblewood-contribution{margin-top:8px;display:flex;align-items:center;gap:6px;padding:7px 8px;border:1px solid #526a4f;border-radius:8px;background:#283d2f;color:#e2efca;font-size:11px}
+.tumblewood-contribution>svg{flex:none;color:#b9d68d}
+.tumblewood-contribution b,.tumblewood-contribution span{display:block}
+.tumblewood-contribution span{font-size:10px;color:#bfcbb4;line-height:1.35}
+@media(orientation:landscape) and (min-width:560px) and (max-height:375px){
+ .tumblewood-plan-card{width:min(95%,252px);min-width:min(95%,252px);padding:5px;border-radius:12px}
+ .tumblewood-scene-frame{height:255px}
+}
+@media(max-width:380px) and (orientation:portrait){
+ .tumblewood{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}
+ .tumblewood-header,.tumblewood-mission{min-width:0;min-height:34px;align-self:stretch}
+ .tumblewood-header{grid-column:1}
+ .tumblewood-header-stats{flex:none}
+ .tumblewood-weather span{display:none}
+ .tumblewood-heading p:last-child{font-size:10px;line-height:1.1}
+ .tumblewood-mission{grid-column:2;padding:3px}
+ .tumblewood-score-preview{font-size:9px;gap:3px}
+ .tumblewood-score-preview b{font-size:13px}
+ .tumblewood-score-preview svg{width:12px}
+ .tumblewood-score-preview i{margin:0 1px}
+ .tumblewood-contract,.tumblewood-quick-wishes,.tumblewood-workspace,.tumblewood-footer{grid-column:1/-1}
+ .tumblewood-contract{padding:4px 6px;gap:4px}
+ .tumblewood-contract-icon{width:25px;height:25px}
+ .tumblewood-contract-icon svg{width:16px;height:16px}
+ .tumblewood-contract-copy p{font-size:8px;letter-spacing:.04em}
+ .tumblewood-contract-copy small{font-size:9px}
+}
+
+/* A desktop board sized from viewport width could exceed the short-laptop
+   scene height, hiding the entire gate row behind the map footer. Size the
+   flat square from the actual scene container instead of the browser width. */
+@supports(width:1cqh){
+ .tumblewood-scene-frame{container-type:size}
+ @media(pointer:fine){
+  .tumblewood-plan-card{width:min(92%,calc(100cqh - 24px),365px);min-width:0;padding:6px}
+ }
+ @media(pointer:coarse) and (min-width:850px) and (min-height:561px){
+  .tumblewood-scene-frame{min-height:278px}
+  .tumblewood-plan-card{width:min(92%,calc(100cqh - 18px),365px);min-width:min(95%,252px);padding:5px}
+ }
 }

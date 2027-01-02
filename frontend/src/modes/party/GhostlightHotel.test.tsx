@@ -62,3 +62,17 @@ test('two-step private request offers quick source selection and valid route sto
  fireEvent.click(screen.getByRole('button',{name:/Commit plan/}));
  expect(send).toHaveBeenCalledWith({kind:'move',choice:'lamp',number:4});
 });
+test('secure a completed delivery intentionally and restore private feedback',()=>{
+ const send=jest.fn(),state=base();
+ state.data.props=[{id:'lamp',name:'Golden Lantern',cell:4},{id:'bag',name:'Travel Satchel',cell:1}];
+ state.data.turn=2;state.data.plan_feedback='Golden Lantern reached B1.';
+ const {rerender}=render(<GhostlightHotel state={state} username="Mira" onAction={send} timeRemaining={30}/>);
+ expect(screen.getByText('Golden Lantern reached B1.')).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Secure'}));
+ expect(screen.getByText('Protect your completed delivery from moves and pranks this shift.')).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:/Commit plan/}));
+ expect(send).toHaveBeenCalledWith({kind:'guard',choice:'lamp'});
+ rerender(<GhostlightHotel state={{...state,locked:['Mira'],data:{...state.data,own_plan:{kind:'guard',prop:'lamp'}}}} username="Mira" onAction={send} timeRemaining={20}/>);
+ expect(screen.getByRole('button',{name:/Plan locked/})).toBeDisabled();
+ expect(screen.getByText(/Secure delivery · Plan locked/)).toBeInTheDocument();
+});

@@ -13,29 +13,37 @@ import (
 // Room represents a game room where players compete in real-time.
 // All state modifications are protected by mu (RWMutex).
 type Room struct {
-	ID                 string
-	Clients            map[*Client]bool
-	Broadcast          chan []byte
-	Register           chan *Client
-	Unregister         chan *Client
-	GameState          *game.State
-	Owner              string
-	memberships        map[string]string
-	authenticatedUsers map[string]string
-	roundEpoch         uint64
-	roundDeadline      time.Time
-	snapshotVersion    atomic.Uint64
-	recentChatIDs      []string
-	partyEngine        party.Engine
-	partyDeadline      time.Time
-	partyVersion       uint64
-	partyActionLimits  map[string]partyActionBucket
-	roundEnding        bool
-	mu                 sync.RWMutex
-	ctx                context.Context
-	cancel             context.CancelFunc
-	inactiveRoundCount int
-	isCleanedUp        bool
+	ID                      string
+	Clients                 map[*Client]bool
+	Broadcast               chan []byte
+	Register                chan *Client
+	Unregister              chan *Client
+	GameState               *game.State
+	Owner                   string
+	ownerTransferGeneration uint64
+	ownerTransferTimer      *time.Timer
+	memberships             map[string]string
+	authenticatedUsers      map[string]string
+	roundEpoch              uint64
+	roundDeadline           time.Time
+	snapshotVersion         atomic.Uint64
+	recentChatIDs           []string
+	partyEngine             party.Engine
+	partyDeadline           time.Time
+	partyVersion            uint64
+	partyActionLimits       map[string]partyActionBucket
+	roundEnding             bool
+	mirrorOnce              sync.Once
+	mirrorQueue             chan func(context.Context)
+	mirrorDone              chan struct{}
+	mirrorStarted           atomic.Bool
+	mirrorDrops             atomic.Uint64
+	chatLimits              map[string]partyActionBucket
+	mu                      sync.RWMutex
+	ctx                     context.Context
+	cancel                  context.CancelFunc
+	inactiveRoundCount      int
+	isCleanedUp             bool
 }
 
 // NewRoom creates a new game room with the given ID.

@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -492,4 +493,167 @@ func absHotel(x int) int {
 		return -x
 	}
 	return x
+}
+
+func TestGhostlightHotelSecureDeliveryAndPrankPriority(t *testing.T) {
+	eng, _ := NewGhostlightHotel(museumPlayers(4), 77)
+	e := eng.(*ghostlightHotel)
+	owner := ""
+	var request hotelRequest
+	for _, p := range e.players {
+		if r, ok := e.requests[p]; ok && r.Via == nil {
+			owner = p
+			request = r
+			break
+		}
+	}
+	if owner == "" {
+		t.Fatal("missing one-hop request")
+	}
+	before := e.Snapshot(owner)
+	if e.Act(owner, Action{Kind: "guard", Choice: request.Prop}) == nil || e.Act(e.prankster, Action{Kind: "guard", Choice: request.Prop}) == nil {
+		t.Fatal("invalid guard accepted")
+	}
+	if !reflect.DeepEqual(before, e.Snapshot(owner)) {
+		t.Fatal("invalid guard mutated state")
+	}
+	if err := e.Act(owner, Action{Kind: "move", Choice: request.Prop, Number: request.Target}); err != nil {
+		t.Fatal(err)
+	}
+	e.Advance()
+	if e.props[e.propIndex(request.Prop)].Cell != request.Target {
+		t.Fatal("delivery did not arrive")
+	}
+	// Secure own completed delivery; opponent cannot deliberately dislodge it.
+	if err := e.Act(owner, Action{Kind: "guard", Choice: request.Prop}); err != nil {
+		t.Fatal(err)
+	}
+	to := -1
+	for i := 0; i < 16; i++ {
+		if HotelAdjacent(request.Target, i) {
+			to = i
+			break
+		}
+	}
+	if err := e.Act(e.prankster, Action{Kind: "prank", Choice: request.Prop, Number: to}); err != nil {
+		t.Fatal(err)
+	}
+	helper := ""
+	for _, p := range e.players {
+		if p != owner && p != e.prankster {
+			helper = p
+			break
+		}
+	}
+	if e.Act(helper, Action{Kind: "guard", Choice: request.Prop}) == nil {
+		t.Fatal("forged guard of another player's prop")
+	}
+	e.Advance()
+	if e.pranked || e.props[e.propIndex(request.Prop)].Cell != request.Target {
+		t.Fatal("guard did not block prank or consumed prank")
+	}
+	if !strings.Contains(e.Snapshot(e.prankster).Data["plan_feedback"].(string), "stopped") || !strings.Contains(e.Snapshot(owner).Data["plan_feedback"].(string), "secured") {
+		t.Fatal("private outcome missing")
+	}
+	if _, ok := e.Snapshot("").Data["plan_feedback"]; ok {
+		t.Fatal("spectator feedback leak")
+	}
+	if e.Snapshot(helper).Data["plan_feedback"] == e.Snapshot(e.prankster).Data["plan_feedback"] {
+		t.Fatal("opponent outcome leak")
+	}
+	// Without another guard, the planned prank gets priority over a conflicting staff move.
+	if err := e.Act(e.prankster, Action{Kind: "prank", Choice: request.Prop, Number: to}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{owner, helper} {
+		for i := 0; i < 16; i++ {
+			if HotelAdjacent(request.Target, i) && e.occupied(i) < 0 {
+				if err := e.Act(p, Action{Kind: "move", Choice: request.Prop, Number: i}); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
+	}
+	e.Advance()
+	if !e.pranked || e.props[e.propIndex(request.Prop)].Cell != to || e.stage != "deduction" {
+		t.Fatal("prank priority or safe occupancy failed")
+	}
+	slots := map[int]bool{}
+	for _, p := range e.props {
+		if slots[p.Cell] {
+			t.Fatal("overlap")
+		}
+		slots[p.Cell] = true
+	}
+}
+
+func TestGhostlightHotelWaitOnlyCannotFarmDelivery(t *testing.T) {
+	eng, _ := NewGhostlightHotel(museumPlayers(4), 117)
+	e := eng.(*ghostlightHotel)
+	waiter := ""
+	var request hotelRequest
+	for _, p := range e.players {
+		if r, ok := e.requests[p]; ok && r.Via == nil {
+			waiter = p
+			request = r
+			break
+		}
+	}
+	helper := ""
+	for _, p := range e.players {
+		if p != waiter && p != e.prankster {
+			helper = p
+			break
+		}
+	}
+	if err := e.Act(waiter, Action{Kind: "wait"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Act(helper, Action{Kind: "move", Choice: request.Prop, Number: request.Target}); err != nil {
+		t.Fatal(err)
+	}
+	e.Advance()
+	for turn := 2; turn <= 3; turn++ {
+		if err := e.Act(waiter, Action{Kind: "wait"}); err != nil {
+			t.Fatal(err)
+		}
+		e.Advance()
+	}
+	e.Advance()
+	if e.scores[waiter] != 0 || e.acted[waiter] || e.props[e.propIndex(request.Prop)].Cell != request.Target {
+		t.Fatal("idle waiter farmed points")
+	}
+}
+
+func TestGhostlightHotelSnapshotIsolation(t *testing.T) {
+	eng, _ := NewGhostlightHotel(museumPlayers(4), 22)
+	e := eng.(*ghostlightHotel)
+	for _, p := range e.players {
+		r, ok := e.requests[p]
+		if !ok || r.Via == nil {
+			continue
+		}
+		copyReq := e.Snapshot(p).Data["request"].(hotelRequest)
+		initial := *r.Via
+		*copyReq.Via = 99
+		if *e.requests[p].Via != initial {
+			t.Fatal("snapshot aliases private request")
+		}
+		e.Advance()
+		e.Advance()
+		e.Advance()
+		e.Advance()
+		pub := e.Snapshot("").Data["results"].([]hotelResult)
+		for _, result := range pub {
+			if result.Player == p && result.Request != nil && result.Request.Via != nil {
+				*result.Request.Via = 99
+			}
+		}
+		if *e.requests[p].Via != initial {
+			t.Fatal("reveal result aliases private request")
+		}
+		return
+	}
+	t.Fatal("no two-step request")
 }

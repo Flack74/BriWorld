@@ -8,6 +8,19 @@ export const HOP_SKINS: Record<string, {name:string; palette:Palette}> = {
   lilac:{name:"Nova",palette:{body:"#b69bdc",shade:"#8065b5",light:"#fff2df",scarf:"#e7a83c"}},
 };
 const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
+const spriteRatio=()=>typeof window!=="undefined"&&window.matchMedia?.("(pointer: coarse)")?.matches?1.45:1.75;
+type Sprite={canvas:HTMLCanvasElement;x:number;y:number;width:number;height:number};
+function makeSprite(x:number,y:number,width:number,height:number,ratio:number,paint:(ctx:Ctx)=>void):Sprite|null{
+  if(typeof document==="undefined")return null;
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.ceil(width*ratio);canvas.height=Math.ceil(height*ratio);
+  const q=canvas.getContext("2d");
+  if(!q)return null;
+  q.setTransform(ratio,0,0,ratio,-x*ratio,-y*ratio);
+  paint(q);
+  return {canvas,x,y,width:canvas.width/ratio,height:canvas.height/ratio};
+}
+function blit(ctx:Ctx,s:Sprite){ctx.drawImage(s.canvas,s.x,s.y,s.width,s.height);}
 function shape(ctx:Ctx, d:string, fill:string|CanvasGradient, stroke?:string, width=1) {
   const path=new Path2D(d);ctx.fillStyle=fill;ctx.fill(path);
   if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.lineJoin="round";ctx.stroke(path);}
@@ -41,7 +54,7 @@ function star(ctx:Ctx,x:number,y:number,r:number,t:number,enabled:boolean) {
 
 // Coins are solid, bright, outlined pickups, never a thin spinning sliver.
 // The drawn radius matches the larger authoritative collection envelope.
-function collectible(ctx:Ctx,x:number,y:number,kind:string,t:number,reduced:boolean) {
+function drawCollectibleVector(ctx:Ctx,x:number,y:number,kind:string,t:number,reduced:boolean) {
   const gem=kind==="gem",r=gem?22:18;
   const pulse=reduced?0:Math.sin(t*.085+x*.018);
   ctx.save();ctx.translate(x,y);
@@ -71,6 +84,23 @@ function collectible(ctx:Ctx,x:number,y:number,kind:string,t:number,reduced:bool
   }
   ctx.restore();
 }
+const collectibleSprites=new Map<string,Sprite>();
+function collectibleSprite(kind:string){
+  const type=kind==="gem"?"gem":"coin";
+  let sprite=collectibleSprites.get(type);
+  if(!sprite){
+    sprite=makeSprite(-38,-38,76,76,spriteRatio(),ctx=>drawCollectibleVector(ctx,0,0,type,0,true))??undefined;
+    if(sprite)collectibleSprites.set(type,sprite);
+  }
+  return sprite;
+}
+function collectible(ctx:Ctx,x:number,y:number,kind:string,t:number,reduced:boolean){
+  const sprite=collectibleSprite(kind);
+  if(!sprite){drawCollectibleVector(ctx,x,y,kind,t,reduced);return;}
+  ctx.save();ctx.translate(x,y);
+  const pulse=reduced?1:1+Math.sin(t*.085+x*.018)*.035;
+  ctx.scale(pulse,pulse);blit(ctx,sprite);ctx.restore();
+}
 type Burst={x:number;y:number;at:number;kind:"coin"|"gem"|"flag"|"landing"|"fall";label?:string};
 type VisualState={mask:number;points:number;cp:number;deaths:number;ground:boolean;events:Burst[];land:number};
 const visualState=new WeakMap<HopRunner,VisualState>();
@@ -94,42 +124,78 @@ function feedback(c:HopCourse,s:HopRunner,t:number){
   }
   if(s.ground&&!v.ground){v.events.push({x:s.x,y:s.y-6,at:t,kind:"landing"});v.land=t;}
   v.ground=s.ground;
-  v.events=v.events.filter(e=>t-e.at<34).slice(-20);
+  if(v.events.length){v.events=v.events.filter(e=>t-e.at<34);if(v.events.length>20)v.events=v.events.slice(-20);}
   return v;
+}
+// Feedback is also a sprite, not freshly stroked text and 7 particle
+// ellipses per pickup per frame. Labels are small, bounded and evicted.
+const labelSprites=new Map<string,Sprite>();
+const burstSprites=new Map<string,Sprite>();
+function labelSprite(kind:Burst["kind"],label:string){
+  const key=kind+":"+label;
+  let sprite=labelSprites.get(key);
+  if(!sprite){
+    const fontSize=kind==="flag"?12:15;
+    const width=Math.ceil(label.length*fontSize*.68+18);
+    sprite=makeSprite(-width/2,-14,width,28,1.6,q=>{
+      q.font=`800 ${fontSize}px system-ui`;q.textAlign="center";q.textBaseline="middle";
+      q.strokeStyle="#213949";q.lineWidth=4;q.lineJoin="round";q.strokeText(label,0,0);
+      q.fillStyle=kind==="gem"?"#bafff0":"#fff1a3";q.fillText(label,0,0);
+    })??undefined;
+    if(sprite){if(labelSprites.size>=32)labelSprites.delete(labelSprites.keys().next().value!);labelSprites.set(key,sprite);}
+  }
+  return sprite;
+}
+function burstSprite(kind:Burst["kind"]){
+  let sprite=burstSprites.get(kind);
+  if(!sprite){
+    sprite=makeSprite(-18,-18,36,36,1.5,q=>{
+      const color=kind==="gem"?"#99fff6":kind==="landing"?"#f2e8cd":"#ffdc67";
+      if(kind!=="landing"){
+        q.beginPath();q.arc(0,0,12,0,Math.PI*2);q.strokeStyle=color;q.lineWidth=2.1;q.stroke();
+      }
+      for(let j=0;j<7;j++){
+        const angle=j*Math.PI*2/7,spread=kind==="landing"?6:12;
+        ellipse(q,Math.cos(angle)*spread,Math.sin(angle)*spread*(kind==="landing"?.28:1),2.3,1.9,color,angle);
+      }
+    })??undefined;
+    if(sprite)burstSprites.set(kind,sprite);
+  }
+  return sprite;
 }
 function drawFeedback(ctx:Ctx,v:VisualState,t:number,reduced:boolean){
   for(const e of v.events){
     const age=t-e.at,fade=1-age/34;
     ctx.save();ctx.translate(e.x,e.y);
     if(e.label){
-      ctx.font=`800 ${e.kind==="flag"?12:15}px system-ui`;
-      ctx.textAlign="center";ctx.textBaseline="middle";
+      const sprite=labelSprite(e.kind,e.label);
       const yy=reduced?-9:-age*.75;
-      ctx.globalAlpha=reduced?1:Math.min(1,fade*2);
-      ctx.strokeStyle="#213949";ctx.lineWidth=4;ctx.lineJoin="round";ctx.strokeText(e.label,0,yy);
-      ctx.fillStyle=e.kind==="gem"?"#bafff0":"#fff1a3";ctx.fillText(e.label,0,yy);
+      ctx.globalAlpha=reduced?1:Math.min(1,fade*2);ctx.translate(0,yy);
+      if(sprite)blit(ctx,sprite);
+      else {ctx.font="800 13px system-ui";ctx.textAlign="center";ctx.fillStyle="#fff1a3";ctx.fillText(e.label,0,0);}
     }else if(!reduced){
       ctx.globalAlpha=fade;
-      const color=e.kind==="gem"?"#99fff6":e.kind==="landing"?"#f2e8cd":"#ffdc67";
-      if(e.kind!=="landing"){
-        ctx.beginPath();ctx.arc(0,0,12+age*.9,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2.1;ctx.stroke();
-      }
-      for(let j=0;j<7;j++){
-        const a=j*Math.PI*2/7,spread=(e.kind==="landing"?6:12)+age*.9;
-        ellipse(ctx,Math.cos(a)*spread,Math.sin(a)*spread*(e.kind==="landing"?.28:1),2.6,2.1,color,a);
-      }
+      const sprite=burstSprite(e.kind),base=e.kind==="landing"?6:12;
+      const scale=1+age*.9/base;
+      ctx.scale(scale,scale);if(sprite)blit(ctx,sprite);
     }
     ctx.restore();
   }
 }
 
-function cloud(ctx:Ctx,x:number,y:number,scale:number,alpha:number) {
+function drawCloudVector(ctx:Ctx,x:number,y:number,scale:number,alpha:number) {
   ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.globalAlpha=alpha;
   const g=gradient(ctx,0,-44,0,18,[[0,"#fff8e4"],[1,"#c6d9e4"]]);
   shape(ctx,"M-77 12 C-99 -4 -64 -26 -43 -16 C-39 -42 -8 -48 9 -29 C24 -38 45 -23 43 -10 C77 -16 92 10 67 21 C38 31 -40 29 -77 12Z",g);
   ctx.restore();
 }
 
+let cloudSprite:Sprite|null=null;
+function cloud(ctx:Ctx,x:number,y:number,scale:number,alpha:number){
+  cloudSprite??=makeSprite(-103,-49,203,87,1.4,q=>drawCloudVector(q,0,0,1,1));
+  if(!cloudSprite){drawCloudVector(ctx,x,y,scale,alpha);return;}
+  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.globalAlpha=alpha;blit(ctx,cloudSprite);ctx.restore();
+}
 function drawPlatform(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean,reached=false) {
   const {x,y,width:w}=p;const h=92+(index%3)*10;
   ctx.save();ctx.translate(x,y);
@@ -232,30 +298,31 @@ function drawPlatform(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolea
   ctx.restore();
 }
 
-// Keep stable terrain in an offscreen vector-rendered atlas. Animated
-// wind/checkpoint/finish props still render at the native frame resolution.
-// This makes the software renderer and mobile GPU paths far less allocation
-// heavy without shipping a giant texture atlas or sacrificing crisp edges.
-const terrainCache=new WeakMap<HopPlatform,HTMLCanvasElement>();
-function drawIsland(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean,tick:number,reached:boolean) {
-  if(p.checkpoint||p.kind==="wind"||p.kind==="finish"||p.kind==="ferry"){
-    drawPlatform(ctx,p.drift?{...p,x:platformXAt(p,tick)}:p,index,t,reduced,reached);return;
+// Cache every terrain tile, including the previously expensive wind/flag/
+// finish/ferry paths. The ferry still moves according to authoritative tick;
+// checkpoint flags use a second cached color state. Static vector geometry
+// is never reconstructed on the hot animation path.
+const terrainCache=new WeakMap<HopPlatform,Map<boolean,Sprite>>();
+function terrainSprite(p:HopPlatform,index:number,reached:boolean){
+  const state=p.checkpoint&&reached;
+  let variants=terrainCache.get(p);
+  if(!variants){variants=new Map();terrainCache.set(p,variants);}
+  let cached=variants.get(state);
+  if(!cached){
+    const pad=16,above=p.kind==="finish"?155:86,h=p.kind==="finish"?310:232;
+    cached=makeSprite(p.x-pad,p.y-above,p.width+pad*2,h,Math.min(1.65,spriteRatio()),
+      q=>drawPlatform(q,p,index,0,true,state))??undefined;
+    if(cached)variants.set(state,cached);
   }
-  let tile=terrainCache.get(p);
-  const pad=16,above=86,h=232,ratio=1.8;
-  if(!tile && typeof document!=="undefined"){
-    tile=document.createElement("canvas");
-    tile.width=Math.ceil((p.width+pad*2)*ratio);tile.height=Math.ceil(h*ratio);
-    const q=tile.getContext("2d");
-    if(q){
-      q.setTransform(ratio,0,0,ratio,ratio*(pad-p.x),ratio*(above-p.y));
-      drawPlatform(q,p,index,0,true);terrainCache.set(p,tile);
-    }else tile=undefined;
-  }
-  if(tile) ctx.drawImage(tile,p.x-pad,p.y-above,tile.width/ratio,tile.height/ratio);
-  else drawPlatform(ctx,p,index,t,reduced);
+  return cached;
 }
-function drawRunner(ctx:Ctx, s:HopRunner, facing:number, skin:string, animationTick:number, reduced:boolean, ghost=false,landAge=100) {
+function drawIsland(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean,tick:number,reached:boolean) {
+  const tile=terrainSprite(p,index,reached);
+  if(!tile){drawPlatform(ctx,p.drift?{...p,x:platformXAt(p,tick)}:p,index,t,reduced,reached);return;}
+  const offset=platformXAt(p,tick)-p.x;
+  ctx.drawImage(tile.canvas,tile.x+offset,tile.y,tile.width,tile.height);
+}
+function drawRunnerVector(ctx:Ctx, s:HopRunner, facing:number, skin:string, animationTick:number, reduced:boolean, ghost=false,landAge=100) {
   const p=HOP_SKINS[skin]?.palette??HOP_SKINS.russet.palette;
   ctx.save();ctx.translate(s.x,s.y);
   if(ghost)ctx.globalAlpha=.28;
@@ -311,16 +378,71 @@ function drawRunner(ctx:Ctx, s:HopRunner, facing:number, skin:string, animationT
   ctx.restore();
 }
 
+// A small runtime pose atlas preserves the original animated fox rather
+// than allocating dozens of SVG path strings/gradients each animation frame.
+// Keep only the selected skin's atlas and prewarm in short idle chunks.
+type RunnerPose="idle"|"walk"|"air"|"dash";
+let atlasSkin="";
+const runnerSprites=new Map<string,Sprite>();
+const poseCount:Record<RunnerPose,number>={idle:8,walk:12,air:6,dash:6};
+function runnerSprite(skin:string,mode:RunnerPose,phase:number,reduced:boolean){
+  if(atlasSkin!==skin){runnerSprites.clear();atlasSkin=skin;}
+  const key=mode+":"+phase+":"+Number(reduced);
+  let sprite=runnerSprites.get(key);
+  if(!sprite){
+    const ground=mode==="idle"||mode==="walk",vx=mode==="walk"?6:0;
+    const t=mode==="walk"?phase*Math.PI*2/(.38*poseCount.walk):phase*Math.PI*2/(.17*poseCount[mode]);
+    const model={x:0,y:0,ground,vx,dash:mode==="dash"?1:0} as HopRunner;
+    sprite=makeSprite(-96,-84,136,96,spriteRatio(),q=>drawRunnerVector(q,model,1,skin,t,reduced,false,100))??undefined;
+    if(sprite)runnerSprites.set(key,sprite);
+  }
+  return sprite;
+}
+function drawRunner(ctx:Ctx,s:HopRunner,facing:number,skin:string,t:number,reduced:boolean,ghost=false,landAge=100,x=s.x,y=s.y){
+  const mode:RunnerPose=s.dash?"dash":!s.ground?"air":Math.abs(s.vx)>1?"walk":"idle";
+  const phase=reduced?0:Math.floor(t*(mode==="walk"?.38:.17)*poseCount[mode]/(Math.PI*2))%poseCount[mode];
+  const sprite=runnerSprite(skin,mode,phase,reduced);
+  if(!sprite){drawRunnerVector(ctx,s,facing,skin,t,reduced,ghost,landAge);return;}
+  ctx.save();ctx.translate(x,y);
+  if(ghost)ctx.globalAlpha=.28;
+  const squash=!reduced&&landAge>=0&&landAge<8?Math.sin((8-landAge)*Math.PI/16)*.14:0;
+  ctx.scale(facing*(1+squash),1-squash);blit(ctx,sprite);ctx.restore();
+}
+// Call from the ready screen. Idle tasks avoid per-platform compilation
+// spikes in the middle of a live run; all caches stay bounded by one course
+// and one character skin. The fallback works outside Chromium too.
+export function prepareHopArt(course:HopCourse,skin:string,reduced:boolean){
+  const jobs:(()=>unknown)[]=[()=>collectibleSprite("coin"),()=>collectibleSprite("gem"),
+    ()=>{cloudSprite??=makeSprite(-103,-49,203,87,1.4,q=>drawCloudVector(q,0,0,1,1));}];
+  course.platforms.forEach((p,i)=>{jobs.push(()=>terrainSprite(p,i,false));if(p.checkpoint)jobs.push(()=>terrainSprite(p,i,true));});
+  (Object.keys(poseCount) as RunnerPose[]).forEach(mode=>{
+    for(let phase=0;phase<(reduced?1:poseCount[mode]);phase++)jobs.push(()=>runnerSprite(skin,mode,phase,reduced));
+  });
+  let handle=0,cancelled=false;
+  const run=(deadline?:IdleDeadline)=>{
+    let count=0;
+    while(!cancelled&&jobs.length&&count<3&&(count===0||!deadline||deadline.timeRemaining()>3)){jobs.shift()?.();count++;}
+    if(!cancelled&&jobs.length)schedule();
+  };
+  const schedule=()=>{
+    if(typeof window.requestIdleCallback==="function")handle=window.requestIdleCallback(run,{timeout:1000});
+    else handle=window.setTimeout(()=>run(),16);
+  };
+  schedule();
+  return()=>{cancelled=true;if(typeof window.cancelIdleCallback==="function")window.cancelIdleCallback(handle);else window.clearTimeout(handle);};
+}
 export interface HopDrawOptions {
   image: HTMLImageElement | null;
   viewport: {width:number;height:number};
   camera: number; cameraY:number; facing: number; skin: string; reducedMotion: boolean;
   ghost?:HopRunner; animTick:number;
+  transparentSky?:boolean; renderPose?:{x:number;y:number};
 }
 export function drawHop(ctx:Ctx, c:HopCourse, s:HopRunner, opt:HopDrawOptions) {
   const W=opt.viewport.width,H=opt.viewport.height;
   const t=opt.reducedMotion?0:opt.animTick;
   ctx.clearRect(0,0,W,H);
+  if(!opt.transparentSky){
   ctx.fillStyle=gradient(ctx,0,0,0,H,[[0,"#70adc8"],[.68,"#d2d4d3"],[1,"#e8c3a7"]]);ctx.fillRect(0,0,W,H);
   if(opt.image?.complete && opt.image.naturalWidth>0) {
     const img=opt.image;
@@ -339,6 +461,7 @@ export function drawHop(ctx:Ctx, c:HopCourse, s:HopRunner, opt:HopDrawOptions) {
   }
   ctx.fillStyle=gradient(ctx,0,120,0,H,[[0,"rgba(225,234,222,0)"],[.7,"rgba(207,218,219,.08)"],[1,"rgba(152,164,190,.55)"]]);
   ctx.fillRect(0,0,W,H);
+  }
   for(let i=0;i<4;i++) {
     const x=((i*330+180-opt.camera*.17+t*.14)%(W+360)+(W+360))%(W+360)-130;
     cloud(ctx,x,H*.85+i%2*60,.9+i%2*.3,.25);
@@ -354,7 +477,7 @@ export function drawHop(ctx:Ctx, c:HopCourse, s:HopRunner, opt:HopDrawOptions) {
   });
   if(opt.ghost&&Math.abs(opt.ghost.x-s.x)<W*.8)drawRunner(ctx,opt.ghost,opt.ghost.vx<0?-1:1,opt.skin,t,opt.reducedMotion,true);
   const visual=feedback(c,s,opt.animTick);
-  drawRunner(ctx,s,opt.facing,opt.skin,t,opt.reducedMotion,false,opt.animTick-visual.land);
+  drawRunner(ctx,s,opt.facing,opt.skin,t,opt.reducedMotion,false,opt.animTick-visual.land,opt.renderPose?.x,opt.renderPose?.y);
   drawFeedback(ctx,visual,opt.animTick,opt.reducedMotion);
   ctx.restore();
 }

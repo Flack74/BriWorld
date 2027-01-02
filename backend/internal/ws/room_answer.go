@@ -179,14 +179,11 @@ func (r *Room) HandleMapPaint(client *Client, payload interface{}) {
 	playerColors := cloneStringStringMap(r.GameState.PlayerColors)
 	scores := cloneStringIntMap(r.GameState.Scores)
 	complete := len(paintedCountries) >= game.Data.GetTotalCountries() && game.Data.GetTotalCountries() > 0
-	r.mu.Unlock()
-
-	// Sync to Redis
 	if redisClient.Client != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		redisClient.PaintCountry(ctx, r.ID, countryCode, client.Username)
+		username, code := client.Username, countryCode
+		r.queueMirror(func(ctx context.Context) { _ = redisClient.PaintCountry(ctx, r.ID, code, username) })
 	}
+	r.mu.Unlock()
 
 	// Broadcast paint event
 	r.BroadcastMessage("country_painted", map[string]interface{}{

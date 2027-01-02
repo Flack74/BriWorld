@@ -47,7 +47,7 @@ func (r *Room) HandleMessage(client *Client, msg *Message) {
 		}
 
 	case "chat_message":
-		r.BroadcastChatMessage(client.Username, msg.Payload)
+		r.HandleChatMessage(client, msg.Payload)
 
 	case "restart_game":
 		if owner && !spectator {

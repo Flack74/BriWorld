@@ -108,7 +108,7 @@ export function starCount(bits:number){let n=0;while(bits!==0){n+=bits&1;bits>>>
 export function hopPoints(s:HopRunner){
   return s.checkpointCount*25+s.rewardPoints+(s.finish?85+Math.floor((MAX_HOP_TICKS-s.tick)/24):0);
 }
-export function encodeHopReplay(masks: readonly number[]): string[] {
+export function encodeHopReplay(masks: readonly number[], packedSupported=false): string[] {
   if (!masks.length||masks.length>MAX_HOP_TICKS) throw new Error("Empty or oversized movement replay");
   let encoded="";
   for(let i=0;i<masks.length;) {
@@ -119,15 +119,41 @@ export function encodeHopReplay(masks: readonly number[]): string[] {
     encoded+=ALPHABET[mask]+ALPHABET[n-1];
     i+=n;
   }
-  // The generic socket protocol permits 12 entries of up to 160 chars.
-  // Genuine runs usually encode to a few dozen pairs. If frantic inputs
-  // produce a huge replay, let the player retry rather than send a bad one.
-  if(encoded.length>12*160) throw new Error("Too many direction changes. Start another run.");
+  // Preserve compact legacy RLE for most runs. A newly deployed server
+  // advertises support for the packed fallback; old servers still receive
+  // only the previous wire format during rolling frontend/backend updates.
+  if(encoded.length>12*160) {
+    if(!packedSupported)throw new Error("Too many direction changes for this server version. Try a new run.");
+    encoded="~"+ALPHABET[Math.floor(masks.length/64)]+ALPHABET[masks.length%64];
+    for(let i=0;i<masks.length;i+=3){
+      const block=masks[i]*256+(masks[i+1]??0)*16+(masks[i+2]??0);
+      encoded+=ALPHABET[Math.floor(block/64)]+ALPHABET[block%64];
+    }
+  }
   return encoded.match(/.{1,160}/g)??[];
 }
 export function decodeHopReplay(segments: readonly string[]): number[] {
   if(!segments.length||segments.length>12) throw new Error("Invalid replay");
+  if(segments.some(s=>!s.length||s.length>160))throw new Error("Invalid replay");
   const masks:number[]=[];
+  if(segments[0].startsWith("~")){
+    const packed=segments.join("");
+    const a=ALPHABET.indexOf(packed[1]??""),
+      b=ALPHABET.indexOf(packed[2]??"");
+    const ticks=a*64+b;
+    if(packed.length<5||a<0||b<0||ticks<1||ticks>MAX_HOP_TICKS||packed.length!==3+2*Math.ceil(ticks/3))throw new Error("Invalid packed replay length");
+    for(let i=3;i<packed.length;i+=2){
+      const hi=ALPHABET.indexOf(packed[i]),lo=ALPHABET.indexOf(packed[i+1]);
+      if(hi<0||lo<0)throw new Error("Invalid packed replay alphabet");
+      const block=hi*64+lo;
+      for(const shift of [8,4,0]){
+        const mask=(block>>shift)&15;
+        if(masks.length<ticks)masks.push(mask);
+        else if(mask!==0)throw new Error("Invalid packed replay padding");
+      }
+    }
+    return masks;
+  }
   for(const s of segments) {
     if(!s.length||s.length>160||s.length%2) throw new Error("Invalid replay");
     for(let i=0;i<s.length;i+=2){

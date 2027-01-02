@@ -46,7 +46,7 @@ def play_midnight_museum(pages,capture):
     assert len(pages)>=4
     for p in pages:_wait(p,'.mm-stage')
     total=int(re.search(r'Case\s+\d+/(\d+)',pages[0].locator('.mystery-hero-copy .mystery-kicker').inner_text(),re.I).group(1))
-    caught=0
+    caught=0;forged_solved=0
     rotated=set();case_titles=set();exhibit_names=set()
     for rnd in range(1,total+1):
         thief=None
@@ -71,14 +71,35 @@ def play_midnight_museum(pages,capture):
             p.get_by_role('button',name='Post',exact=True).click()
         _wait(pages[0],'.mm-clue-card')
         assert pages[0].locator('.mm-clue-card').count()>=len(pages)
+        # Solve the actual published report board, not the test thief's
+        # private answer. The recorded target above is only an assertion.
+        roster=[_username(p) for p in pages]
+        public=pages[0];facts=[]
+        for card in public.locator('.mm-clue-clue').all():
+            author=card.locator('strong').inner_text();text=card.locator('p').inner_text()
+            alibi=[name for name in roster if name in text];exhibit=[name for name in names if name in text]
+            assert len(alibi)==1 and len(exhibit)==1,(text,alibi,exhibit)
+            facts.append((author,alibi[0],exhibit[0]))
+        assert len(facts)==len(pages),facts
+        hypotheses=[]
+        for suspect in roster:
+            known={clear for author,clear,_ in facts if author!=suspect};objects={obj for author,_,obj in facts if author!=suspect}
+            if suspect not in known and len(known)==len(roster)-1 and len(objects)==3:
+                hypotheses.extend((suspect,obj) for obj in names if obj not in objects)
+        assert len(hypotheses)==(1 if rnd==1 else 2),hypotheses
+        verified=' '.join(public.locator('.mm-clue-inspection p').all_inner_texts())
+        solutions=[(suspect,obj) for suspect,obj in hypotheses if suspect not in verified and obj not in verified]
+        assert solutions==[(culprit,target)],(hypotheses,solutions,verified)
+        if rnd>1:forged_solved+=1
+        solved_suspect,solved_object=solutions[0]
         if rnd==1:
             witness=next(p for p in pages if p!=thief);_top(witness);capture(witness,'midnight-museum-investigation')
         if rnd==1:_orientation(pages[-1],390,844,'museum-portrait-touch.png')
         for p in pages:p.get_by_role('button',name=re.compile('Finish investigation')).click()
         for p in pages:
             _wait(p,'.mm-ballot')
-            _pick_suspect(p,culprit)
-            _tap_or_click(p,p.locator('.mm-exhibit').filter(has_text=target))
+            _pick_suspect(p,solved_suspect)
+            _tap_or_click(p,p.locator('.mm-exhibit').filter(has_text=solved_object))
             assert p.get_by_role('button',name=re.compile('Lock accusation')).is_enabled()
         if rnd==1:_top(pages[0]);capture(pages[0],'midnight-museum-ballot')
         for p in pages:p.get_by_role('button',name=re.compile('Lock accusation')).click()
@@ -89,7 +110,7 @@ def play_midnight_museum(pages,capture):
             assert p.locator('.mystery-results').get_by_text('+0',exact=True).count()==1
         caught+=1
         if rnd==1 or rnd==total:_top(pages[0]);capture(pages[0],f'midnight-museum-reveal-{rnd}')
-    return {'mode':'MIDNIGHT_MUSEUM','cases':total,'players':len(pages),'thieves_caught':caught,'distinct_rotating_thieves':len(rotated),'distinct_case_titles':len(case_titles),'distinct_exhibits':len(exhibit_names),'mobile_orientation_taps':True}
+    return {'mode':'MIDNIGHT_MUSEUM','cases':total,'players':len(pages),'thieves_caught':caught,'distinct_rotating_thieves':len(rotated),'distinct_case_titles':len(case_titles),'distinct_exhibits':len(exhibit_names),'forged_registers_solved_from_public_records':forged_solved,'mobile_orientation_taps':True}
 
 
 def _cell_number(label):
@@ -154,7 +175,7 @@ def play_ghostlight_hotel(pages,capture):
     minimal=os.environ.get('QA_HOTEL_MINIMAL_CAPTURE')=='1'
     nights=min(total,int(os.environ.get('QA_HOTEL_NIGHTS',str(total))))
     assert nights>=1
-    pranked=0
+    pranked=0;guarded=0
     delivered=0
     three_d_seen=False
     visual=None
@@ -225,22 +246,28 @@ def play_ghostlight_hotel(pages,capture):
         if rnd==1:_orientation(pages[-1],390,844,'hotel-portrait-touch.png')
         if rnd==1 and not minimal:
             delivery_view=visual if visual in guests else guests[0];_top(delivery_view);capture(delivery_view,'ghostlight-hotel-delivery')
-        # Exercise a real private prank on unassigned props. The assigned
-        # guest cells are excluded so this is a harmless sideboard rattle.
+        # Night 1: a bellhop protects their finished one-hop request,
+        # a hostile prank deliberately tries to dislodge it, then retries.
+        # Later nights exercise normal prank + Secure/Inspect tradeoff.
         targets={t[2] for t in tickets}|{t[3] for t in tickets if t[3] is not None}
-        tiles=_board(prankster)
-        candidate=None
-        for src,name in tiles.items():
-            if src in targets or name=='empty':continue
-            for dst in range(16):
-                if dst not in targets and _neighbor(src,dst):
-                    candidate=(src,dst);break
-            if candidate:break
-        assert candidate is not None,'no feasible neighboring sideboard prank'
-        _plan_move(prankster,*candidate,kind='Prank')
+        def spare_prank():
+            for src,name in _board(prankster).items():
+                if src in targets or name=='empty':continue
+                for dst in range(16):
+                    if dst not in targets and _neighbor(src,dst):return (src,dst)
+            raise AssertionError('no feasible neighboring sideboard prank')
+        guarder=None
+        if rnd==1:
+            guarder=next((p for p,(_,_,_,via) in zip(guests,tickets) if via is None),None)
+            assert guarder is not None
+            protected=_ticket(guarder)[2]
+            to=next(i for i in range(16) if _neighbor(protected,i))
+            _plan_move(prankster,protected,to,kind='Prank')
+        else:_plan_move(prankster,*spare_prank(),kind='Prank')
         for p,(_,_,dst,via) in zip(guests,tickets):
             p.bring_to_front()
             if via is not None:_plan_move(p,via,dst)
+            elif p==guarder:_tap_or_click(p,p.get_by_role('button',name='Secure',exact=True))
             else:
                 p.get_by_role('button',name='Inspect',exact=True).click();_choose_tile(p,0)
             assert p.get_by_role('button',name=re.compile('Commit plan')).is_enabled()
@@ -248,19 +275,28 @@ def play_ghostlight_hotel(pages,capture):
         for p in pages:
             p.bring_to_front();p.get_by_role('button',name=re.compile('Commit plan')).click()
         for p in pages:_wait_turn(p,3)
-        assert 'mysterious rattle' in pages[0].locator('.gh-log-list').inner_text().lower()
-        pranked+=1
+        if guarder is not None:
+            assert 'stopped' in prankster.locator('.gh-private-feedback').inner_text().lower()
+            assert 'secured' in guarder.locator('.gh-private-feedback').inner_text().lower()
+            assert not prankster.get_by_role('button',name='Prank',exact=True).is_disabled()
+            _plan_move(prankster,*spare_prank(),kind='Prank')
+            guarded+=1
+        else:
+            assert 'mysterious rattle' in pages[0].locator('.gh-log-list').inner_text().lower()
+            prankster.get_by_role('button',name='Wait',exact=True).click()
         for p,(_,_,dst,via) in zip(guests,tickets):
             p.bring_to_front();assert 'Delivered' in p.locator('.gh-request').inner_text()
-            if via is None:
-                _wait(p,'.gh-report');p.get_by_role('button',name='Share report').click();p.get_by_role('button',name='Wait',exact=True).click()
+            if via is None and p!=guarder:
+                _wait(p,'.gh-report');p.get_by_role('button',name='Share report').click();_tap_or_click(p,p.get_by_role('button',name='Secure',exact=True))
             else:
                 p.get_by_role('button',name='Inspect',exact=True).click();_choose_tile(p,0)
             p.get_by_role('button',name=re.compile('Commit plan')).click()
-        prankster.get_by_role('button',name='Wait',exact=True).click();prankster.get_by_role('button',name=re.compile('Commit plan')).click()
+        prankster.get_by_role('button',name=re.compile('Commit plan')).click()
+        pranked+=1
         for p in pages:
             p.bring_to_front()
             _wait(p,'.gh-deduce')
+            assert 'mysterious rattle' in pages[0].locator('.gh-log-list').inner_text().lower() if pages[0].locator('.gh-log-list').is_visible() else True
             note=p.get_by_role('button',name='Share my report',exact=True)
             if note.is_visible() and note.is_enabled():note.click()
             _pick_suspect(p,culprit)
@@ -274,4 +310,4 @@ def play_ghostlight_hotel(pages,capture):
             assert p.locator('.mystery-results').get_by_text('+0',exact=True).count()==1
         delivered+=len(guests)
         if (not flat_only and rnd in (1,nights)) or (flat_only and rnd==nights):_top(guests[0]);capture(guests[0],f'ghostlight-hotel-audit-{rnd}')
-    return {'mode':'GHOSTLIGHT_HOTEL','nights':nights,'configured_nights':total,'players':len(pages),'pranks_tested':pranked,'guest_deliveries':delivered,'distinct_rotating_pranksters':len(roles),'webgl_board_seen':three_d_seen,'two_step_deliveries':two_steps,'distinct_themes':len(themes),'distinct_prop_variants':len(prop_names),'mobile_orientation_taps':True}
+    return {'mode':'GHOSTLIGHT_HOTEL','nights':nights,'configured_nights':total,'players':len(pages),'pranks_tested':pranked,'guarded_prank_blocked_then_retry':guarded,'guest_deliveries':delivered,'distinct_rotating_pranksters':len(roles),'webgl_board_seen':three_d_seen,'two_step_deliveries':two_steps,'distinct_themes':len(themes),'distinct_prop_variants':len(prop_names),'mobile_orientation_taps':True}

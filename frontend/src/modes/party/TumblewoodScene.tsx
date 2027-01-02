@@ -4,7 +4,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 export interface TumblewoodSceneProps {
- board:string[]; reachable:number[]; accessible:number[]; selected:number|null;
+ board:string[]; guideTiles:number[]; reachable:number[]; accessible:number[]; selected:number|null;
  marker:number|null; markerComplete:boolean; pendingCell:number|null; size:number; weather:string; guests:{id:string;animal:string;happy?:boolean}[]; revealing:boolean;
  rotation:number; reducedMotion:boolean; onSelect:(cell:number)=>void; onUnavailable:()=>void;
 }
@@ -72,7 +72,7 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
  const refresh=useRef<()=>void>(()=>{});
  const [loaded,setLoaded]=useState(false);
  const [notice,setNotice]=useState("");
- const visualKey=props.board.join(",")+"|"+props.reachable.join(",")+"|"+props.accessible.join(",")+"|"+props.weather+"|"+props.selected+"|"+props.marker+"|"+props.markerComplete+"|"+props.pendingCell+"|"+props.rotation+"|"+props.revealing+"|"+props.guests.map(g=>g.id+String(g.happy)).join(",")+"|"+props.reducedMotion;
+ const visualKey=props.board.join(",")+"|"+props.reachable.join(",")+"|"+props.guideTiles.join(",")+"|"+props.accessible.join(",")+"|"+props.weather+"|"+props.selected+"|"+props.marker+"|"+props.markerComplete+"|"+props.pendingCell+"|"+props.rotation+"|"+props.revealing+"|"+props.guests.map(g=>g.id+String(g.happy)).join(",")+"|"+props.reducedMotion;
  useEffect(()=>{refresh.current()},[visualKey]);
  useEffect(()=>{
   const el=host.current;if(!el)return;
@@ -221,7 +221,10 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
   for(let i=0;i<24;i++){const p=partData[i];partDummy.position.set(p.x,p.y,p.z);partDummy.updateMatrix();particles.setMatrixAt(i,partDummy.matrix);}
   particles.instanceMatrix.needsUpdate=true;scene.add(particles);
   let models:THREE.Group|null=null;
-  let previousBoard="",previousGuests="",previousWeather="",lastRotation=live.current.rotation;
+  let previousBoard="",previousGuests="",previousWeather="",previousPaths="",lastRotation=live.current.rotation;
+  let previousTileTypes:string[]=[];let loadedTileAssets=false;
+  const cellProps:Record<number,THREE.Group>={},cellRipples:Record<number,THREE.Mesh[]>={};
+  const pathLinks=new THREE.Group();propsGroup.add(pathLinks);
   let rotation=Math.PI/4+live.current.rotation*Math.PI/2, targetRotation=rotation;
   let lastTime=performance.now(),lastPaint=0,renderCost=0,dirty=true,width=0,height=0;
   const animalMeshes:{mesh:THREE.Object3D;path:number[];offset:number;heart?:THREE.Mesh;shadow:THREE.Mesh}[]=[];
@@ -251,15 +254,17 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
    if(stopped)return;dirty=true;const next=live.current;
    if(previousWeather!==next.weather){previousWeather=next.weather;const theme=themes[next.weather]??themes.morning;hemi.color.setHex(theme.ambient);hemi.groundColor.setHex(theme.ground);sun.color.setHex(theme.sun);sun.intensity=theme.sunIntensity*.72;partMat.color.setHex(next.weather==="spring-rain"?0xc3e3ef:0xf1f0a1);particles.visible=true;partMat.opacity=next.weather==="starlight"?.75:next.weather==="spring-rain"?.55:.35;}
    const theme=themes[next.weather]??themes.morning;
-   const accessible=new Set(next.accessible), reachable=new Set(next.reachable);
-   next.board.forEach((tile,i)=>{if(!tiles[i])return;const color=tileColor(i,size,theme.grass);if(tile==="path"&&reachable.has(i))color.setHex(0xb2c88d);if(accessible.has(i))color.lerp(new THREE.Color(theme.lit),.25);if(tile==="rock")color.multiplyScalar(.9);tiles[i].material.color.copy(color);});
+   const accessible=new Set(next.accessible), reachable=new Set(next.reachable), guided=new Set(next.guideTiles);
+   next.board.forEach((tile,i)=>{if(!tiles[i])return;const color=tileColor(i,size,theme.grass);if(tile==="path"&&reachable.has(i))color.setHex(0xb2c88d);if(accessible.has(i))color.lerp(new THREE.Color(theme.lit),.25);if(tile==="rock")color.multiplyScalar(.9);if(guided.has(i))color.lerp(new THREE.Color(accessible.has(i)?0x81e8ef:0x77bac9),accessible.has(i)?.8:.55);tiles[i].material.color.copy(color);});
    if(next.selected!=null&&tiles[next.selected]){selector.visible=true;selector.position.copy(coord(next.selected,size));selector.position.y=.077;}else selector.visible=false;
    selectionColor.color.setHex(next.pendingCell===next.selected&&next.pendingCell!=null?0xffcf81:0xefffa5);
    markerMesh.visible=next.marker!=null&&!!tiles[next.marker];
    if(markerMesh.visible&&next.marker!=null){markerMesh.position.copy(coord(next.marker,size));markerMesh.position.y=.105;markerMaterial.color.setHex(next.markerComplete?0xc7ff9b:0xffc95e)}
    const boardKey=next.board.join(",")+"|"+(models?"loaded":"fallback");
    if(previousBoard!==boardKey){
-    previousBoard=boardKey;propsGroup.clear();ripples=[];
+    previousBoard=boardKey;
+    const upgraded=loadedTileAssets!==!!models;
+    loadedTileAssets=!!models;
     let bladeCount=0;
     next.board.forEach((tile,i)=>{
       if(tile!=="grass")return;
@@ -274,28 +279,46 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
     });
     blades.count=bladeCount;blades.instanceMatrix.needsUpdate=true;
     next.board.forEach((tile,i)=>{
+     // Preserve unaffected models when a ranger edits a single cell. Shared
+     // GLB geometries/materials remain cached for the life of this scene.
+     if(!upgraded&&previousTileTypes[i]===tile)return;
+     if(cellProps[i]){propsGroup.remove(cellProps[i]);delete cellProps[i];}
+     delete cellRipples[i];
      if(tile==="grass")return;
+     const group=new THREE.Group();group.userData.cell=i;cellProps[i]=group;propsGroup.add(group);
      const pos=coord(i,size);
      if(tile==="path"){
-      const centre=new THREE.Mesh(pathSquare,pathMaterial);centre.position.set(pos.x,.073,pos.z);propsGroup.add(centre);
-      for(const n of neighbors(i,size)){
-        if(!["path","gate"].includes(next.board[n]))continue;
-        if(next.board[n]==="path"&&n<i)continue;
-        const dst=coord(n,size);const strip=new THREE.Mesh(pathStrip,pathMaterial);strip.position.set((pos.x+dst.x)/2,.073,(pos.z+dst.z)/2);
-        if(dst.x!==pos.x)strip.rotation.y=Math.PI/2;propsGroup.add(strip);
-      }
+      const centre=new THREE.Mesh(pathSquare,pathMaterial);centre.position.set(pos.x,.073,pos.z);group.add(centre);
      }else{
       const obj=cloneModel(tile);obj.position.set(pos.x,.061,pos.z);obj.userData.cell=i;
       // Face the entrance, with a slight variation between natural objects.
       if(["tree","flowers","rock","pond"].includes(tile))obj.rotation.y=(i*1.37)%Math.PI;
-      propsGroup.add(blobShadow(pos.x,pos.z,tile==="tree"?1.15:.84),obj);
+      group.add(blobShadow(pos.x,pos.z,tile==="tree"?1.15:.84),obj);
       if(tile==="pond"){
-       for(let k=0;k<2;k++){const ripple=new THREE.Mesh(rippleGeo,rippleMat);ripple.position.set(pos.x-.09+k*.12,.17,pos.z-.03);ripple.rotation.x=-Math.PI/2;propsGroup.add(ripple);ripples.push(ripple);}
+       const localRipples:THREE.Mesh[]=[];cellRipples[i]=localRipples;
+       for(let k=0;k<2;k++){const ripple=new THREE.Mesh(rippleGeo,rippleMat);ripple.position.set(pos.x-.09+k*.12,.17,pos.z-.03);ripple.rotation.x=-Math.PI/2;group.add(ripple);localRipples.push(ripple);}
       }
      }
     });
+    previousTileTypes=next.board.slice();
+    ripples=Object.values(cellRipples).flat();
+    const pathKey=next.board.map(v=>v==="path"||v==="gate"?v:"").join(",");
+    if(previousPaths!==pathKey){
+     previousPaths=pathKey;pathLinks.clear();
+     next.board.forEach((tile,i)=>{
+      if(tile!=="path")return;
+      const pos=coord(i,size);
+      for(const n of neighbors(i,size)){
+       if(!["path","gate"].includes(next.board[n])||(next.board[n]==="path"&&n<i))continue;
+       const dst=coord(n,size),strip=new THREE.Mesh(pathStrip,pathMaterial);
+       strip.position.set((pos.x+dst.x)/2,.073,(pos.z+dst.z)/2);
+       if(dst.x!==pos.x)strip.rotation.y=Math.PI/2;
+       pathLinks.add(strip);
+      }
+     });
+    }
    }
-   const guestKey=next.guests.map(g=>g.id+(next.revealing?String(g.happy):"")).join(",")+"|"+next.revealing+"|"+next.reachable.join(",")+"|"+(models?"loaded":"fallback");
+   const guestKey=next.guests.map(g=>g.id+(next.revealing?String(g.happy):"")).join(",")+"|"+next.revealing+"|"+(next.revealing?next.reachable.join(","):"waiting")+"|"+(models?"loaded":"fallback");
    if(previousGuests!==guestKey){
     previousGuests=guestKey;guestsGroup.clear();animalMeshes.length=0;
     const allowed=new Set(next.reachable),gate=size*size-3,visited=new Set<number>(),route:number[]=[];

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -30,14 +29,7 @@ func HandleWebSocket(c *websocket.Conn) {
 	timeout := c.Query("timeout")
 	token := c.Query("token")
 
-	identity, err := resolveIdentity(token, c.Query("guest_token"), username)
-	if err != nil {
-		rejectSocket(c, "session_invalid", "Your session is invalid or expired. Sign in or return to the lobby.")
-		return
-	}
-	isAuthenticated := identity.UserID != ""
-
-	if !regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`).MatchString(roomCode) || !validName(username) {
+	if !validRoomCode.MatchString(roomCode) || !validName(username) {
 		log.Println("Missing room or username")
 		c.Close()
 		return
@@ -60,6 +52,22 @@ func HandleWebSocket(c *websocket.Conn) {
 		rejectSocket(c, "unsupported_game_mode", "Invalid game mode or room type")
 		return
 	}
+	joinExisting := c.Query("join_existing") == "true"
+	watchOnly := c.Query("watch") == "true"
+	scope := socketScope{Room: roomCode, Username: username, Session: sessionID, Mode: gameMode, RoomType: roomType, JoinExisting: joinExisting, WatchOnly: watchOnly}
+	var identity socketIdentity
+	var err error
+	if ticket := c.Query("ticket"); ticket != "" {
+		identity, err = liveSocketTickets.consume(ticket, scope, time.Now())
+	} else {
+		identity, err = resolveIdentity(token, c.Query("guest_token"), username)
+	}
+	if err != nil {
+		rejectSocket(c, "session_invalid", "Your session is invalid or expired. Sign in or return to the lobby.")
+		return
+	}
+	isAuthenticated := identity.UserID != ""
+
 	if strings.HasPrefix(roomCode, "PUBLIC_") && (roomType != "PUBLIC" || !strings.HasPrefix(roomCode, "PUBLIC_"+gameMode+"_") && roomCode != "PUBLIC_"+gameMode) {
 		rejectSocket(c, "room_type_mismatch", "Invalid public room")
 		return
@@ -85,8 +93,6 @@ func HandleWebSocket(c *websocket.Conn) {
 
 	// Check if room exists (O(1) lookup)
 	existingRoom := GlobalHub.GetRoom(roomCode)
-	joinExisting := c.Query("join_existing") == "true"
-	watchOnly := c.Query("watch") == "true"
 	if (joinExisting || watchOnly) && existingRoom == nil {
 		rejectSocket(c, "room_expired", "Room not found or expired. Check the room code.")
 		return

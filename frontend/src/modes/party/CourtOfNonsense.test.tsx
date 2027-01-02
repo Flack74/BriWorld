@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom";
 import {fireEvent,render,screen} from "@testing-library/react";
-import CourtOfNonsense from "./CourtOfNonsense";
+import CourtOfNonsense, {limitCourtLine} from "./CourtOfNonsense";
 import type {PartySnapshot} from "./types";
 const initial=():PartySnapshot=>({
  round:1,total:3,phase:"playing",title:"Court of Nonsense",instruction:"",scores:{Ada:0,Ben:0,Cal:0},locked:[],
@@ -51,4 +51,23 @@ test("empty court has no eligible ballot",()=>{
  const send=jest.fn();render(<CourtOfNonsense state={state} username="Cal" timeRemaining={3} onAction={send}/>);
  expect(screen.getByRole("button",{name:/Side A · no argument/})).toBeDisabled();expect(screen.getByRole("button",{name:/Side B · no argument/})).toBeDisabled();expect(screen.getByRole("button",{name:/Lock verdict/})).toBeDisabled();
  expect(screen.getByText(/Court will declare a hung jury shortly/)).toBeInTheDocument();
+});
+
+
+test("UTF-8 budget avoids rejected international closing lines",()=>{
+ expect(limitCourtLine("界".repeat(100))).toBe("界".repeat(85));
+ expect(limitCourtLine("😀".repeat(100))).toBe("😀".repeat(64));
+ expect(limitCourtLine("x".repeat(120))).toHaveLength(100);
+ const send=jest.fn();render(<CourtOfNonsense state={initial()} username="Ada" timeRemaining={20} onAction={send}/>);
+ fireEvent.change(screen.getByRole("textbox",{name:"Your own closing line"}),{target:{value:"界".repeat(100)}});
+ expect(screen.getByRole("textbox",{name:"Your own closing line"})).toHaveValue("界".repeat(85));
+});
+test("sealed argument acknowledgement overrides stale local draft and disables duplicate submit",()=>{
+ const state=initial(),send=jest.fn();const {rerender}=render(<CourtOfNonsense state={state} username="Ada" timeRemaining={20} onAction={send}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Floating spoon"}));fireEvent.click(screen.getByRole("button",{name:/Physics is serious/}));
+ const submit=screen.getByRole("button",{name:/Submit argument/});fireEvent.click(submit);fireEvent.click(submit);expect(send).toHaveBeenCalledTimes(1);
+ rerender(<CourtOfNonsense state={{...state,locked:["Ada"],data:{...state.data,my_argument:{player:"Ada",side:"A",evidence:"Moon",framing:"Defend cookies",custom:"A cosmic cookie"}}}} username="Ada" timeRemaining={12} onAction={send}/>);
+ expect(screen.getByRole("button",{name:"Moon"})).toHaveAttribute("aria-pressed","true");
+ expect(screen.getByRole("textbox",{name:"Your own closing line"})).toHaveValue("A cosmic cookie");
+ expect(screen.getByRole("button",{name:"Argument recorded"})).toBeDisabled();
 });

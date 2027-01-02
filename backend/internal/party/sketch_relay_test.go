@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func sketchTestDraw() Action {
@@ -293,7 +294,11 @@ func TestSketchRelaySimulatedParties(t *testing.T) {
 						}
 						a.Choices = parts
 					} else {
-						original := s.assignedChain(i).Prompt
+						chain := s.assignedChain(i)
+						original := chain.Prompt
+						if step >= 3 && !chain.Entries[step-2].Passed {
+							original = chain.Entries[step-2].Text
+						}
 						caption := []string{"A suspicious parcel arriving at midnight", "A pancake with enormous ears", "A delighted creature holding something"}[(match+step+i)%3]
 						if (i+match+round)%3 == 0 {
 							caption = original
@@ -361,7 +366,10 @@ func TestSketchRelaySimulatedParties(t *testing.T) {
 					}
 					gain[e.By] += 20 + 10*c.Votes
 					if e.Kind == "caption" {
-						if sketchCaptionMatch(c.Prompt, e.Text) {
+						if e.Fidelity != captionFidelity(c, j) {
+							t.Fatal("incorrect reveal badge")
+						}
+						if e.Fidelity == "match" {
 							matched++
 							gain[e.By] += 40
 							if j > 0 && !c.Entries[j-1].Passed {
@@ -389,4 +397,147 @@ func TestSketchRelaySimulatedParties(t *testing.T) {
 		t.Fatal("simulation lacked variety")
 	}
 	t.Logf("10 complete matches; %d timed-out cards, %d matching captions, %d surprising captions, %d favourite votes", passed, matched, surprises, voted)
+}
+
+func TestSketchRelayFidelityFollowsActualInstruction(t *testing.T) {
+	e, err := NewSketchRelay([]string{"a", "b", "c", "d"}, 85)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := e.(*sketchRelay)
+	s.chains = []sketchChain{{
+		ID: "film", Prompt: "A dragon playing chess",
+		Entries: []sketchEntry{
+			{Kind: "drawing", By: "a"}, {Kind: "caption", By: "b", Text: "A smiling fox in a hat"},
+			{Kind: "drawing", By: "c"}, {Kind: "caption", By: "d", Text: "A smiling fox with a hat"},
+		},
+	}}
+	s.revealRound()
+	got := s.Snapshot("").Data["gallery"].([]sketchChain)[0]
+	if got.Entries[1].Fidelity != "twist" || got.Entries[3].Fidelity != "match" {
+		t.Fatalf("wrong verdict %v", got.Entries)
+	}
+	want := map[string]int{"a": 20, "b": 20, "c": 35, "d": 60}
+	if !reflect.DeepEqual(s.scores, want) {
+		t.Fatalf("scores got %v want %v", s.scores, want)
+	}
+	for _, index := range []int{1, 2} {
+		missing := got
+		missing.Entries = append([]sketchEntry(nil), got.Entries...)
+		missing.Entries[index].Passed = true
+		if verdict := captionFidelity(missing, 3); verdict != "restart" {
+			t.Fatalf("missing earlier leg fabricated accuracy: %s", verdict)
+		}
+	}
+	if !sketchCaptionMatch("Fox", "Fox") || !sketchCaptionMatch("foxes with hats", "foxes wearing hats") || sketchCaptionMatch("fox", "fox pretending to draw a rabbit turtle dinosaur airplane") {
+		t.Fatal("short clue or word-stuffing regression")
+	}
+}
+
+// Verify rejected inputs cannot mutate the game or expose another player's
+// in-flight submission, including malformed alphabet/chunks and invalid UTF-8.
+func TestSketchRelayRejectsCorruptActionsAtomically(t *testing.T) {
+	players := []string{"Ada", "Bex", "Cai", "Dio", "Eve", "Fox", "Gia", "Hal"}
+	for seed := int64(0); seed < 24; seed++ {
+		e, err := NewSketchRelay(players, 4000+seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := e.(*sketchRelay)
+		reject := func(actor string, a Action) {
+			prior := []Snapshot{}
+			for _, v := range append(append([]string{}, players...), "") {
+				prior = append(prior, s.Snapshot(v))
+			}
+			if e.Act(actor, a) == nil {
+				t.Fatalf("accepted invalid action %v in %s", a.Kind, s.stage)
+			}
+			for i, v := range append(append([]string{}, players...), "") {
+				if !reflect.DeepEqual(prior[i], s.Snapshot(v)) {
+					t.Fatalf("invalid action mutated %s snapshot", v)
+				}
+			}
+		}
+		for s.phase != "done" {
+			switch s.stage {
+			case "draw":
+				corrupted := sketchTestDraw()
+				corrupted.Choices[2] = strings.Repeat("!", 128)
+				allblank := sketchTestDraw()
+				for i := range allblank.Choices {
+					allblank.Choices[i] = strings.Repeat("A", 128)
+				}
+				reject("Ada", corrupted)
+				reject("Ada", allblank)
+				reject("Ada", Action{Kind: "draw", Choices: []string{"J"}})
+				reject("Ada", Action{Kind: "caption", Text: "stale"})
+				reject("spectator", sketchTestDraw())
+				valid := sketchTestDraw()
+				if err := s.Act("Ada", valid); err != nil {
+					t.Fatal(err)
+				}
+				valid.Choices[0] = "tampered"
+				if own := s.Snapshot("Ada").Data["own"].(sketchEntry); len(own.Drawing) != sketchEncodedSize || strings.Contains(own.Drawing, "tampered") {
+					t.Fatal("action slice alias")
+				}
+				reject("Ada", sketchTestDraw())
+				if _, ok := s.Snapshot("Bex").Data["own"]; ok {
+					t.Fatal("leaked other player's draft")
+				}
+			case "guess":
+				for _, text := range []string{"!", "🐱🐱", "one\ntwo", "one\u200btwo", strings.Repeat("猫", 86), string([]byte{255, 255})} {
+					reject("Ada", Action{Kind: "caption", Text: text})
+				}
+				reject("Ada", sketchTestDraw())
+				reject("spectator", Action{Kind: "caption", Text: "good caption"})
+				if err := s.Act("Ada", Action{Kind: "caption", Text: "एक नन्हा भालू"}); err != nil {
+					t.Fatal(err)
+				}
+				reject("Ada", Action{Kind: "caption", Text: "duplicate"})
+			case "vote":
+				own := s.Snapshot("Ada").Data["own_chain"].(string)
+				reject("Ada", Action{Kind: "vote", Choice: own})
+				reject("Ada", Action{Kind: "vote", Choice: "future"})
+				reject("spectator", Action{Kind: "vote", Choice: own})
+				for _, c := range s.Snapshot("Ada").Data["gallery"].([]sketchChain) {
+					for _, entry := range c.Entries {
+						if entry.By != "" || entry.Fidelity != "" {
+							t.Fatal("vote leaked identity/fidelity")
+						}
+					}
+				}
+				for _, c := range s.Snapshot("Ada").Data["gallery"].([]sketchChain) {
+					if c.ID != own {
+						if err := s.Act("Ada", Action{Kind: "vote", Choice: c.ID}); err != nil {
+							t.Fatal(err)
+						}
+						break
+					}
+				}
+			case "reveal":
+				reject("Ada", sketchTestDraw())
+			}
+			s.Advance()
+		}
+		if s.Snapshot("Ada").Scores["Ada"] <= 0 || s.Snapshot("Bex").Scores["Bex"] != 0 {
+			t.Fatal("timeout participant received phantom points or valid contribution lost")
+		}
+	}
+	t.Log("24 full eight-player adversarial matches completed; no rejected action mutated a viewer's state")
+}
+
+func TestSketchRelayRevealBudgetScalesWithPartySize(t *testing.T) {
+	for _, n := range []int{2, 4, 8} {
+		players := []string{"a", "b", "c", "d", "e", "f", "g", "h"}[:n]
+		e, err := NewSketchRelay(players, 9)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for e.Snapshot("").Phase == "playing" {
+			e.Advance()
+		}
+		if e.Snapshot("").Phase != "reveal" || e.Duration() != time.Duration(14+2*(n-2))*time.Second {
+			t.Fatal("wrong reading time for party")
+		}
+	}
 }

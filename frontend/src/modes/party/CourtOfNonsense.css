@@ -51,3 +51,28 @@
 @media(orientation:landscape) and (max-height:620px){
  .cn-stage{gap:.45rem;padding:0 .5rem .65rem}.cn-hud{display:none!important}.cn-scene{height:7.2rem;border-radius:.75rem}.cn-stage-heading{left:.6rem;top:.35rem}.cn-stage-heading strong{font-size:1.25rem}.cn-cast{height:68%;inset:auto 3% .2rem}.cn-advocate,.cn-judge{max-height:75%}.cn-nameplate{padding:.15rem .25rem}.cn-nameplate strong{font-size:.65rem}.cn-panel{padding:.55rem}.cn-panel-head{margin-bottom:.35rem}.cn-case h3{font-size:1.15rem}.cn-case p{font-size:.78rem}.cn-builder-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}.cn-evidence,.cn-framing{min-height:max(44px,calc(2.75rem * var(--cn-touch)));font-size:.75rem!important;padding:.35rem}.cn-evidence-illustration{width:2rem}.cn-original-line{margin-top:.4rem}.cn-primary{margin-top:.4rem;min-height:44px}.cn-reasons button{min-height:44px}
 }
+@media(orientation:landscape) and (max-height:620px) and (min-width:600px){
+ .cn-stage[data-stage="argument"][data-role="A"],.cn-stage[data-stage="argument"][data-role="B"]{grid-template-columns:minmax(0,.83fr) minmax(0,1.17fr);grid-template-rows:min-content min-content auto;align-items:start;gap:.4rem .55rem}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"])>.cn-scene{grid-column:1;grid-row:1;height:5.6rem}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"])>.cn-case{grid-column:1;grid-row:2}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"])>.cn-argument-builder{grid-column:2;grid-row:1/4;align-self:start}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"])>.cn-readiness{grid-column:1;grid-row:3}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-case>.cn-side-row{grid-template-columns:1fr;gap:.25rem}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-stage-heading strong{font-size:.95rem}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-argument-builder>.cn-panel-head p{display:none}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-builder-grid{gap:.3rem}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-evidence,.cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-framing{padding:.3rem;gap:.25rem;min-height:max(44px,calc(2.75rem * var(--cn-touch)));font-size:.72rem!important}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-evidence-illustration{width:1.5rem}
+ .cn-stage[data-stage="argument"]:is([data-role="A"],[data-role="B"]) .cn-num{width:1rem;height:1.2rem}
+ .cn-stage[data-stage="vote"][data-role="jury"]{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:.4rem .55rem}
+ .cn-stage[data-stage="vote"][data-role="jury"]>.cn-scene{grid-column:1;grid-row:1;height:5.6rem}
+ .cn-stage[data-stage="vote"][data-role="jury"]>.cn-case{grid-column:1;grid-row:2}
+ .cn-stage[data-stage="vote"][data-role="jury"]>.cn-statements{grid-column:1;grid-row:3}
+ .cn-stage[data-stage="vote"][data-role="jury"]>.cn-statements .cn-panel-head p{display:none}
+ .cn-stage[data-stage="vote"][data-role="jury"]>.cn-ballot{grid-column:2;grid-row:1/4}
+ .cn-stage[data-stage="vote"][data-role="jury"]>.cn-readiness{grid-column:2;grid-row:4}
+ .cn-stage[data-stage="vote"][data-role="jury"] .cn-case>.cn-side-row{display:none}
+ .cn-stage[data-stage="vote"][data-role="jury"] .cn-statements-grid{grid-template-columns:1fr;gap:.25rem}
+ .cn-stage[data-stage="vote"][data-role="jury"] .cn-statement{padding:.35rem}
+ .cn-stage[data-stage="vote"][data-role="jury"] .cn-statement .cn-evidence-illustration{display:none}
+}

@@ -15,7 +15,20 @@ describe("Cloudhop deterministic physics",()=>{
     expect(()=>decodeHopReplay(["?A"])).toThrow();
     expect(()=>decodeHopReplay(["PA".repeat(81)])).toThrow();
     expect(()=>decodeHopReplay(["P_".repeat(29)])).toThrow();
-    expect(()=>encodeHopReplay(new Array(1800).fill(0).map((_,i)=>i%16))).toThrow();
+    const frantic=Array.from({length:1800},(_,i)=>i%16);
+    expect(()=>encodeHopReplay(frantic)).toThrow(); // Old backend compatibility.
+    const packed=encodeHopReplay(frantic,true);
+    expect(packed[0].startsWith("~")).toBe(true);
+    expect(packed.length).toBeLessThanOrEqual(8);
+    expect(packed.join("").length).toBe(1203);
+    expect(decodeHopReplay(packed)).toEqual(frantic);
+    for(const n of [961,962,963,1798,1799]){
+      const changed=frantic.slice(0,n);
+      expect(decodeHopReplay(encodeHopReplay(changed,true))).toEqual(changed);
+    }
+    for(const malformed of ["~AA","~ABAQ","~?BAA","~AB?A","~__AA","~ABAAA"]){
+      expect(()=>decodeHopReplay([malformed])).toThrow();
+    }
   });
   test("a falling runner recovers on their saved checkpoint",()=>{
     const c=fixtures[0].course,s=startHop(c);

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useRef,useState,useEffect, type CSSProperties, type ReactNode } from "react";
 import { useBriViewport } from "@/hooks/useBriViewport";
 import { ChevronLeft, Hash, UsersRound } from "lucide-react";
 import Leaderboard from "@/components/Leaderboard";
@@ -10,13 +10,15 @@ import { GameChatMessage, LeaderboardPlayer } from "@/types/game";
 interface Props {
   title: string; roomCode: string; roomType: string; onLeave: () => void;
   players: LeaderboardPlayer[]; chatMessages: GameChatMessage[];
-  onSendMessage: (message:string) => void;
+  onSendMessage: (message:string) => boolean|void;
   headerContent: ReactNode; children: ReactNode;
   showPlayerColors?: boolean; isMap?: boolean; arcade?:boolean; immersive?:boolean; displayNotice?:string; onDismissDisplayNotice?:()=>void;
 }
 
 export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessages,onSendMessage,headerContent,children,showPlayerColors,isMap,arcade,immersive,displayNotice,onDismissDisplayNotice}:Props) {
   const viewport=useBriViewport();
+  const [chatDraft,setChatDraft]=useState("");
+  useEffect(()=>{setChatDraft("")},[roomCode]);
   const arenaRef=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{
     // Classic quiz/party forms live in a scrolling arena. A keyboard resize
@@ -59,8 +61,8 @@ export function BriArenaShell({title,roomCode,roomType,onLeave,players,chatMessa
     <div className="bw-arena-grid">
       {multiplayer&&wide&&<aside className="bw-arena-rail bw-score-rail"><Leaderboard players={players} messageCount={chatMessages.length} showPlayerColors={showPlayerColors}/></aside>}
       <main className="bw-arena-content">{children}</main>
-      {multiplayer&&wide&&<aside className="bw-arena-rail bw-chat-rail"><GameChat messages={chatMessages} onSendMessage={onSendMessage} players={players.map(p=>p.name)}/></aside>}
+      {multiplayer&&wide&&<aside className="bw-arena-rail bw-chat-rail"><GameChat messages={chatMessages} onSendMessage={onSendMessage} draft={chatDraft} onDraftChange={setChatDraft} players={players.map(p=>p.name)}/></aside>}
     </div>
-    {multiplayer&&!wide&&<MobileMultiplayerPanels players={players} chatMessages={chatMessages} onSendMessage={onSendMessage} showPlayerColors={showPlayerColors}/>}
+    {multiplayer&&!wide&&<MobileMultiplayerPanels players={players} chatMessages={chatMessages} onSendMessage={onSendMessage} showPlayerColors={showPlayerColors} chatDraft={chatDraft} onChatDraftChange={setChatDraft}/>}
   </div>;
 }

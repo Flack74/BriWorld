@@ -18,15 +18,17 @@ const palette=[
 ] as const;
 type TileID = (typeof palette)[number]["id"];
 interface Guest {id:string; name:string; animal:string; wish:string; features:[TileID,TileID]; zone?:"any"|"quiet"|"near"; pair_distance?:number}
-interface Visit {guest:Guest; satisfied:boolean; points:number; detail:string}
+interface Visit {guest:Guest; satisfied:boolean; points:number; detail:string; feature_reached?:[boolean,boolean]; closest_distance?:number}
 interface Contract {kind:"compact"|"landmark"|"diversity"|"duo"|"budget";title:string;description:string;target:number;cell?:number;feature?:TileID}
 interface ContractProgress {satisfied:boolean;progress:number;target:number;detail:string}
 interface Result {visits:Visit[]; earned:number; bonus:number; guests_happy:number; connected_paths:number; contract?:ContractProgress}
+interface MoveReceipt {player:string;kind:string;tile:string;cell:number;revision:number}
+interface PendingAction {kind:string;revision:number;number?:number;choice?:string}
 interface Data {
  size:number;gate:number;board:string[];terrain:string[];stock:Record<string,number>;guests:Guest[];
  weather:string;layout?:string;budget:number;budget_remaining:number;reachable:number[];accessible:number[];
  owners:Record<number,string>;revision:number;preview:Result;result?:Result;contract?:Contract;
- last_move?:{player:string;kind:string;tile:string;cell:number;revision:number};
+ last_move?:MoveReceipt; own_move?:MoveReceipt;
 }
 const zoneName=(zone?:Guest["zone"])=>zone==="quiet"?"Quiet grove · 3+ tiles from gate":zone==="near"?"Near entrance · within 2 tiles":"Any meadow";
 const zoneShort=(zone?:Guest["zone"])=>zone==="quiet"?"Quiet grove":zone==="near"?"Near gate":"Any spot";
@@ -102,10 +104,13 @@ export function Tumblewood({state,username,onAction,timeRemaining}:PartyModeProp
  const [rotation,setRotation]=useState(0);
  const [quickPlace,setQuickPlace]=useState(quickPlacePreference);
  const [guestDetails,setGuestDetails]=useState(false);
+ const [guideID,setGuideID]=useState<string|null>(null);
+ const toggleGuide=(id:string)=>setGuideID(old=>old===id?null:id);
  const changeQuickPlace=()=>setQuickPlace(v=>{const next=!v;try{localStorage.setItem("briworld.tumblewood.quickPlace",String(next))}catch{/* still usable */}return next});
  const [webglUnavailable,setWebglUnavailable]=useState(false);
  const [pending,setPending]=useState<number|null>(null);
- const pendingRef=useRef(false);
+ const pendingRef=useRef<PendingAction|null>(null);
+ const [actionNotice,setActionNotice]=useState("");
  const [pendingCell,setPendingCell]=useState<{cell:number;kind:"place"|"remove";tile?:TileID}|null>(null);
  const [celebrate,setCelebrate]=useState(false);
  const previousHappy=useRef(0);
@@ -118,10 +123,31 @@ export function Tumblewood({state,username,onAction,timeRemaining}:PartyModeProp
  const remaining=data.budget_remaining??16;
  const canPlace=buildable&&selected!==null&&selectedType==="grass"&&(stock[tool]??0)>0&&remaining>0&&pending==null;
  const canRemove=buildable&&selected!==null&&owners[selected]===username&&pending==null;
- const clearPending=useCallback(()=>{pendingRef.current=false;setPending(null);setPendingCell(null)},[]);
- useEffect(()=>{setTool("path");setSelected(initialCell);setConfirmOpen(false);clearPending();previousHappy.current=0;setCelebrate(false)},[state.round,gate,size,clearPending]);
- useEffect(()=>{clearPending();setConfirmOpen(false)},[data.revision,state.phase,locked,clearPending]);
- useEffect(()=>{if(pending==null)return;const timer=setTimeout(clearPending,1000);return()=>clearTimeout(timer);},[pending,clearPending]);
+ const clearPending=useCallback(()=>{pendingRef.current=null;setPending(null);setPendingCell(null)},[]);
+ useEffect(()=>{setTool("path");setSelected(initialCell);setConfirmOpen(false);setActionNotice("");setGuideID(null);clearPending();previousHappy.current=0;setCelebrate(false)},[state.round,gate,size,clearPending]);
+ // The board revision is shared: a teammate's move is not our acknowledgement.
+ // The server keeps the latest receipt for this viewer, even when another move
+ // wins the next broadcast. Old deployments can still reconcile by board state.
+ useEffect(()=>{setConfirmOpen(false)},[data.revision,state.phase,locked]);
+ useEffect(()=>{
+  const action=pendingRef.current;if(!action)return;
+  if(!playing||locked){clearPending();return;}
+  if((data.revision??0)<=action.revision||action.kind==="open")return;
+  const receipt=data.own_move??data.last_move;
+  if(receipt&&receipt.player===username&&receipt.revision>action.revision&&receipt.kind===action.kind&&receipt.cell===action.number&&(action.kind!=="place"||receipt.tile===action.choice)){
+   clearPending();return;
+  }
+  const cell=action.number;
+  if(cell==null)return;
+  if(action.kind==="place"){
+   if(board[cell]===action.choice&&owners[cell]===username){clearPending();return;}
+   if(board[cell]!=="grass"){clearPending();setActionNotice("Another ranger just used that meadow. Choose a different tile.");return;}
+   if((stock[action.choice??""]??0)<1||remaining<1){clearPending();setActionNotice("Your team used the remaining supplies. Choose another piece or remove one you placed.");return;}
+  }else if(action.kind==="remove"&&owners[cell]!==username){
+   clearPending();if(board[cell]!=="grass")setActionNotice("That tile changed before your removal arrived.");
+  }
+ },[data.revision,data.own_move,data.last_move,playing,locked,board,owners,stock,remaining,username,clearPending]);
+ useEffect(()=>{if(pending==null)return;const timer=setTimeout(()=>{clearPending();setActionNotice("Still waiting for the park. Check the tile, then try again if nothing changed.");},3000);return()=>clearTimeout(timer);},[pending,clearPending]);
  useEffect(()=>{if(!playing)return;const n=preview.guests_happy;if(n>previousHappy.current){setCelebrate(true);const timer=setTimeout(()=>setCelebrate(false),720);previousHappy.current=n;return()=>clearTimeout(timer)}previousHappy.current=n;setCelebrate(false)},[preview.guests_happy,playing]);
  useEffect(()=>{if(!stock[tool]){const next=palette.find(x=>(stock[x.id]??0)>0);if(next)setTool(next.id)}},[data.revision]);
  const selectCell=useCallback((cell:number)=>{if(Number.isInteger(cell)&&cell>=0&&cell<size*size)setSelected(cell)},[size]);
@@ -131,7 +157,7 @@ export function Tumblewood({state,username,onAction,timeRemaining}:PartyModeProp
  };
  const perform=(action:PartyAction)=>{
   if(!buildable||pendingRef.current)return;
-  pendingRef.current=true;setPending(data.revision??0);
+  pendingRef.current={...action,revision:data.revision??0};setActionNotice("");setPending(data.revision??0);
   if((action.kind==="place"||action.kind==="remove")&&typeof action.number==="number"){
    setPendingCell({cell:action.number,kind:action.kind,tile:action.choice as TileID|undefined});
   }
@@ -185,15 +211,24 @@ export function Tumblewood({state,username,onAction,timeRemaining}:PartyModeProp
  const selectedName=selected!==null?`Row ${Math.floor(selected/size)+1}, tile ${selected%size+1}`:"Choose a tile";
  const selectedMeta=selectedType?titleFor(selectedType):"";
  const rating=playing?preview:result;
+ const guidedGuest=playing?guests.find(g=>g.id===guideID):undefined;
+ const guideTiles=guidedGuest?board.flatMap((tile,i)=>{
+  if(tile==="rock"||tile==="gate"||tile==="path")return [];
+  const distance=Math.abs(i%size-gate%size)+Math.abs(Math.floor(i/size)-Math.floor(gate/size));
+  return (guidedGuest.zone==="quiet"?distance>=3:guidedGuest.zone==="near"?distance<=2:true)?[i]:[];
+ }):[];
+ const partialVisitors=rating.visits.filter(v=>v.points>0&&!v.satisfied).length;
+ const contributed=Object.entries(owners).filter(([,name])=>name===username).map(([cell])=>Number(cell));
+ const connectedContribution=contributed.filter(i=>reachable.includes(i)||accessible.includes(i)&&board[i]!=="grass").length;
  const marker=contract?.kind==="landmark"?contract.cell??0:null;
  const contractReady=rating.contract?.satisfied??false;
  const welcomeText=playing?data.layout??"Build a little woodland worth visiting.":"The gates are open!";
  const statusText=!playing?state.phase==="done"?"Expedition complete":"Visitors have arrived":!active?"Watching this woodland":locked?"Waiting for your fellow rangers":"Build together";
  const style={"--tw-touch-scale":String(settings.touchScale),"--tw-touch-spacing":`${settings.touchSpacing}px`,"--tw-touch-opacity":String(settings.touchOpacity)} as CSSProperties;
- return <section className="tumblewood" aria-label="Tumblewood park game" data-motion={settings.reducedMotion?"reduced":"full"} style={style}>
+ return <section className="tumblewood" aria-label="Tumblewood park game" data-control-side={settings.touchLayout} data-motion={settings.reducedMotion?"reduced":"full"} style={style}>
   <header className="tumblewood-header">
    <div className="tumblewood-heading"><div className="tumblewood-brand-icon"><Trees size={26} strokeWidth={1.8}/></div><div><p className="tumblewood-overline">THE LITTLE WOODLANDS <span> / </span> SEASON {state.round}</p><h2>Tumblewood<span>.</span></h2><p>{welcomeText}</p></div></div>
-   <div className="tumblewood-header-stats"><div className="tumblewood-weather"><WeatherIcon weather={weather}/><span>{weatherNames[weather]??weather}</span></div><div className="tumblewood-timer"><Clock3 size={15}/><span>{Math.max(0,timeRemaining)}s</span></div></div>
+   <div className="tumblewood-header-stats"><div className="tumblewood-weather" title={weatherNames[weather]??weather} aria-label={weatherNames[weather]??weather}><WeatherIcon weather={weather}/><span>{weatherNames[weather]??weather}</span></div><div className="tumblewood-timer"><Clock3 size={15}/><span>{Math.max(0,timeRemaining)}s</span></div></div>
   </header>
   <div className="tumblewood-mission">
    <div className="tumblewood-mission-wish"><Info size={16}/><span><strong>Every guest has two wishes.</strong> Both wishes must touch a connected path. Check each guest’s preferred area and spacing.</span></div>
@@ -202,9 +237,9 @@ export function Tumblewood({state,username,onAction,timeRemaining}:PartyModeProp
   {contract&&<div className="tumblewood-contract" data-kind={contract.kind} data-target={contract.target} data-feature={contract.feature??""} data-cell={contract.cell??0} data-complete={contractReady?"true":"false"} aria-label={`Ranger contract: ${contract.title}. ${contract.description}`}>
    <div className="tumblewood-contract-icon">{contractReady?<Check size={20}/>:contract.kind==="landmark"?<Flag size={20}/>:<Target size={20}/>}</div>
    <div className="tumblewood-contract-copy"><p>RANGER CONTRACT <span>· +10 BONUS</span></p><b>{contract.title}</b><small>{contract.description}</small></div>
-   <div className="tumblewood-contract-progress"><b>{rating.contract?.detail??"Build to complete"}</b><span>{contractReady?"On track · delight all guests":"Optional bonus"}</span></div>
+   <div className="tumblewood-contract-progress"><b>{rating.contract?.detail??"Build to complete"}</b><span>{playing?contractReady?"On track · delight all guests":"Optional bonus":rating.bonus>0?"Earned +10":contractReady?"All guests needed":"Not completed"}</span></div>
   </div>}
-  <div className="tumblewood-quick-wishes" aria-label="Visitor wishes at a glance">{guests.map(g=><div key={g.id}><GuestIcon animal={g.animal}/><span><b>{g.name}</b><small>{g.features.map(titleFor).join(" + ")} · {zoneShort(g.zone)} · {spacingShort(g)}</small></span>{rating.visits.find(v=>v.guest.id===g.id)?.satisfied&&<Check size={11}/>}</div>)}</div>
+  <div className="tumblewood-quick-wishes" aria-label="Visitor wishes at a glance">{guests.map(g=><button type="button" key={g.id} aria-label={`Show ${g.name}’s preferred area`} aria-pressed={guideID===g.id} disabled={!playing} onClick={()=>toggleGuide(g.id)}><GuestIcon animal={g.animal}/><span><b>{g.name}</b><small>{g.features.map(titleFor).join(" + ")} · {zoneShort(g.zone)} · {spacingShort(g)}</small></span>{rating.visits.find(v=>v.guest.id===g.id)?.satisfied&&<Check size={11}/>}</button>)}</div>
   <div className="tumblewood-workspace">
    <div className="tumblewood-main">
     <div className="tumblewood-map-shell" ref={keyboardZone} tabIndex={0} onKeyDown={handleKeys} aria-label="Park editing area. Use your movement keys to select a tile and interact to place or remove a piece.">
@@ -216,10 +251,11 @@ export function Tumblewood({state,username,onAction,timeRemaining}:PartyModeProp
        {view==="scene"&&<><button type="button" aria-label="Rotate island left" onClick={()=>setRotation(r=>r-1)}><RotateCcw size={15}/></button><button type="button" aria-label="Rotate island right" onClick={()=>setRotation(r=>r+1)}><RotateCw size={15}/></button></>}
       </div>
      </div>
+     {guidedGuest&&<div className="tumblewood-map-guide" aria-live="polite"><MapPin size={15}/><span><b>{guidedGuest.name}: {zoneShort(guidedGuest.zone)}</b> · Blue cells are in the preferred area; bright blue cells already touch a connected route.</span><button type="button" onClick={()=>setGuideID(null)} aria-label="Clear visitor area guide">Clear</button></div>}
      <div className="tumblewood-scene-frame">
-      {view==="scene"&&!webglUnavailable?<Suspense fallback={<div className="tumblewood-loading-panel">Your woodland is settling into place…</div>}><Diorama board={board} accessible={accessible} reachable={reachable} selected={selected} marker={marker} markerComplete={contractReady} pendingCell={pendingCell?.cell??null} size={size} weather={weather} guests={guests.map(g=>({...g,happy:rating.visits.find(v=>v.guest.id===g.id)?.satisfied??false}))} revealing={!playing} reducedMotion={settings.reducedMotion} rotation={rotation} onSelect={cell=>{activateCell(cell);if(!quickPlace)keyboardZone.current?.focus({preventScroll:true})}} onUnavailable={unavailable}/></Suspense>:<div className={"tumblewood-plan-view tumblewood-weather-"+weather}>
+      {view==="scene"&&!webglUnavailable?<Suspense fallback={<div className="tumblewood-loading-panel">Your woodland is settling into place…</div>}><Diorama board={board} guideTiles={guideTiles} accessible={accessible} reachable={reachable} selected={selected} marker={marker} markerComplete={contractReady} pendingCell={pendingCell?.cell??null} size={size} weather={weather} guests={guests.map(g=>({...g,happy:rating.visits.find(v=>v.guest.id===g.id)?.satisfied??false}))} revealing={!playing} reducedMotion={settings.reducedMotion} rotation={rotation} onSelect={cell=>{activateCell(cell);if(!quickPlace)keyboardZone.current?.focus({preventScroll:true})}} onUnavailable={unavailable}/></Suspense>:<div className={"tumblewood-plan-view tumblewood-weather-"+weather}>
        <div className="tumblewood-plan-card"><div className="tumblewood-plan-grid" role="group" aria-label="Park tiles" style={{gridTemplateColumns:`repeat(${size},minmax(0,1fr))`}}>
-        {board.map((tile,i)=><button key={i} type="button" className={`tumblewood-tile ${reachable.includes(i)?"tumblewood-reachable":""} ${accessible.includes(i)?"tumblewood-accessible":""} ${selected===i?"tumblewood-selected":""} ${marker===i?(contractReady?"tumblewood-landmark tumblewood-landmark-done":"tumblewood-landmark"):""} ${pendingCell?.cell===i?"tumblewood-tile-pending":""}`} aria-label={`${titleFor(tile)}, row ${Math.floor(i/size)+1}, tile ${i%size+1}`} aria-pressed={selected===i} data-cell={i} onClick={e=>activateCell(i,e.detail!==0)}><PieceIcon kind={pendingCell?.cell===i&&pendingCell.kind==="place"&&tile==="grass"?pendingCell.tile??tool:tile}/>{marker===i&&<span className="tumblewood-marker-tag" title="Ranger trail marker"><Flag size={10}/></span>}{owners[i]&&owners[i]!==username&&<span className="tumblewood-tile-tag" title={owners[i]}>{owners[i].slice(0,1).toUpperCase()}</span>}{tile==="gate"&&<span className="tumblewood-gate-tag">GATE</span>}</button>)}
+        {board.map((tile,i)=><button key={i} type="button" data-guided={guideTiles.includes(i)?accessible.includes(i)?"reachable":"zone":undefined} className={`tumblewood-tile ${reachable.includes(i)?"tumblewood-reachable":""} ${accessible.includes(i)?"tumblewood-accessible":""} ${selected===i?"tumblewood-selected":""} ${marker===i?(contractReady?"tumblewood-landmark tumblewood-landmark-done":"tumblewood-landmark"):""} ${pendingCell?.cell===i?"tumblewood-tile-pending":""}`} aria-label={`${titleFor(tile)}, row ${Math.floor(i/size)+1}, tile ${i%size+1}${guideTiles.includes(i)?accessible.includes(i)?", reachable preferred area":", preferred area":""}`} aria-pressed={selected===i} data-cell={i} onClick={e=>activateCell(i,e.detail!==0)}><PieceIcon kind={pendingCell?.cell===i&&pendingCell.kind==="place"&&tile==="grass"?pendingCell.tile??tool:tile}/>{marker===i&&<span className="tumblewood-marker-tag" title="Ranger trail marker"><Flag size={10}/></span>}{owners[i]&&owners[i]!==username&&<span className="tumblewood-tile-tag" title={owners[i]}>{owners[i].slice(0,1).toUpperCase()}</span>}{tile==="gate"&&<span className="tumblewood-gate-tag">GATE</span>}</button>)}
        </div><div className="tumblewood-plan-key"><span><i/>Connected route</span><span><i/>Reachable wish</span><span><i/>Meadow</span>{marker!==null&&<span className="tumblewood-key-marker"><Flag size={11}/>Trail marker</span>}</div></div>
       </div>}
      </div>
@@ -234,16 +270,16 @@ export function Tumblewood({state,username,onAction,timeRemaining}:PartyModeProp
       </div>
       <div className="tumblewood-build-actions"><button className="tumblewood-undo" type="button" disabled={!canRemove} aria-label="Remove selected piece" onClick={remove}><Trash2 size={16}/></button><button className="tumblewood-cta" type="button" disabled={!canPlace} onClick={place}>{pendingCell?.kind==="place"?"Building…":`Place ${titleFor(tool)}`} <ChevronRight size={16}/></button></div>
      </div>
-     <p className="tumblewood-action-state" aria-live="polite">{pendingCell?pendingCell.kind==="place"?"Planting your piece…":"Packing your piece…":!active?"Spectators can inspect the park.":locked?"You opened your gates. The others can continue building.":selected===null?"Select a tile to build.":selectedType==="grass"?`${titleFor(tool)} ready to place`:canRemove?"Your piece is selected. You can remove it and recover the piece.":selectedType==="rock"?"Protected boulders are part of the island.":selectedType==="gate"?"The entrance is fixed. Connect a path beside it.":"This tile is already occupied."}</p>
+     <p className="tumblewood-action-state" aria-live="polite">{actionNotice?actionNotice:pendingCell?pendingCell.kind==="place"?"Planting your piece…":"Packing your piece…":!active?"Spectators can inspect the park.":locked?"You opened your gates. The others can continue building.":selected===null?"Select a tile to build.":selectedType==="grass"?`${titleFor(tool)} ready to place`:canRemove?"Your piece is selected. You can remove it and recover the piece.":selectedType==="rock"?"Protected boulders are part of the island.":selectedType==="gate"?"The entrance is fixed. Connect a path beside it.":"This tile is already occupied."}</p>
     </div>}
-    {!playing&&<div className="tumblewood-reveal"><div className="tumblewood-reveal-title"><Sparkles size={22}/><div><p>{state.phase==="done"?"WOODLAND JOURNEY COMPLETE":"OPENING DAY"}</p><h3>{result.guests_happy===guests.length?"A little paradise!":result.guests_happy>0?"A lovely beginning":"There is always tomorrow"}</h3></div><strong>+{result.earned}<small>round pts</small></strong></div><div className="tumblewood-reveal-line"><span>{result.connected_paths} connected paths</span><span>{result.guests_happy} happy visitors</span>{result.bonus>0&&<span className="tumblewood-bonus">+{result.bonus} ranger contract bonus</span>}</div></div>}
+    {!playing&&<div className="tumblewood-reveal"><div className="tumblewood-reveal-title"><Sparkles size={22}/><div><p>{state.phase==="done"?"WOODLAND JOURNEY COMPLETE":"OPENING DAY"}</p><h3>{result.guests_happy===guests.length?"A little paradise!":result.earned>0?"A lovely beginning":"There is always tomorrow"}</h3></div><strong>+{result.earned}<small>round pts</small></strong></div><div className="tumblewood-reveal-line"><span>{result.connected_paths} connected paths</span><span>{result.guests_happy} happy visitors</span>{partialVisitors>0&&<span>{partialVisitors} partly delighted {partialVisitors===1?"guest":"guests"}</span>}{result.bonus>0&&<span className="tumblewood-bonus">+{result.bonus} ranger contract bonus</span>}</div>{active&&Object.keys(state.scores).length>1&&<div className="tumblewood-contribution"><Leaf size={16}/><div><b>Your contribution</b><span>{contributed.length>0?`${contributed.length} retained ${contributed.length===1?"piece":"pieces"} · ${connectedContribution} on the connected route or reachable`:"Your team built this woodland together."}</span></div></div>}</div>}
    </div>
    <aside className="tumblewood-aside" data-details={guestDetails?"expanded":"collapsed"}>
     <button type="button" className="tumblewood-landscape-details" aria-expanded={guestDetails} onClick={()=>setGuestDetails(v=>!v)}>Visitor details {guestDetails?"−":"+"}</button>
     <div className="tumblewood-guests">
-     <div className="tumblewood-guest-heading"><div><p className="tumblewood-overline">THE VISITOR LIST</p><h3>Coming to town</h3></div><span>{guests.length} guests</span></div>
+     <div className="tumblewood-guest-heading"><div><p className="tumblewood-overline">THE VISITOR LIST</p><h3>{playing?"Coming to town":"Visitor journal"}</h3></div><span>{guests.length} guests</span></div>
      {guests.map(g=>{const visit=rating.visits.find(v=>v.guest.id===g.id);const satisfied=visit?.satisfied??false;const points=visit?.points??0;
-       return <article key={g.id} data-zone={g.zone??"any"} data-distance={g.pair_distance??2} className={`tumblewood-guest ${satisfied?"tumblewood-guest-happy":""}`}><div className="tumblewood-guest-profile"><GuestIcon animal={g.animal}/><div><b>{g.name}</b><p>{g.wish}</p></div>{satisfied?<span className="tumblewood-guest-check" title="Delighted"><Check size={15}/></span>:<span className="tumblewood-guest-points">{points}/50</span>}</div><div className="tumblewood-guest-features">{g.features.map(f=><span key={f}><PieceIcon kind={f}/>{titleFor(f)}</span>)}</div><div className="tumblewood-zone"><MapPin size={11}/>{zoneName(g.zone)} · {spacingName(g)}</div><div className="tumblewood-guest-detail">{visit?.detail??"Waiting for a route"}</div></article>
+       return <article key={g.id} data-zone={g.zone??"any"} data-distance={g.pair_distance??2} className={`tumblewood-guest ${satisfied?"tumblewood-guest-happy":""}`}><div className="tumblewood-guest-profile"><GuestIcon animal={g.animal}/><div><b>{g.name}</b><p>{g.wish}</p></div>{satisfied?<span className="tumblewood-guest-check" title="Delighted"><Check size={15}/></span>:<span className="tumblewood-guest-points">{points}/50</span>}</div><div className="tumblewood-guest-features">{g.features.map((f,index)=><span key={f} data-reached={(visit?.feature_reached?.[index]??satisfied)?"yes":"no"} title={(visit?.feature_reached?.[index]??satisfied)?"Reachable within this guest’s preferred area":"Not reachable in this guest’s preferred area"}><PieceIcon kind={f}/>{titleFor(f)}{(visit?.feature_reached?.[index]??satisfied)&&<Check className="tumblewood-wish-check" size={13}/>}</span>)}</div><div className="tumblewood-zone"><MapPin size={11}/><span>{zoneName(g.zone)} · {spacingName(g)}</span>{playing&&<button type="button" className="tumblewood-guide-button" aria-label={`Show ${g.name}’s preferred area`} aria-pressed={guideID===g.id} onClick={()=>toggleGuide(g.id)}>{guideID===g.id?"Hide":"Show"} area</button>}</div><div className="tumblewood-guest-detail">{visit?.detail??"Waiting for a route"}</div></article>
      })}
      <div className="tumblewood-help"><Leaf size={17}/><p>Diagonal paths don't connect. Guests now want different areas and spacing each expedition. Delight them all and finish your ranger contract for +10.</p></div>
     </div>

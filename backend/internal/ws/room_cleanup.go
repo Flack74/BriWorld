@@ -76,13 +76,16 @@ func (r *Room) RestartGame(username string) {
 	log.Printf("Game restarted in room %s by %s", r.ID, username)
 }
 
-func cleanupRoomResources(roomID string) {
+func (r *Room) cleanupRoomResources() {
+	roomID := r.ID
 	GetStateManager().DeleteRoomState(roomID)
 	GlobalHub.RemoveRoom(roomID)
 
 	if redisClient.Client != nil {
-		ctx := context.Background()
-		redisClient.DeleteRoom(ctx, roomID)
+		r.awaitMirrorStop()
+		ctx, cancel := context.WithTimeout(context.Background(), roomMirrorTimeout)
+		defer cancel()
+		_ = redisClient.DeleteRoom(ctx, roomID)
 	}
 }
 
@@ -131,7 +134,7 @@ func (r *Room) CloseRoom(username string) {
 	// Cancel context to stop all goroutines
 	r.cancel()
 
-	cleanupRoomResources(roomID)
+	r.cleanupRoomResources()
 
 	log.Printf("Room %s closed and removed by %s", roomID, username)
 }
@@ -160,7 +163,7 @@ func (r *Room) AutoCleanup() {
 	// Cancel context
 	r.cancel()
 
-	cleanupRoomResources(roomID)
+	r.cleanupRoomResources()
 
 	log.Printf("Room %s auto-cleaned due to inactivity", roomID)
 }
@@ -206,7 +209,7 @@ func (r *Room) ScheduleCleanup() {
 	// Cancel context
 	r.cancel()
 
-	cleanupRoomResources(roomID)
+	r.cleanupRoomResources()
 
 	log.Printf("Room %s: Auto-cleaned after 90s inactivity", roomID)
 }

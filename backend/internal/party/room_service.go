@@ -39,6 +39,12 @@ type serviceCall struct {
 	Ingredient string `json:"ingredient"`
 }
 
+type serviceCoverage struct {
+	Player     string `json:"player"`
+	Ingredient string `json:"ingredient"`
+	Covered    int    `json:"covered"`
+}
+
 type serviceResult struct {
 	Player    string        `json:"player"`
 	Ticket    serviceTicket `json:"ticket"`
@@ -224,6 +230,28 @@ func (s *roomService) Act(player string, a Action) error {
 			}
 			s.calls = append(s.calls, serviceCall{s.tickets[i].Guest, player, a.Choice})
 			return nil
+		case "call_all":
+			if a.Choice != "" || len(a.Choices) != 0 {
+				return errors.New("Call your ticket without extra fields")
+			}
+			added := 0
+			for _, ingredient := range s.tickets[i].Recipe {
+				already := false
+				for _, c := range s.calls {
+					if c.Player == player && c.Ingredient == ingredient {
+						already = true
+						break
+					}
+				}
+				if !already {
+					s.calls = append(s.calls, serviceCall{s.tickets[i].Guest, player, ingredient})
+					added++
+				}
+			}
+			if added == 0 {
+				return errors.New("Your ticket is already called")
+			}
+			return nil
 		case "dispatch":
 			if a.Choice != "" || len(a.Choices) > s.waves[s.round-1].Portions {
 				return errors.New("Too many portions sent")
@@ -332,7 +360,9 @@ func (s *roomService) Advance() {
 		// Award shared service points for every correct plate; an additional
 		// individual bonus rewards the chef who successfully plated it.
 		for i, r := range s.results {
-			r.Points += 30 * teamCorrect / len(s.players)
+			if len(s.dispatch[r.Player]) > 0 || len(s.plates[r.Player]) > 0 {
+				r.Points += 30 * teamCorrect / len(s.players)
+			}
 			s.scores[r.Player] += r.Points
 			s.results[i] = r
 		}
@@ -386,6 +416,22 @@ func (s *roomService) Snapshot(viewer string) Snapshot {
 				d["my_plate"] = append([]string{}, plate...)
 			}
 		}
+	}
+	if s.stage == "dispatch" {
+		// One pass over the bounded committed trays per per-viewer snapshot.
+		// Avoid materializing a delivery slice for every called ingredient.
+		type coverageKey struct{ player, ingredient string }
+		counts := make(map[coverageKey]int, len(s.calls))
+		for _, tray := range s.dispatch {
+			for _, item := range tray {
+				counts[coverageKey{item.To, item.Ingredient}]++
+			}
+		}
+		coverage := make([]serviceCoverage, 0, len(s.calls))
+		for _, call := range s.calls {
+			coverage = append(coverage, serviceCoverage{call.Player, call.Ingredient, counts[coverageKey{call.Player, call.Ingredient}]})
+		}
+		d["coverage"] = coverage
 	}
 	if s.phase != "playing" {
 		d["results"] = append([]serviceResult{}, s.results...)

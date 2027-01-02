@@ -3,26 +3,20 @@ import { ArrowLeft, ArrowRight, ChevronUp, CloudSun, Flag, Gamepad2, Keyboard, P
 import { formatArcadeKey, useArcadeControls, type ArcadeAction } from "@/hooks/useArcadeControls";
 import type { PartyModeProps } from "./types";
 import { HOP_DASH,HOP_HZ,HOP_JUMP,HOP_LEFT,HOP_RIGHT,MAX_HOP_TICKS,encodeHopReplay,hopPoints,startHop,starCount,stepHop,type HopCourse,type HopRunner } from "./cloudhopPhysics";
-import { drawHop,HOP_SKINS } from "./cloudhopArt";
+import { drawHop,HOP_SKINS,prepareHopArt } from "./cloudhopArt";
+import {betterHop as better,readHopResume,saveHopResume,clearHopResume,type HopAttempt as Attempt} from "./cloudhopAttempt";
 import AudioManager from "@/lib/audioManager";
 import "./CloudhopCrew.css";
 
 interface HopResult {player:string;ticks:number;checkpoints:number;stars:number;gems?:number;combo?:number;rewards?:number;deaths:number;finished:boolean;points:number;abstained:boolean}
-interface HopData {course:HopCourse;maxTicks:number;canPlay:boolean;myRun?:HopResult;results?:HopResult[]}
+interface HopData {course:HopCourse;maxTicks:number;replayPacking?:number;resumeKey?:string;canPlay:boolean;myRun?:HopResult;results?:HopResult[]}
 type Status="ready"|"running"|"paused"|"finished"|"locked";
-interface Attempt {runner:HopRunner; masks:number[]}
 const controls: {action:ArcadeAction; mask:number; label:string}[]=[
   {action:"moveLeft",mask:HOP_LEFT,label:"Move left"},{action:"moveRight",mask:HOP_RIGHT,label:"Move right"},
   {action:"jump",mask:HOP_JUMP,label:"Jump"},{action:"dash",mask:HOP_DASH,label:"Dash"}
 ];
 const iconFor: Record<number,typeof ArrowLeft> = {[HOP_LEFT]:ArrowLeft,[HOP_RIGHT]:ArrowRight,[HOP_JUMP]:ChevronUp,[HOP_DASH]:Zap};
 function clock(ticks:number) {return (ticks/HOP_HZ).toFixed(1)+"s";}
-function better(a:Attempt|null,b:Attempt|null):Attempt|null {
-  if(!a)return b;if(!b)return a;
-  const aP=hopPoints(a.runner),bP=hopPoints(b.runner);
-  if(bP!==aP)return bP>aP?b:a;
-  return b.runner.tick<a.runner.tick?b:a;
-}
 function editable(target:EventTarget|null) {
   return target instanceof HTMLElement && (target.matches("input,textarea,select,[contenteditable=true]") || Boolean(target.closest("[contenteditable=true]")));
 }
@@ -44,6 +38,21 @@ function Results({results,round,total,course,username,done,scores}:{
 }) {
   const sorted=[...results].sort(resultSort);
   const finishers=sorted.filter(r=>r.finished);
+  const fastest=finishers.length?Math.min(...finishers.map(r=>r.ticks)):null;
+  const mostGems=Math.max(0,...sorted.filter(r=>!r.abstained).map(r=>r.gems??0));
+  const rankings=new Map<string,number>();
+  if(done){
+    const entries=Object.entries(scores).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+    let rank=1;
+    entries.forEach(([player,score],i)=>{if(i>0&&score!==entries[i-1][1])rank=i+1;rankings.set(player,rank);});
+  }else{
+    let rank=1;
+    sorted.forEach((entry,i)=>{
+      const prev=sorted[i-1];
+      if(prev&&(prev.points!==entry.points||prev.finished!==entry.finished||(prev.finished&&prev.ticks!==entry.ticks)))rank=i+1;
+      rankings.set(entry.player,rank);
+    });
+  }
   return <section className="cloudhop-results" aria-label="Cloudhop results">
     <header className="cloudhop-result-header">
       <span className="cloudhop-kicker"><Trophy size={14}/> {done?"Race complete":`Leg ${round} of ${total}`}</span>
@@ -52,12 +61,18 @@ function Results({results,round,total,course,username,done,scores}:{
     </header>
     <div className="cloudhop-result-list">
       {(done?Object.entries(scores).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([player,points])=>({player,points,final:true as const})):
-       sorted.map(r=>({...r,final:false as const}))).map((r,index)=><div className={`cloudhop-result-row ${r.player===username?"mine":""}`} key={r.player}>
-        <span className="cloudhop-rank">{String(index+1).padStart(2,"0")}</span>
+       sorted.map(r=>({...r,final:false as const}))).map(r=><div className={`cloudhop-result-row ${r.player===username?"mine":""}`} key={r.player}>
+        <span className="cloudhop-rank">{String(rankings.get(r.player)??0).padStart(2,"0")}</span>
         <div className="cloudhop-racer">
           <strong>{r.player}{r.player===username?" · You":""}</strong>
           {r.final ? <small>Final verified score</small> :
-            <small>{r.abstained?"No run submitted":`${r.finished?"Finished":"Partial run"} · ${clock(r.ticks)} · ${r.checkpoints}/3 flags · ${r.stars-(r.gems??0)} coins · ${r.gems??0} gems${r.combo&&r.combo>=3?` · chain ×${r.combo}`:""}`}</small>}
+            <><small>{r.abstained?"No run submitted":`${r.finished?"Finished":"Partial run"} · ${clock(r.ticks)} · ${r.checkpoints}/3 flags · ${r.stars-(r.gems??0)} coins · ${r.gems??0} gems${r.combo&&r.combo>=3?` · chain ×${r.combo}`:""}`}</small>
+            {!r.abstained&&<div className="cloudhop-result-medals">
+              {fastest!==null&&r.finished&&r.ticks===fastest&&<span><Zap size={12}/> Fastest summit</span>}
+              {mostGems>0&&(r.gems??0)===mostGems&&<span><Gem size={12}/> Gem finder</span>}
+              {r.finished&&r.deaths===0?<span><Flag size={12}/> Clean landing</span>:r.deaths>0?<span className="quiet">{r.deaths} {r.deaths===1?"recovery":"recoveries"}</span>:null}
+            </div>}
+            {typeof r.rewards==="number"&&!r.abstained&&<small className="cloudhop-score-breakdown">{r.rewards} reward + {r.checkpoints*25} flags{r.finished?` + ${r.points-r.rewards-r.checkpoints*25} summit & speed`:""}</small>}</>}
         </div>
         <span className="cloudhop-racer-points">{r.points}<small> pts</small></span>
       </div>)}
@@ -90,24 +105,35 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
   const [autoRun,setAutoRun]=useState(()=>{
     try{return localStorage.getItem("bw.cloudhop.autoRun")==="true";}catch{return false;}
   });
-  const [status,setStatusState]=useState<Status>(locked?"locked":"ready");
-  const statusRef=useRef<Status>(locked?"locked":"ready");
+  const resumeKey=typeof data.resumeKey==="string"?data.resumeKey+":"+username:"";
+  const [restored]=useState(()=>{
+    if(!active||!resumeKey)return null;
+    try{return readHopResume(sessionStorage,resumeKey,course);}catch{return null;}
+  });
+  const initialStatus:Status=locked?"locked":restored?(restored.current.runner.finish||restored.current.runner.tick>=MAX_HOP_TICKS?"finished":"paused"):"ready";
+  const [status,setStatusState]=useState<Status>(initialStatus);
+  const statusRef=useRef<Status>(initialStatus);
   const setStatus=useCallback((v:Status)=>{statusRef.current=v;setStatusState(v);},[]);
-  const runner=useRef<HopRunner>(startHop(course));
-  const masks=useRef<number[]>([]);
-  const best=useRef<Attempt|null>(null);
+  const runner=useRef<HopRunner>(restored?{...restored.current.runner}:startHop(course));
+  const masks=useRef<number[]>(restored?[...restored.current.masks]:[]);
+  const best=useRef<Attempt|null>(restored?.best??null);
   const oldGhost=useRef<Attempt|null>(null);
   const ghostRunner=useRef<HopRunner|null>(null);
   const [display,setDisplay]=useState({...runner.current});
-  const [bestDisplay,setBestDisplay]=useState<HopRunner|null>(null);
-  const [pressed,setPressed]=useState(0);
+  const [bestDisplay,setBestDisplay]=useState<HopRunner|null>(restored?.best?.runner??null);
+  const [resumedNotice,setResumedNotice]=useState(!!restored);
   const [submitting,setSubmitting]=useState(false);
   const [error,setError]=useState("");
   const [canvasReady,setCanvasReady]=useState(true);
   const canvas=useRef<HTMLCanvasElement>(null);
-  const img=useRef<HTMLImageElement|null>(null);
+  const buttonRefs=useRef(new Map<number,HTMLButtonElement>());
+  const renderPose=useRef({x:runner.current.x,y:runner.current.y});
+  const debugPose=typeof location!=="undefined"&&(location.hostname==="localhost"||location.hostname==="127.0.0.1");
+  const serializedPlatforms=useMemo(()=>debugPose?JSON.stringify(course.platforms):undefined,[course,debugPose]);
+  const backgroundFile=course.theme==="twilight"?"starfall.webp":course.theme==="daylight"?"windglass.webp":"sky.webp";
   const keys=useRef(new Set<string>());
   const pointers=useRef(new Map<number,number>());
+  const touchPads=useRef(new Map<number,DOMRect>());
   // Short action taps remain pending until a simulation frame records them.
   const pendingActions=useRef(0);
   const lastInput=useRef(0);
@@ -116,9 +142,10 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
   const cameraY=useRef(104);
   const lastHud=useRef(0);
   const submitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const autoSent=useRef(false);
-  const options=useRef({skin,showGhost,autoRun,settings,matchesKey,active});
-  options.current={skin,showGhost,autoRun,settings,matchesKey,active};
+  const autoSends=useRef(0);
+  const retryAt=useRef(0);
+  const options=useRef({skin,showGhost,autoRun,settings,matchesKey,active,locked,playing,timeRemaining});
+  options.current={skin,showGhost,autoRun,settings,matchesKey,active,locked,playing,timeRemaining};
   const onActionRef=useRef(onAction);onActionRef.current=onAction;
   const sampleHeld=useCallback(()=>{
     const o=options.current;let input=0;
@@ -129,29 +156,51 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     if(o.autoRun&&!(input&(HOP_LEFT|HOP_RIGHT)))input|=HOP_RIGHT;
     return input;
   },[]);
+  // Touch feedback is a direct, tiny class update—not a render of the
+  // whole React arena while a finger is pressing/sliding across controls.
+  const paintPressed=useCallback((input:number)=>{
+    if(input===lastInput.current)return;
+    lastInput.current=input;
+    // Turn toward a freshly held direction immediately, without changing
+    // momentum or the server-authoritative replay. Keep dash art aligned.
+    const horizontal=input&(HOP_LEFT|HOP_RIGHT);
+    if(runner.current.dash===0&&(horizontal===HOP_LEFT||horizontal===HOP_RIGHT))facing.current=horizontal===HOP_LEFT?-1:1;
+    for(const [mask,button] of buttonRefs.current)button.classList.toggle("pressed",!!(input&mask));
+  },[]);
   const syncPressed=useCallback(()=>{
-    const input=statusRef.current==="running"?sampleHeld():0;
-    lastInput.current=input;setPressed(input);
-  },[sampleHeld]);
+    paintPressed(statusRef.current==="running"?sampleHeld():0);
+  },[sampleHeld,paintPressed]);
 
   const clearControls=useCallback(()=>{
-    keys.current.clear();pointers.current.clear();pendingActions.current=0;lastInput.current=0;setPressed(0);
-  },[]);
+    keys.current.clear();pointers.current.clear();touchPads.current.clear();pendingActions.current=0;paintPressed(0);
+  },[paintPressed]);
+  const persistAttempt=useCallback(()=>{
+    if(!resumeKey||!runner.current.tick||!options.current.active)return;
+    try{saveHopResume(sessionStorage,resumeKey,{runner:runner.current,masks:masks.current},best.current);}catch{/* Private storage may be disabled. */}
+  },[resumeKey]);
+  useEffect(()=>{
+    if(!resumeKey)return;
+    const timer=window.setInterval(()=>{if(statusRef.current==="running")persistAttempt();},900);
+    const save=()=>persistAttempt();
+    window.addEventListener("pagehide",save);document.addEventListener("visibilitychange",save);
+    return()=>{window.clearInterval(timer);window.removeEventListener("pagehide",save);document.removeEventListener("visibilitychange",save);persistAttempt();};
+  },[persistAttempt,resumeKey]);
   const storeAttempt=useCallback(()=>{
     if(!runner.current.tick)return;
     const attempt={runner:{...runner.current},masks:[...masks.current]};
     best.current=better(best.current,attempt);
-    setBestDisplay(best.current?{...best.current.runner}:null);
-  },[]);
+    setBestDisplay(best.current?{...best.current.runner}:null);persistAttempt();
+  },[persistAttempt]);
   const finishAttempt=useCallback(()=>{
     storeAttempt();clearControls();setDisplay({...runner.current});setStatus("finished");
   },[clearControls,setStatus,storeAttempt]);
   const startRun=useCallback(()=>{
     if(!options.current.active||statusRef.current==="locked")return;
     if(runner.current.tick)storeAttempt();
+    setResumedNotice(false);
     oldGhost.current=best.current;
     ghostRunner.current=oldGhost.current?startHop(course):null;
-    runner.current=startHop(course);masks.current=[];camera.current=0;cameraY.current=104;facing.current=1;
+    runner.current=startHop(course);renderPose.current={x:runner.current.x,y:runner.current.y};masks.current=[];camera.current=0;cameraY.current=104;facing.current=1;
     setDisplay({...runner.current});setError("");clearControls();setStatus("running");
     // Keep focus in the arena so movement keys do not click a focused
     // start button or cause the chat/page to scroll.
@@ -162,8 +211,9 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     storeAttempt();
     if(!best.current?.masks.length)return;
     try{
-      const replay=encodeHopReplay(best.current.masks);
+      const replay=encodeHopReplay(best.current.masks,data.replayPacking===1);
       setError("");setSubmitting(true);clearControls();setStatus("locked");
+      retryAt.current=performance.now()+1800;
       onActionRef.current({kind:"run",choices:replay});
       if(submitTimer.current)clearTimeout(submitTimer.current);
       submitTimer.current=setTimeout(()=>{
@@ -173,37 +223,37 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
           setSubmitting(false);setStatus("finished");
           setError("Still waiting for the server. You can lock your run again.");
         }
-      },4000);
+      },1800);
     }catch(e){
       setError(e instanceof Error?e.message:"The run could not be encoded. Try again.");
       setStatus("finished");
     }
-  },[clearControls,setStatus,storeAttempt]);
+  },[clearControls,setStatus,storeAttempt,data.replayPacking]);
   const pause=useCallback(()=>{
-    if(statusRef.current==="running"){clearControls();setStatus("paused");setDisplay({...runner.current});}
-    else if(statusRef.current==="paused"&&options.current.active){clearControls();setStatus("running");canvas.current?.focus({preventScroll:true});}
-  },[clearControls,setStatus]);
+    if(statusRef.current==="running"){clearControls();setStatus("paused");setDisplay({...runner.current});persistAttempt();}
+    else if(statusRef.current==="paused"&&options.current.active){setResumedNotice(false);clearControls();setStatus("running");canvas.current?.focus({preventScroll:true});}
+  },[clearControls,setStatus,persistAttempt]);
 
   useEffect(()=>{
     if(!active){
       clearControls();
       if(locked){setStatus("locked");setSubmitting(false);setError("");}
+      if(locked||!playing)try{clearHopResume(sessionStorage,resumeKey);}catch{/* optional */}
       if(submitTimer.current){clearTimeout(submitTimer.current);submitTimer.current=null;}
     }
-  },[active,locked,clearControls,setStatus]);
+  },[active,locked,playing,resumeKey,clearControls,setStatus]);
   useEffect(()=>{
-    if(active&&timeRemaining<=2&&timeRemaining>0&&!autoSent.current&&statusRef.current!=="locked"&&(runner.current.tick||best.current)){
-      autoSent.current=true;submitRun();
+    // Close to deadline, save the best run while allowing an unacknowledged
+    // send one bounded retry. A server-confirmed lock always cancels this.
+    if(!active||timeRemaining<=0||!(runner.current.tick||best.current))return;
+    if(timeRemaining<=4&&autoSends.current===0&&statusRef.current!=="locked"){
+      autoSends.current=1;submitRun();
+    }else if(timeRemaining<=2&&autoSends.current===1&&performance.now()>=retryAt.current){
+      autoSends.current=2;setStatus("finished");submitRun();
     }
-  },[active,timeRemaining,submitRun]);
+  },[active,timeRemaining,submitRun,setStatus]);
   useEffect(()=>()=>{if(submitTimer.current)clearTimeout(submitTimer.current);},[]);
-  useEffect(()=>{
-    const i=new Image();img.current=i;
-    const file=course.theme==="twilight"?"starfall.webp":course.theme==="daylight"?"windglass.webp":"sky.webp";
-    i.onerror=()=>{if(!i.src.endsWith("/sky.webp"))i.src="/arcade/cloudhop/sky.webp";};
-    i.src=`/arcade/cloudhop/${file}`;
-    return ()=>{i.onerror=null;img.current=null;};
-  },[course]);
+  useEffect(()=>prepareHopArt(course,skin,settings.reducedMotion),[course,skin,settings.reducedMotion]);
   useEffect(()=>{
     const handleKey=(e:KeyboardEvent,down:boolean)=>{
       if(!options.current.active)return;
@@ -225,22 +275,34 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       }
     };
     const kd=(e:KeyboardEvent)=>handleKey(e,true),ku=(e:KeyboardEvent)=>handleKey(e,false);
-    const clean=()=>{clearControls();if(statusRef.current==="running")setStatus("paused");};
+    const clean=()=>{clearControls();if(statusRef.current==="running"){setStatus("paused");setDisplay({...runner.current});persistAttempt();}};
     const vis=()=>{if(document.hidden)clean();};
     window.addEventListener("keydown",kd);window.addEventListener("keyup",ku);
     window.addEventListener("blur",clean);document.addEventListener("visibilitychange",vis);
     return ()=>{window.removeEventListener("keydown",kd);window.removeEventListener("keyup",ku);window.removeEventListener("blur",clean);document.removeEventListener("visibilitychange",vis);};
-  },[clearControls,pause,setStatus,startRun,submitRun,syncPressed]);
+  },[clearControls,pause,setStatus,startRun,submitRun,syncPressed,persistAttempt]);
+  const releasePointer=useCallback((id:number,canceled:boolean)=>{
+    const mask=pointers.current.get(id);
+    if(mask===undefined)return;
+    pointers.current.delete(id);touchPads.current.delete(id);
+    if(canceled)pendingActions.current&=~(mask&~sampleHeld());
+    syncPressed();
+  },[sampleHeld,syncPressed]);
   useEffect(()=>{
-    const release=(e:PointerEvent)=>{if(pointers.current.delete(e.pointerId))syncPressed();};
-    window.addEventListener("pointerup",release);window.addEventListener("pointercancel",release);
-    return()=>{window.removeEventListener("pointerup",release);window.removeEventListener("pointercancel",release);};
-  },[syncPressed]);
+    const release=(e:PointerEvent)=>releasePointer(e.pointerId,false);
+    const cancel=(e:PointerEvent)=>releasePointer(e.pointerId,true);
+    window.addEventListener("pointerup",release);window.addEventListener("pointercancel",cancel);
+    return()=>{window.removeEventListener("pointerup",release);window.removeEventListener("pointercancel",cancel);};
+  },[releasePointer]);
   useEffect(()=>{
     const el=canvas.current;if(!el)return;
-    const ctx=el.getContext("2d",{alpha:false});
+    const ctx=el.getContext("2d",{alpha:true,desynchronized:true});
     if(!ctx){setCanvasReady(false);return;}
     const viewport={width:960,height:540};
+    const mobilePointer=window.matchMedia?.("(pointer: coarse)")?.matches??false;
+    // DPR 2/3 on a tall phone burns fill rate on invisible detail. Keep the
+    // original 1080p scenery in a separate compositor layer; the transparent
+    // action canvas uses a bounded pixel budget and crisp vector sprites.
     let quality=1,forcePaint=true;
     const resize=()=>{
       const r=el.getBoundingClientRect();
@@ -251,14 +313,20 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       viewport.width=logicalH*aspect;viewport.height=logicalH;
       // Cap the backing buffer at ≥1080p on a wide display, and keep a
       // budget for mobile GPUs instead of blindly using a 3x DPR canvas.
-      const dpr=Math.max(.65,Math.min(window.devicePixelRatio||1,2,1920/r.width,1440/r.height)*quality);
+      const pixelBudget=mobilePointer?600000:2100000;
+      const dpr=Math.max(.65,Math.min(window.devicePixelRatio||1,mobilePointer?1.3:2,Math.sqrt(pixelBudget/(r.width*r.height)),1920/r.width,1440/r.height)*quality);
       el.width=Math.max(1,Math.round(r.width*dpr));el.height=Math.max(1,Math.round(r.height*dpr));
       ctx.setTransform(el.width/viewport.width,0,0,el.height/viewport.height,0,0);
+      if(runner.current.tick&&statusRef.current!=="running"){
+        camera.current=Math.max(0,Math.min(course.length-viewport.width,runner.current.x-viewport.width*.25));
+        cameraY.current=Math.max(-35,Math.min(200,runner.current.y-viewport.height*.72));
+      }
       forcePaint=true;
     };
     resize();const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(resize):null;observer?.observe(el);
-    window.addEventListener("resize",resize);
-    let handle=0,lastFrame=0,lastSim=performance.now(),acc=0,animationTick=0,lastPaint=0,frameNo=0,averageMs=16.7,lagCount=0;
+    const resizeWindow=()=>{if(pointers.current.size)clearControls();resize();};
+    window.addEventListener("resize",resizeWindow);
+    let handle=0,lastFrame=0,lastSim=performance.now(),acc=0,animationTick=0,lastPaint=0,averageMs=16.7,lagCount=0,fastCount=0,lastQualityChange=0;
     // Physics and input sampling are independent from the renderer's
     // presentation cadence. In particular a weak GPU, offscreen paint or
     // an expensive texture compositing frame should not change game time.
@@ -270,7 +338,7 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       // A modal may claim the keyboard during a run. Freeze rather than
       // reading inputs behind the modal; the multiplayer deadline continues.
       if(statusRef.current==="running"&&document.querySelector('[role="dialog"][aria-modal="true"]')){
-        clearControls();setStatus("paused");
+        clearControls();setStatus("paused");persistAttempt();
       }
       if(o.active&&statusRef.current==="running"&&!document.hidden){
         acc+=delta;
@@ -278,7 +346,7 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
         if(!editable(document.activeElement)&&o.settings.gamepadEnabled){
           try{const pad=gamepadInput();if(pad&(HOP_LEFT|HOP_RIGHT))input&=~(HOP_LEFT|HOP_RIGHT);input|=pad;}catch{/* gamepad unavailable */}
         }
-        if(input!==lastInput.current){lastInput.current=input;setPressed(input);}
+        paintPressed(input);
         while(acc>=1/HOP_HZ&&statusRef.current==="running"){
           acc-=1/HOP_HZ;
           // If released/repressed between frames, emit a release tick then
@@ -287,42 +355,46 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
           const tickInput=(input|pulses)&~repeat;
           pendingActions.current=repeat;
           masks.current.push(tickInput);
-          const beforeCp=runner.current.cp,beforeDeath=runner.current.deaths,beforeGems=runner.current.gems,beforeCombo=runner.current.combo;
+          const beforeCp=runner.current.cp,beforeDeath=runner.current.deaths,beforeGems=runner.current.gems,beforeCombo=runner.current.combo,beforeStars=runner.current.stars,beforeDash=runner.current.canDash;
           stepHop(course,runner.current,tickInput);
           if(ghostRunner.current&&oldGhost.current){
             const g=ghostRunner.current;
             const m=oldGhost.current.masks[g.tick];
             if(m!==undefined)stepHop(course,g,m);
           }
-          if(runner.current.vx)facing.current=runner.current.vx<0?-1:1;
+          facing.current=runner.current.dash?runner.current.dashDirection:runner.current.facing;
           // A fall must snap the camera to the saved checkpoint instead of
           // making it chase the player offscreen.
           if(runner.current.deaths!==beforeDeath){
             camera.current=Math.max(0,runner.current.x-viewport.width*.27);
             cameraY.current=Math.max(-35,Math.min(200,runner.current.y-viewport.height*.72));
+            renderPose.current={x:runner.current.x,y:runner.current.y};
           }
-          if(runner.current.cp!==beforeCp||runner.current.deaths!==beforeDeath)setDisplay({...runner.current});
+          if(runner.current.cp!==beforeCp||runner.current.deaths!==beforeDeath||runner.current.stars!==beforeStars||runner.current.canDash!==beforeDash)setDisplay({...runner.current});
           // Reuse existing mute-aware effects for meaningful milestones only.
           if(runner.current.gems!==beforeGems||(beforeCombo<3&&runner.current.combo>=3)){
             AudioManager.getInstance().playCorrectAnswer();setDisplay({...runner.current});
           }else if(runner.current.cp!==beforeCp)AudioManager.getInstance().playNotification();
           if(runner.current.finish||runner.current.tick>=MAX_HOP_TICKS)finishAttempt();
         }
-        if(now-lastHud.current>80){lastHud.current=now;setDisplay({...runner.current});}
+        if(now-lastHud.current>120){lastHud.current=now;setDisplay({...runner.current});}
       }else {acc=0;}
       // The pose is public local state, not trusted by the server.
       // It allows accessible tooling and browser QA to observe the actual
       // simulation independently of a slow rendering frame.
-      el.dataset.hopTelemetry=[runner.current.x,runner.current.y,runner.current.groundIndex,runner.current.tick,Number(runner.current.finish),runner.current.deaths,runner.current.coyote,runner.current.combo,runner.current.rewardPoints].join(",");
+      if(debugPose)el.dataset.hopTelemetry=[runner.current.x,runner.current.y,runner.current.groundIndex,runner.current.tick,Number(runner.current.finish),runner.current.deaths,runner.current.coyote,runner.current.combo,runner.current.rewardPoints].join(",");
     };
     const simTimer=window.setInterval(simulate,1000/HOP_HZ);
     const frame=(now:number)=>{
       const rawMs=lastFrame?Math.max(0,now-lastFrame):0;
-      const delta=Math.min(rawMs/1000,.25);lastFrame=now;frameNo++;
+      const delta=Math.min(rawMs/1000,.25);lastFrame=now;
       if(rawMs&&rawMs<1000)averageMs=averageMs*.88+rawMs*.12;
-      if(statusRef.current==="running"&&averageMs>52)lagCount++;else lagCount=0;
-      // Adapt drawing quality only; simulation/scoring stay unchanged.
-      if(lagCount>=12&&quality>0.7){quality=.7;resize();}
+      if(statusRef.current==="running"&&averageMs>28)lagCount++;else lagCount=0;
+      if(statusRef.current==="running"&&averageMs<19)fastCount++;else fastCount=0;
+      // Lower only the pixel cost, never deliberately throw away every
+      // second available frame on already-slow hardware.
+      if(lagCount>=10&&quality>.68&&now-lastQualityChange>650){quality=quality>.83?.82:.67;lastQualityChange=now;fastCount=0;lagCount=0;resize();}
+      else if(quality<1&&fastCount>=150&&now-lastQualityChange>3500){quality=quality<.8?.82:1;lastQualityChange=now;lagCount=0;resize();}
       const o=options.current;
       animationTick+=delta*HOP_HZ;
       const target=Math.max(0,Math.min(course.length-viewport.width,runner.current.x-viewport.width*.25+runner.current.vx*3));
@@ -330,17 +402,22 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       camera.current=o.settings.reducedMotion?target:camera.current+(target-camera.current)*Math.min(1,delta*12);
       cameraY.current=o.settings.reducedMotion?targetY:cameraY.current+(targetY-cameraY.current)*Math.min(1,delta*5);
       const running=statusRef.current==="running";
-      if(forcePaint||(running&&(quality===1||frameNo%2===0))||(!running&&now-lastPaint>90)) {
-        drawHop(ctx,course,runner.current,{image:img.current,viewport,camera:camera.current,cameraY:cameraY.current,
-          facing:facing.current,skin:o.skin,reducedMotion:o.settings.reducedMotion,
+      // Sub-tick interpolation is visual only. Smooth the 60Hz timer/RAF
+      // phase mismatch without delaying input recording or altering replay.
+      const s=runner.current,pose=renderPose.current;
+      const blend=o.settings.reducedMotion||!running?1:Math.min(1,delta*55);
+      pose.x+= (s.x-pose.x)*blend;pose.y+=(s.y-pose.y)*blend;
+      if(forcePaint||running||(!running&&now-lastPaint>120)) {
+        drawHop(ctx,course,s,{image:null,transparentSky:true,viewport,camera:camera.current,cameraY:cameraY.current,
+          facing:facing.current,skin:o.skin,reducedMotion:o.settings.reducedMotion,renderPose:pose,
           animTick:animationTick,ghost:o.showGhost&&statusRef.current==="running"?ghostRunner.current??undefined:undefined});
         lastPaint=now;forcePaint=false;
       }
       handle=requestAnimationFrame(frame);
     };
     handle=requestAnimationFrame(frame);
-    return()=>{cancelAnimationFrame(handle);window.clearInterval(simTimer);observer?.disconnect();window.removeEventListener("resize",resize);};
-  },[course,clearControls,finishAttempt,setStatus,sampleHeld]);
+    return()=>{cancelAnimationFrame(handle);window.clearInterval(simTimer);observer?.disconnect();window.removeEventListener("resize",resizeWindow);};
+  },[course,clearControls,finishAttempt,setStatus,sampleHeld,persistAttempt,paintPressed,debugPose]);
   const chooseSkin=(s:string)=>{
     if(statusRef.current==="running")return;
     setSkin(s);try{localStorage.setItem("bw.cloudhop.skin",s);}catch{/* optional preference */}
@@ -348,20 +425,25 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
   const pointerDown=(e:ReactPointerEvent<HTMLButtonElement>,mask:number)=>{
     if(!active||statusRef.current!=="running"||(e.pointerType==="mouse"&&e.button!==0))return;
     e.preventDefault();pointers.current.set(e.pointerId,mask);
+    if(mask&(HOP_LEFT|HOP_RIGHT)){
+      const pad=e.currentTarget.closest(".cloudhop-control-group");
+      if(pad)touchPads.current.set(e.pointerId,pad.getBoundingClientRect());
+    }
     pendingActions.current|=mask&(HOP_JUMP|HOP_DASH);
     try{e.currentTarget.setPointerCapture?.(e.pointerId);}catch{/* window release fallback */}
     syncPressed();
   };
   const pointerMove=(e:ReactPointerEvent<HTMLButtonElement>,mask:number)=>{
     if(!(mask&(HOP_LEFT|HOP_RIGHT))||!pointers.current.has(e.pointerId))return;
-    const pad=e.currentTarget.closest(".cloudhop-control-group");if(!pad)return;
-    const r=pad.getBoundingClientRect();
+    // Capture the rocker bounds once at pointerdown. Reading layout from
+    // every high-frequency pointermove would force synchronous style work.
+    const r=touchPads.current.get(e.pointerId);if(!r)return;
     const outside=e.clientY<r.top-34||e.clientY>r.bottom+34||e.clientX<r.left-34||e.clientX>r.right+34;
     const next=outside?0:e.clientX<r.left+r.width/2?HOP_LEFT:HOP_RIGHT;
     if(pointers.current.get(e.pointerId)!==next){pointers.current.set(e.pointerId,next);syncPressed();}
   };
-  const pointerUp=(e:ReactPointerEvent<HTMLButtonElement>)=>{
-    if(pointers.current.delete(e.pointerId))syncPressed();
+  const pointerUp=(e:ReactPointerEvent<HTMLButtonElement>,canceled=false)=>{
+    releasePointer(e.pointerId,canceled);
     try{if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}catch{/* already released */}
   };
   const touchStyle={
@@ -380,10 +462,11 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
   const mapMarks=useMemo(()=>checkpointPositions.map(p=>(p.x+36)/course.finishX*100),[course]);
   const makeButton=(c:typeof controls[number])=>{
     const Icon=iconFor[c.mask];
-    return <button key={c.mask} type="button" className={`cloudhop-control ${pressed&c.mask?"pressed":""}`}
+    return <button key={c.mask} type="button" className={`cloudhop-control ${lastInput.current&c.mask?"pressed":""} ${c.mask===HOP_DASH&&!display.canDash?"dash-spent":""}`}
+      ref={el=>{if(el)buttonRefs.current.set(c.mask,el);else buttonRefs.current.delete(c.mask);}}
       aria-label={c.label} title={`${c.label} (${formatArcadeKey(keyFor(c.action))})`}
-      disabled={!active||status!=="running"} onPointerDown={e=>pointerDown(e,c.mask)} onPointerMove={e=>pointerMove(e,c.mask)} onPointerUp={pointerUp}
-      onPointerCancel={pointerUp} onLostPointerCapture={pointerUp}>
+      disabled={!active||status!=="running"} onPointerDown={e=>pointerDown(e,c.mask)} onPointerMove={e=>pointerMove(e,c.mask)} onPointerUp={e=>pointerUp(e)}
+      onPointerCancel={e=>pointerUp(e,true)} onLostPointerCapture={e=>releasePointer(e.pointerId,true)}>
       <Icon size={24} strokeWidth={2.5}/><span>{c.label==="Move left"?"Left":c.label==="Move right"?"Right":c.label}</span>
     </button>;
   };
@@ -400,12 +483,14 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       </div>
     </div>
     <div className="cloudhop-arena">
-      <canvas ref={canvas} data-hop-platforms={JSON.stringify(course.platforms)} className="cloudhop-canvas" aria-label="Sky platforming arena: jump across islands, collect gold coins and optional sky gems; cross the checkpoint flags" tabIndex={0} />
+      <img className="cloudhop-backdrop" src={`/arcade/cloudhop/${backgroundFile}`} alt="" aria-hidden="true" decoding="async" onError={e=>{if(!e.currentTarget.src.endsWith("/sky.webp"))e.currentTarget.src="/arcade/cloudhop/sky.webp";}}/>
+      <canvas ref={canvas} data-hop-platforms={serializedPlatforms} className="cloudhop-canvas" aria-label="Sky platforming arena: jump across islands, collect gold coins and optional sky gems; cross the checkpoint flags" tabIndex={0} />
       <div className="cloudhop-hud">
         <div className="cloudhop-hud-pill coins"><Coins size={16} color="#ffdd73"/><span>{starCount(display.stars)-display.gems}/{coinTotal}</span></div>
         <div className="cloudhop-hud-pill gems"><Gem size={16} color="#8dfff1"/><span>{display.gems}/{gemTotal}</span></div>
         <div className="cloudhop-hud-pill"><Flag size={15} color="#efc48e"/><span>{display.checkpointCount}/3</span></div>
-        <div className="cloudhop-hud-pill"><Zap size={15} color="#a5ecde"/><span>{display.canDash?"Ready":"Used"}</span></div>
+        <div className="cloudhop-hud-pill dash-state" aria-label={display.canDash?"Dash ready":"Dash used"}><Zap size={15} color={display.canDash?"#a5ecde":"#9fb2b9"}/><span>{display.canDash?"Ready":"Used"}</span></div>
+        <div className="cloudhop-hud-pill live-points" aria-label={`Current run preview: ${hopPoints(display)} points`}><Trophy size={14}/><span>{hopPoints(display)}</span></div>
         <div className="cloudhop-hud-pill clock"><span>{clock(display.tick)}</span></div>
       </div>
       <div className="cloudhop-prog" aria-label={`Course progress ${localProgress}%`}>
@@ -414,19 +499,21 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
         <span className="cloudhop-track-end"><Star size={13} fill="#ffdf8a"/></span>
       </div>
       {playing&&status==="running"&&display.combo>=3&&<div className="cloudhop-chain">CHAIN <b>×{display.combo}</b> <span>+bonus</span></div>}
+      {active&&status==="running"&&timeRemaining<=8&&<div className="cloudhop-deadline-warning" role="status">{timeRemaining>4?`Best run auto-locks in ${timeRemaining-4}s`:"Saving your best run…"}</div>}
       {(!canvasReady||!playing||status!=="running")&&<div className="cloudhop-overlay">
         <div className="cloudhop-overlay-card">
           {!canvasReady?<><h3>Graphics unavailable</h3><p>Your browser could not initialize the canvas. Try a modern browser with graphics enabled.</p></>:
           !playing?<><span className="cloudhop-overline">Flight report</span><h3>{state.phase==="done"?"Tour complete":display.finish?"Beautiful landing!":"Course closed"}</h3><p>Scroll below for the crew’s server-verified results.</p></>:
           !member?<><span className="cloudhop-overline">Spectating</span><h3>Watching the crew</h3><p>Runners submit verified performances when the race ends.</p></>:
           status==="locked"?<><Check className="cloudhop-overlay-icon" size={27}/><h3>{submitting&&!locked?"Verifying your run…":"Run locked!"}</h3><p>{data.myRun?data.myRun.points+" points • "+(data.myRun.finished?"Summit reached":"Checkpoint score"):"Waiting for the crew to lock in."}</p></>:
-          status==="paused"?<><span className="cloudhop-overline">Take a breath</span><h3>Run paused</h3><p>The room timer continues. Resume whenever you’re ready.</p><div className="cloudhop-overlay-actions"><button className="cloudhop-action primary" onClick={pause}><Play size={16} fill="currentColor"/> Resume run</button>
+          status==="paused"?<><span className="cloudhop-overline">Take a breath</span><h3>Run paused</h3><p>{resumedNotice?"Your run was safely recovered. ":""}The room timer continues. Resume whenever you’re ready.</p><div className="cloudhop-overlay-actions"><button className="cloudhop-action primary" onClick={pause}><Play size={16} fill="currentColor"/> Resume run</button>
           <button className="cloudhop-action secondary" disabled={!canSubmit} onClick={submitRun}><Flag size={15}/> Lock best run</button></div></>:
           status==="finished"?<><span className="cloudhop-overline">{display.finish?"Summit reached":"Time expired"}</span><h3>{display.finish?"What a hop!":"Nice try, explorer."}</h3><p>{clock(display.tick)} · {starCount(display.stars)-display.gems} coins · {display.gems} gems · {shownScore} preview pts</p>
+          {maybeBest&&hopPoints(maybeBest)>shownScore&&<small>Your earlier {hopPoints(maybeBest)}-point best is saved and will be locked instead.</small>}
           <div className="cloudhop-overlay-actions"><button className="cloudhop-action primary" disabled={!canSubmit} onClick={submitRun}><Flag size={15}/> Lock best run</button><button className="cloudhop-action secondary" onClick={startRun}><RotateCcw size={15}/> Retry</button></div></>:
           <><span className="cloudhop-overline">Today's route</span><h3>Chase the sun.</h3><p>Race along the gold coin trail. Hold jump for high gem shelves; earn chain bonuses. Flags save your progress.</p>
           <button className="cloudhop-action primary" onClick={startRun} disabled={!active}><Play size={17} fill="currentColor"/> Start run</button>
-          <small>Easy lower lane · Optional high rewards · Retry before the room timer ends</small></>}
+          <small>Easy lower lane · Optional high rewards · Best run locks near the deadline</small></>}
         </div>
       </div>}
       {active&&status==="running"&&<button className="cloudhop-pause" aria-label="Pause run" onClick={pause}><Pause size={17}/></button>}
@@ -437,7 +524,7 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
         <div className="cloudhop-control-hints"><Keyboard size={15}/><span>Move {formatArcadeKey(keyFor("moveLeft"))}/{formatArcadeKey(keyFor("moveRight"))} · Jump {formatArcadeKey(keyFor("jump"))} · Dash {formatArcadeKey(keyFor("dash"))}</span>
           {settings.gamepadEnabled&&<small><Gamepad2 size={14}/> Gamepad: stick · A jump · B dash</small>}
         </div>
-        <button className="cloudhop-quick-lock" type="button" disabled={!canSubmit} onClick={submitRun} aria-label="Lock current run"><Flag size={15}/><span>Lock</span></button>
+        <button className="cloudhop-quick-lock" type="button" disabled={!canSubmit} onClick={pause} aria-label="Review current run"><Flag size={15}/><span>Finish</span></button>
         <div className="cloudhop-control-group">{controls.slice(2).map(makeButton)}</div>
       </div>
       <div className="cloudhop-summary">
@@ -480,7 +567,7 @@ export default function CloudhopCrew(props:PartyModeProps) {
   // Each course arrives from the authoritative room snapshot. Round keying
   // clears the previous run; ordinary snapshot updates do not interrupt it.
   if(!data.course?.platforms?.length)return <section className="bw-party-stage" aria-label="Cloudhop Crew"><p>Waiting for the sky course…</p></section>;
-  return <CloudhopRace key={props.state.round+":"+data.course.name} {...props} data={data}/>;
+  return <CloudhopRace key={props.username+":"+(data.resumeKey??props.state.round+":"+JSON.stringify(data.course))} {...props} data={data}/>;
 }
 // Optional named export for the existing party-mode lazy loader.
 export { CloudhopCrew };

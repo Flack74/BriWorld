@@ -217,3 +217,26 @@
  .couture-showcase .couture-meter{min-height:64px}
  .couture-results{max-height:clamp(160px,46dvh,440px);overflow:auto;overscroll-behavior:contain}
 }
+
+/* In a head-to-head match both stylists have transparent judging goals rather
+   than the mathematically forced mutual vote. Keep the full score in sight. */
+.couture-duel-brief{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:100%}
+.couture-duel-brief>span{display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px;border:1px solid #d9bf8e;border-radius:6px;background:#f8e6c6;color:#775222}
+.couture-duel-brief>span.met{background:#dce8c8;border-color:#a6c28b;color:#47613d}
+.couture-duel-brief>span svg{flex:none}
+.couture-duel-brief>span strong,.couture-duel-brief>span small{display:block;font-size:11px;line-height:1.2}
+.couture-duel-brief>span small{font-weight:500;margin-top:2px}
+.couture-item-tags .accent-tag{background:#f1deb2;color:#775222;font-weight:800}
+@media(max-width:480px){.couture-duel-brief>span{padding:4px;gap:4px}.couture-duel-brief>span strong,.couture-duel-brief>span small{font-size:10px}}
+.couture-stage-top{z-index:2}
+.couture-preview-toggle{margin-left:auto;min-width:44px;min-height:44px;border:1px solid #e6bd9270;background:#4d314dd6;color:#fff1d8;border-radius:8px;font-size:12px;font-weight:800;text-shadow:none;touch-action:manipulation}
+.couture-preview-toggle[aria-pressed=true]{background:#9b5470}
+.couture-remaining{font-size:11px;line-height:1.25;color:#825e70;margin:-3px 0 7px;overflow-wrap:anywhere}
+/* Keep controls in view while the landscape player scrolls to lower
+   wardrobe rows. Do not cap the whole panel: the brief may wrap at 640px. */
+@media (orientation:landscape) and (max-height:650px) and (min-width:600px){
+ .bw-arena.is-arcade.is-landscape .couture-tabs{position:sticky;top:0;z-index:4;flex-shrink:0}
+ .bw-arena.is-arcade.is-landscape .couture-footer{position:sticky;top:calc(max(44px,44px * var(--couture-touch-scale,1)) + 10px);z-index:3;background:var(--cc-paper);box-shadow:0 5px 8px #fff6e9ee;padding:3px 0 6px}
+ .bw-arena.is-arcade.is-landscape .couture-category-nav button{min-height:33px}
+ .bw-arena.is-arcade.is-landscape .couture-brief .couture-overline{font-size:9px}
+}

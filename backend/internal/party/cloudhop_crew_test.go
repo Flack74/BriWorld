@@ -352,3 +352,234 @@ func TestCloudhopStrategyRaces(t *testing.T) {
 		}
 	}
 }
+
+func hopPackForTest(masks []int) []string {
+	encoded := []byte{'~', hopAlphabet[len(masks)/64], hopAlphabet[len(masks)%64]}
+	for i := 0; i < len(masks); i += 3 {
+		block := masks[i] * 256
+		if i+1 < len(masks) {
+			block += masks[i+1] * 16
+		}
+		if i+2 < len(masks) {
+			block += masks[i+2]
+		}
+		encoded = append(encoded, hopAlphabet[block/64], hopAlphabet[block%64])
+	}
+	parts := []string{}
+	for len(encoded) > 0 {
+		n := 160
+		if len(encoded) < n {
+			n = len(encoded)
+		}
+		parts = append(parts, string(encoded[:n]))
+		encoded = encoded[n:]
+	}
+	return parts
+}
+
+func TestCloudhopPackedReplayParityAndAdversarial(t *testing.T) {
+	c := hopCourseFor(123, 3)
+	for _, length := range []int{1, 2, 3, 4, 5, 63, 64, 65, 959, 960, 961, 1798, 1799, 1800} {
+		masks := make([]int, length)
+		got := hopStart(c)
+		for i := range masks {
+			masks[i] = (i*7 + (i / 19)) % 16
+			hopStep(c, &got, masks[i])
+		}
+		packed := hopPackForTest(masks)
+		if len(packed) > 8 {
+			t.Fatalf("packed replay too large: %d", len(packed))
+		}
+		parsed, ticks, err := hopParseReplay(packed)
+		if err != nil || ticks != length {
+			t.Fatalf("length %d rejected: %v", length, err)
+		}
+		replayed, err := hopSimReplay(c, parsed)
+		if err != nil || !reflect.DeepEqual(replayed, got) {
+			t.Fatalf("packed does not replay actual input length=%d: %v", length, err)
+		}
+		k := 0
+		for _, run := range parsed {
+			for j := 0; j < run.frames; j++ {
+				if run.mask != masks[k] {
+					t.Fatalf("mask mismatch at %d", k)
+				}
+				k++
+			}
+		}
+	}
+	for _, bad := range [][]string{{"~AA"}, {"~ABAA", "A"}, {"~ABAQ"}, {"~?BAA"}, {"~AB?A"}, {"~__AA"}, {"~ABAA", "~"}, {strings.Repeat("A", 161)}, {"~ABAA", ""}} {
+		if _, _, err := hopParseReplay(bad); err == nil {
+			t.Fatalf("accepted malformed packed replay %q", bad)
+		}
+	}
+	raw, _ := NewCloudhopCrew([]string{"a"}, 123)
+	e := raw.(*cloudhopCrew)
+	frantic := make([]int, 1800)
+	for i := range frantic {
+		frantic[i] = i % 16
+	}
+	packed := hopPackForTest(frantic)
+	if got := e.Snapshot("a").Data["replayPacking"]; got != 1 {
+		t.Fatal("new wire capability not advertised")
+	}
+	if err := e.Act("a", Action{Kind: "run", Choices: packed}); err == nil || !strings.Contains(err.Error(), "longer") {
+		t.Fatalf("accepted future packed replay: %v", err)
+	}
+	e.started = time.Now().Add(-31 * time.Second)
+	if err := e.Act("a", Action{Kind: "run", Choices: packed}); err != nil {
+		t.Fatalf("legitimate maximum-tick attempt rejected: %v", err)
+	}
+	if err := e.Act("a", Action{Kind: "run", Choices: packed}); err == nil {
+		t.Fatal("duplicate packed run accepted")
+	}
+}
+
+// Exercise complete multiplayer engine tournaments, not just math on one
+// runner. Eight admitted competitors pursue different real input strategies;
+// timeout abstention, repeated ties, early submit rejection, scores and
+// private results must remain correct across all three rounds.
+func TestCloudhopTwelveEightPlayerTournaments(t *testing.T) {
+	players := []string{"speed", "careful", "gem", "recovery", "late", "tie", "frantic", "away"}
+	for seed := int64(700); seed < 712; seed++ {
+		raw, err := NewCloudhopCrew(players, seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := raw.(*cloudhopCrew)
+		totals := map[string]int{}
+		firstKey := e.Snapshot("speed").Data["resumeKey"]
+		for round := 1; round <= 3; round++ {
+			c := e.courses[round-1]
+			results := map[string]hopRunner{}
+			logs := map[string][]string{}
+			fast, fastLog := hopAutoCourse(c)
+			results["speed"] = fast
+			results["tie"] = fast
+			logs["speed"] = fastLog
+			logs["tie"] = fastLog
+			for i, p := range []string{"careful", "gem", "recovery", "late", "frantic"} {
+				s := hopStart(c)
+				var masks []int
+				claimed := map[int]bool{}
+				for !s.finish && s.tick < hopMaxTicks {
+					mask := hopRight
+					// Deliberate gap miss, late idle start, full frantic input respectively.
+					if i == 4 {
+						mask = (s.tick*7 + s.tick/19) % 16
+					} else if i == 3 && s.tick < 180 {
+						mask = 0
+					} else if i == 2 && s.deaths == 0 {
+						mask = hopRight
+					} else if s.ground && s.groundIndex >= 0 && s.groundIndex < len(c.Platforms)-1 {
+						ground := c.Platforms[s.groundIndex]
+						if i == 1 {
+							for j, a := range c.Stars {
+								if a.Kind != "gem" || claimed[j] {
+									continue
+								}
+								shelf := c.Platforms[a.Anchor-1]
+								if ground.Y == shelf.Y+117 && s.x >= shelf.X+8 && s.x < shelf.X+shelf.Width-8 {
+									claimed[j] = true
+									for k := 0; k < 26 && s.tick < hopMaxTicks; k++ {
+										hopStep(c, &s, hopJump)
+										masks = append(masks, hopJump)
+									}
+									break
+								}
+							}
+						}
+						if s.ground && s.groundIndex >= 0 && s.groundIndex < len(c.Platforms)-1 {
+							ground = c.Platforms[s.groundIndex]
+							lead := 24
+							if i == 0 {
+								lead = 46
+							}
+							if s.x >= hopPlatformX(ground, s.tick)+ground.Width-lead {
+								mask |= hopJump
+							}
+						}
+					}
+					if s.finish || s.tick >= hopMaxTicks {
+						break
+					}
+					hopStep(c, &s, mask)
+					masks = append(masks, mask)
+				}
+				if i != 4 && !s.finish {
+					t.Fatalf("seed %d leg %d strategy %s did not finish", seed, round, p)
+				}
+				if i == 1 && s.gems < 1 {
+					t.Fatalf("seed %d leg %d gem strategy no gem", seed, round)
+				}
+				if i == 2 && s.deaths == 0 {
+					t.Fatalf("seed %d leg %d recovery untested", seed, round)
+				}
+				results[p] = s
+				logs[p] = hopPackForTest(masks)
+			}
+			if e.Act("speed", Action{Kind: "run", Choices: fastLog}) == nil {
+				t.Fatal("future log accepted")
+			}
+			e.started = time.Now().Add(-74 * time.Second)
+			// Submit in reverse order to prove no first-arrival score bias.
+			for i := len(players) - 2; i >= 0; i-- {
+				p := players[i]
+				if err := e.Act(p, Action{Kind: "run", Choices: logs[p]}); err != nil {
+					t.Fatalf("seed %d leg %d %s: %v", seed, round, p, err)
+				}
+				if got := e.Snapshot(p).Data["myRun"].(hopResult); got.Points != hopScore(results[p]) || got.Ticks != results[p].tick {
+					t.Fatal("verified result mismatch")
+				}
+				if _, ok := e.Snapshot("away").Data["myRun"]; ok {
+					t.Fatal("opponent private replay result leaked")
+				}
+				totals[p] += hopScore(results[p])
+			}
+			if e.Ready() {
+				t.Fatal("absent opponent prematurely closes race")
+			}
+			if e.runs["speed"].Points != e.runs["tie"].Points || e.runs["speed"].Ticks != e.runs["tie"].Ticks {
+				t.Fatal("identical performance not tied")
+			}
+			e.Advance()
+			if len(e.results) != 8 || !e.results[7].Abstained {
+				t.Fatal("timeout missing absentee")
+			}
+			for _, p := range players {
+				if e.scores[p] != totals[p] {
+					t.Fatal("total score mismatch")
+				}
+			}
+			e.Advance()
+			if round < 3 && e.Snapshot("speed").Data["resumeKey"] == firstKey {
+				t.Fatal("resume key reused in next round")
+			}
+		}
+		if e.phase != "done" || e.scores["speed"] != e.scores["tie"] {
+			t.Fatal("tournament final mismatch")
+		}
+		other, _ := NewCloudhopCrew(players, seed+99999)
+		if other.Snapshot("speed").Data["resumeKey"] == firstKey {
+			t.Fatal("resume ID collision across rooms")
+		}
+	}
+}
+
+// Maximum-size legitimate input verification: low-end Render CPU receives a
+// bounded 1800-tick replay, not a realtime flood of position events.
+func BenchmarkCloudhopPackedReplayMaxTicks(b *testing.B) {
+	c := hopCourseFor(704, 3)
+	masks := make([]int, hopMaxTicks)
+	for i := range masks {
+		masks[i] = i % 16
+	}
+	packed := hopPackForTest(masks)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := hopReplay(c, packed); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

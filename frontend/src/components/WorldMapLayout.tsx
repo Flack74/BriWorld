@@ -21,7 +21,7 @@ interface WorldMapLayoutProps {
   lastPaintEvent?: { player: string; country: string } | null;
   onLeave: () => void;
   onSubmitAnswer: (guess: string) => void;
-  onSendMessage: (message: string) => void;
+  onSendMessage: (message: string) => boolean|void;
 }
 
 export function WorldMapLayout({roomCode,roomType,totalCountriesFound,timeRemaining,canSubmit=true,guessedCountries,userColor,paintedCountries,playerColors,players,chatMessages,lastPaintEvent,onLeave,onSubmitAnswer,onSendMessage}:WorldMapLayoutProps) {

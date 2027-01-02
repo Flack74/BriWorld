@@ -12,7 +12,14 @@ export QA_OUT="${QA_OUT:-$WORK/evidence}"
 mkdir -p "$QA_OUT"
 echo "QA evidence: $QA_OUT"
 PGPID="" BE="" FE=""
-trap 'for pid in "$FE" "$BE" "$PGPID"; do [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; done; wait 2>/dev/null || true' EXIT
+cleanup() {
+  for pid in "$FE" "$BE" "$PGPID"; do [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+  # Keep screenshots/reports, but remove only the runner-owned disposable
+  # database, production bundle and binary so repeated tests do not fill disk.
+  rm -rf -- "$WORK/db" "$WORK/dist" "$WORK/backend"
+}
+trap cleanup EXIT
 "$PGBIN/initdb" --pgdata="$WORK/db" --username=arcadeqa --auth=trust --locale=C --encoding=UTF8 >"$QA_OUT/pg-init.log" 2>&1
 printf "\nunix_socket_directories = ''\nlisten_addresses = '127.0.0.1'\nshared_buffers = 24MB\n" >> "$WORK/db/postgresql.conf"
 "$PGBIN/postgres" -D "$WORK/db" -p 55432 >"$QA_OUT/postgres.log" 2>&1 & PGPID=$!

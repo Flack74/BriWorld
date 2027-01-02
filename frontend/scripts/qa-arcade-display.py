@@ -9,6 +9,9 @@ P=Path(__file__).parent
 spec=importlib.util.spec_from_file_location("qa",P/"qa-arcade.py");qa=importlib.util.module_from_spec(spec);spec.loader.exec_module(qa)
 OUT=Path(os.environ.get("QA_OUT","/tmp/bri-display-qa"));OUT.mkdir(parents=True,exist_ok=True)
 MODES=sys.argv[1:] or list(qa.MODES)
+# Reuse signed test identities across disposable rooms. Creating a fresh
+# identity for every peer/mode would correctly trigger the guest IP limiter.
+PEER_SESSIONS={}
 def settled(page,w,h):
  page.set_viewport_size({"width":w,"height":h})
  page.wait_for_function("""([w,h])=>{const a=document.querySelector('.bw-arena');if(!a)return false;const r=a.getBoundingClientRect();return Math.abs(r.width-w)<2&&Math.abs(r.height-h)<2}""",arg=[w,h],timeout=7000)
@@ -25,6 +28,9 @@ def launch_mobile_room(browser,mode,title,n,report):
  qa.setname(ctx,"DisplayQA-"+mode[:5]+"-"+secrets.token_hex(3))
  page=ctx.new_page();peers=[]
  page.on("pageerror",lambda e:report["page_errors"].append(str(e)))
+ # Record parameter names only, never socket credentials or ticket values.
+ report["socket_query_keys"]=[]
+ page.on("websocket",lambda ws:report["socket_query_keys"].append(sorted(urllib.parse.parse_qs(urllib.parse.urlsplit(ws.url).query))))
  page.on("dialog",lambda d:(report["dialogs"].append(d.message),d.dismiss()))
  try:
   page.goto(qa.BASE+"/lobby?mode="+mode,wait_until="domcontentloaded")
@@ -37,9 +43,12 @@ def launch_mobile_room(browser,mode,title,n,report):
   report["room"]=code
   backend=os.environ.get("QA_BACKEND_URL","http://localhost:8085")
   for i in range(n-1):
-   name="DisplayPeer"+secrets.token_hex(4)
-   req=urllib.request.Request(backend+"/api/v2/ws/guest-session",data=json.dumps({"username":name}).encode(),headers={"Content-Type":"application/json","Origin":qa.BASE})
-   with urllib.request.urlopen(req,timeout=8) as reply:token=json.load(reply)["token"]
+   if i not in PEER_SESSIONS:
+    name="DisplayPeer"+secrets.token_hex(4)
+    req=urllib.request.Request(backend+"/api/v2/ws/guest-session",data=json.dumps({"username":name}).encode(),headers={"Content-Type":"application/json","Origin":qa.BASE})
+    with urllib.request.urlopen(req,timeout=8) as reply:token=json.load(reply)["token"]
+    PEER_SESSIONS[i]=(name,token)
+   name,token=PEER_SESSIONS[i]
    url=backend.replace("http","ws",1)+"/ws?"+urllib.parse.urlencode({"room":code,"username":name,"session":secrets.token_hex(12),"mode":mode,"type":"PRIVATE","rounds":4,"timeout":30,"guest_token":token,"join_existing":"true"})
    peer=connect(url,origin=qa.BASE,open_timeout=8,close_timeout=1,max_queue=256);peers.append(peer)
    for k in range(20):
@@ -95,6 +104,7 @@ with sync_playwright() as p:
    cdp.send("Emulation.clearDeviceMetricsOverride")
    mobile.wait_for_timeout(150)
    settled(mobile,320,640);report["checks"].append({"narrow":shape(mobile,320,640)})
+   settled(mobile,320,568);report["checks"].append({"short_phone":shape(mobile,320,568)})
    settled(mobile,640,360);report["checks"].append({"small_landscape":shape(mobile,640,360)})
    settled(mobile,390,844);mobile.screenshot(path=str(OUT/f"{mode.lower()}-portrait.png"))
    if mode=="SNAPSHOT_SWITCH":
@@ -105,6 +115,7 @@ with sync_playwright() as p:
     assert not mobile.evaluate("!!document.fullscreenElement"),"Browser reported native fullscreen during unsupported-feature test"
     assert "Focus mode" in mobile.locator(".bw-display-notice").inner_text(),"Focus fallback notice absent"
     mobile.get_by_role("button",name="Exit fullscreen").tap()
+   assert report["socket_query_keys"] and all("ticket" in keys and "token" not in keys and "guest_token" not in keys for keys in report["socket_query_keys"]),"Browser socket did not use scoped one-time tickets"
    report["ok"]=not report["page_errors"] and not report["layout_errors"]
   except Exception as e:
    report["ok"]=False;report["error"]=str(e)

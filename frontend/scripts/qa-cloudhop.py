@@ -143,6 +143,14 @@ def _run(page,mobile,evidence_dir=None,round_no=1,capture_running=False):
                 const qa={frames:[],timer:null};
                 window.__cloudhopQACapture=qa;
                 qa.timer=setInterval(()=>{
+                  // Action canvas is transparent in the optimized renderer.
+                  // Reproduce the displayed static compositor backdrop.
+                  const bg=target.parentElement?.querySelector('.cloudhop-backdrop');
+                  if(bg?.complete&&bg.naturalWidth){
+                    const ratio=Math.max(frame.width/bg.naturalWidth,frame.height/bg.naturalHeight);
+                    const sw=frame.width/ratio,sh=frame.height/ratio;
+                    ctx.drawImage(bg,(bg.naturalWidth-sw)/2,(bg.naturalHeight-sh)/2,sw,sh,0,0,frame.width,frame.height);
+                  }else{ctx.fillStyle='#92b4c7';ctx.fillRect(0,0,frame.width,frame.height);}
                   ctx.drawImage(target,0,0,frame.width,frame.height);
                   qa.frames.push(frame.toDataURL('image/jpeg',.78));
                   if(qa.frames.length>=20)clearInterval(qa.timer);

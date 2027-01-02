@@ -64,3 +64,40 @@
 }
 @media(max-width:360px){.rs-wave-brief{display:grid;gap:.13rem}.rs-wave-brief span{font-size:.67rem}}
 .rs-stage[data-portions="3"] .rs-plate-inner{padding-inline:8%}
+.rs-call-all{margin-top:.4rem;display:flex;gap:.35rem;align-items:center;justify-content:center;min-height:44px;padding:.3rem .5rem;border-radius:.45rem;border:1px solid #caa46890;background:#edd39923;color:hsl(var(--foreground));font-size:.72rem!important;font-weight:750!important}.rs-call-all:not(:disabled):hover{background:#edd39940}.rs-call-chip[data-covered=true]{border:1px solid #8ac3a07a;background:#8ac3a010}.rs-call-chip[data-covered=true]>svg:last-of-type{width:.8rem;color:#8ac3a0}.rs-route-picker button[data-covered=true]{border-color:#c7a666;color:hsl(var(--muted-foreground))}.rs-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.rs-plate-check{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;min-height:2rem;font-size:.78rem;font-weight:650;color:hsl(var(--muted-foreground));padding:.35rem .45rem;border-radius:.45rem;border:1px solid hsl(var(--border));background:hsl(var(--background));overflow-wrap:anywhere}.rs-plate-check[data-exact=true]{color:#376c49;border-color:#8ac3a078;background:#8ac3a010}.dark .rs-plate-check[data-exact=true]{color:#acd8ba}
+@media(max-width:640px){.rs-call-all{min-height:36px;width:max-content;font-size:.68rem!important;margin-top:.2rem}.rs-plate-check{font-size:.72rem}.rs-pantry .rs-primary{position:sticky;bottom:0;z-index:2;box-shadow:0 3px 8px #120e1c88}}
+@media(pointer:coarse){.rs-call-all{min-height:44px}}
+/* Short phone landscape: use the extra width for the active counter, not
+   a full-width hero above the controls. Left column is the guest brief;
+   right begins immediately with the actual pantry or plate actions. */
+@media(orientation:landscape) and (max-height:620px) and (min-width:600px){
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]){grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);grid-template-rows:min-content min-content min-content auto;align-items:start;gap:.4rem .55rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-scene{grid-column:1;grid-row:1;height:5.2rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-flow{grid-column:1;grid-row:2;gap:.2rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-flow>div{font-size:.65rem;padding:.25rem .3rem;gap:.2rem;white-space:nowrap}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-flow>div>span{padding:.08rem .25rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-wave-brief{grid-column:1;grid-row:3;padding:.3rem .45rem;display:grid;gap:.1rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-ticket{grid-column:1;grid-row:4;display:grid;gap:.3rem;padding:.45rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-prep{grid-column:2;grid-row:1/5;grid-template-columns:1fr;align-self:start;gap:.35rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"])>.rs-prep .rs-panel{padding:.5rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-stage-note strong{font-size:1.02rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-stage-note{top:.32rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-crew{height:63%;gap:.3rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-station{width:min(16%,3.5rem)}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-chef{max-height:2.4rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-recipe{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem}
+ .rs-stage[data-portions="3"]:is([data-stage="dispatch"],[data-stage="plate"]) .rs-recipe{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-recipe-item{min-width:0;grid-template-columns:1.2rem minmax(0,1fr);padding:.22rem .28rem;gap:.2rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-recipe-item>svg{width:1.2rem;height:1.2rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-recipe-item strong{font-size:.69rem;line-height:1.1}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-recipe-item button{grid-column:1/-1;min-height:44px}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-ticket h3{font-size:1rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-ticket p{font-size:.72rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-plate-panel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);align-items:center;gap:.3rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-plate-panel .rs-plate{grid-column:2;grid-row:1/3;min-height:4.6rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-plate-inner{max-width:8rem}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-plate-caption{text-align:left;font-size:.7rem;grid-column:1;margin:0}
+ .rs-stage:is([data-stage="dispatch"],[data-stage="plate"]) .rs-plate-check{font-size:.71rem}
+ .rs-pantry .rs-primary{position:sticky;bottom:0;z-index:2;margin-bottom:.2rem;box-shadow:0 2px 7px #120e1c66}
+}
