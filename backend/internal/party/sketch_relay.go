@@ -96,8 +96,10 @@ func NewSketchRelay(players []string, seed int64) (Engine, error) {
 		}
 		s.member[player], s.scores[player] = i, 0
 	}
-	s.prompts = append([]string(nil), sketchPrompts...)
-	s.rng.Shuffle(len(s.prompts), func(i, j int) { s.prompts[i], s.prompts[j] = s.prompts[j], s.prompts[i] })
+	s.prompts = selectSketchPrompts(s.rng, sketchRounds*len(s.players))
+	if len(s.prompts) != sketchRounds*len(s.players) {
+		return nil, errors.New("Insufficient unique sketch prompts")
+	}
 	s.beginRound()
 	return s, nil
 }

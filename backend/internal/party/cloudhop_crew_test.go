@@ -192,3 +192,163 @@ func BenchmarkCloudhopMaxDurationReplay(b *testing.B) {
 		}
 	}
 }
+
+func TestCloudhopOptionalGemsAndFerries(t *testing.T) {
+	for seed := int64(0); seed < 30; seed++ {
+		for round := 1; round <= 3; round++ {
+			c := hopCourseFor(seed, round)
+			if len(c.Stars) != 28 || len(c.Routes) != 3 {
+				t.Fatalf("seed %d invalid reward or route count", seed)
+			}
+			for _, gem := range c.Stars {
+				if gem.Kind != "gem" {
+					continue
+				}
+				shelf := c.Platforms[gem.Anchor-1]
+				found := -1
+				for i, p := range c.Platforms {
+					if p.Y == shelf.Y+117 && shelf.X >= p.X && shelf.X+shelf.Width <= p.X+p.Width {
+						found = i
+						break
+					}
+				}
+				if found < 0 {
+					t.Fatalf("unreachable gem seed %d, round %d", seed, round)
+				}
+				s := hopStart(c)
+				s.x = gem.X
+				s.y = c.Platforms[found].Y
+				s.groundIndex = found
+				for i := 0; i < 42; i++ {
+					hopStep(c, &s, hopJump)
+				}
+				if s.gems != 1 || s.rewardPoints < 18 {
+					t.Fatalf("held jump failed shelf seed %d round %d: %#v", seed, round, s)
+				}
+				if shelf.Drift > 0 {
+					s = hopStart(c)
+					s.groundIndex = gem.Anchor - 1
+					s.x = hopPlatformX(shelf, 0) + shelf.Width/2
+					s.y = shelf.Y
+					start := s.x - hopPlatformX(shelf, 0)
+					for i := 0; i < 20; i++ {
+						hopStep(c, &s, 0)
+					}
+					if !s.ground || s.x-hopPlatformX(shelf, s.tick) != start {
+						t.Fatal("moving shelf failed to carry stationary player")
+					}
+				}
+			}
+		}
+	}
+}
+func TestCloudhopRewardsAndVariation(t *testing.T) {
+	seen := map[string]bool{}
+	for seed := int64(0); seed < 100; seed++ {
+		c := hopCourseFor(seed, 1)
+		seen[strings.Join(c.Routes, ",")] = true
+		s := hopStart(c)
+		for !s.finish && s.tick < hopMaxTicks {
+			mask := hopRight
+			if s.ground && s.groundIndex >= 0 && s.groundIndex != len(c.Platforms)-1 {
+				p := c.Platforms[s.groundIndex]
+				if s.x >= hopPlatformX(p, s.tick)+p.Width-46 {
+					mask |= hopJump
+				}
+			}
+			hopStep(c, &s, mask)
+		}
+		if !s.finish || s.rewardPoints == 0 || s.bestCombo < 3 {
+			t.Fatalf("early-tap route/rewards failed seed %d: %#v", seed, s)
+		}
+	}
+	if len(seen) < 15 {
+		t.Fatalf("insufficient route combinations: %d", len(seen))
+	}
+}
+
+// Ten head-to-head seeded race simulations use distinct strategy inputs. The
+// player who pursues gems can score differently from the quick lower-lane
+// runner, and a delayed or mistaken jump must remain a recoverable outcome.
+func TestCloudhopStrategyRaces(t *testing.T) {
+	for seed := int64(101); seed < 111; seed++ {
+		c := hopCourseFor(seed, int(seed%3)+1)
+		fast, _ := hopAutoCourse(c)
+		rich := hopStart(c)
+		attempted := map[int]bool{}
+		var masks []int
+		for !rich.finish && rich.tick < hopMaxTicks {
+			mask := hopRight
+			if rich.ground && rich.groundIndex >= 0 {
+				p := c.Platforms[rich.groundIndex]
+				// Pause beneath each shelf, hold jump to collect a gem, then navigate
+				// the main route. Use actual physics inputs, not a seeded score.
+				for i, a := range c.Stars {
+					if a.Kind != "gem" || attempted[i] {
+						continue
+					}
+					shelf := c.Platforms[a.Anchor-1]
+					if p.Y == shelf.Y+117 && rich.x >= shelf.X+8 && rich.x < shelf.X+shelf.Width-8 {
+						attempted[i] = true
+						for j := 0; j < 30; j++ {
+							hopStep(c, &rich, hopJump)
+							masks = append(masks, hopJump)
+						}
+						break
+					}
+				}
+				if rich.ground && rich.groundIndex >= 0 && rich.groundIndex != len(c.Platforms)-1 {
+					p = c.Platforms[rich.groundIndex]
+					if rich.x >= hopPlatformX(p, rich.tick)+p.Width-24 {
+						mask |= hopJump
+					}
+				}
+			}
+			if rich.tick >= hopMaxTicks || rich.finish {
+				break
+			}
+			hopStep(c, &rich, mask)
+			masks = append(masks, mask)
+		}
+		if !fast.finish || !rich.finish || rich.gems < 1 || rich.tick <= fast.tick {
+			t.Fatalf("race strategy failed seed=%d fast=%#v rich=%#v", seed, fast, rich)
+		}
+		if hopScore(rich) <= hopScore(fast) {
+			t.Fatalf("bonus route not rewarded seed=%d fast=%d rich=%d", seed, hopScore(fast), hopScore(rich))
+		}
+		// A deliberate missed first gap is an honest recovery, not a score
+		// fabricated from the checkpoint state. The race still finishes.
+		recovering := hopStart(c)
+		var mistakes []int
+		for recovering.deaths == 0 && recovering.tick < 180 {
+			hopStep(c, &recovering, hopRight)
+			mistakes = append(mistakes, hopRight)
+		}
+		if recovering.deaths != 1 {
+			t.Fatalf("expected missed gap recovery, %d", seed)
+		}
+		for !recovering.finish && recovering.tick < hopMaxTicks {
+			mask := hopRight
+			if recovering.ground && recovering.groundIndex >= 0 && recovering.groundIndex != len(c.Platforms)-1 {
+				p := c.Platforms[recovering.groundIndex]
+				if recovering.x >= hopPlatformX(p, recovering.tick)+p.Width-24 {
+					mask |= hopJump
+				}
+			}
+			hopStep(c, &recovering, mask)
+			mistakes = append(mistakes, mask)
+		}
+		if !recovering.finish || recovering.tick <= fast.tick || recovering.deaths < 1 {
+			t.Fatalf("recovery strategy failed seed %d", seed)
+		}
+		replayed, err := hopReplay(c, hopEncodeForTest(mistakes))
+		if err != nil || !reflect.DeepEqual(replayed, recovering) {
+			t.Fatalf("recovery replay mismatch: %v", err)
+		}
+
+		replay, err := hopReplay(c, hopEncodeForTest(masks))
+		if err != nil || !reflect.DeepEqual(replay, rich) {
+			t.Fatalf("strategy replay reject seed=%d: %v", seed, err)
+		}
+	}
+}

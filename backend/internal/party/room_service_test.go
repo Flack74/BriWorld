@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"sort"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +31,11 @@ func TestRoomServicePerfectWavesAndPrivacy(t *testing.T) {
 					t.Fatalf("spectator got %s", field)
 				}
 			}
+			routes := solveServiceWave(s)
+			portions := s.waves[round-1].Portions
+			if len(routes) != count {
+				t.Fatal("unsolvable wave")
+			}
 			for i, p := range players {
 				mine := s.Snapshot(p)
 				if got := mine.Data["ticket"].(serviceTicket); !reflect.DeepEqual(got, s.tickets[i]) {
@@ -42,27 +49,14 @@ func TestRoomServicePerfectWavesAndPrivacy(t *testing.T) {
 						t.Fatal("repeat call accepted")
 					}
 				}
-				targets := []int{i, (i + count - 1) % count}
-				required := []string{s.tickets[i].Recipe[0], s.tickets[targets[1]].Recipe[1]}
-				picks := []string{}
-				used := map[string]bool{}
-				for j, name := range required {
-					for _, item := range s.supplies[i] {
-						if item.Ingredient == name && !used[item.ID] {
-							used[item.ID] = true
-							picks = append(picks, item.ID+":"+strconv.Itoa(targets[j]))
-							break
-						}
-					}
+				if len(routes[i]) != portions {
+					t.Fatalf("pantry %d has no complete route", i)
 				}
-				if len(picks) != 2 {
-					t.Fatal("unsolvable wave")
-				}
-				if err := s.Act(p, Action{Kind: "dispatch", Choices: picks}); err != nil {
+				if err := s.Act(p, Action{Kind: "dispatch", Choices: routes[i]}); err != nil {
 					t.Fatal(err)
 				}
-				if err := s.Act(p, Action{Kind: "dispatch", Choices: picks}); err == nil {
-					t.Fatal("duplicate dispatch accepted")
+				if err := s.Act(p, Action{Kind: "dispatch", Choices: routes[i]}); err == nil {
+					t.Fatal("repeat dispatch")
 				}
 			}
 			if !s.Ready() {
@@ -74,10 +68,14 @@ func TestRoomServicePerfectWavesAndPrivacy(t *testing.T) {
 			}
 			for _, p := range players {
 				items := s.deliveriesFor(p)
-				if len(items) != 2 {
-					t.Fatalf("want 2 deliveries, got %d", len(items))
+				if len(items) != portions {
+					t.Fatalf("want %d deliveries got %d", portions, len(items))
 				}
-				if err := s.Act(p, Action{Kind: "plate", Choices: []string{items[0].ID, items[1].ID}}); err != nil {
+				ids := []string{}
+				for _, item := range items {
+					ids = append(ids, item.ID)
+				}
+				if err := s.Act(p, Action{Kind: "plate", Choices: ids}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -165,5 +163,178 @@ func TestRoomServiceTimeoutAndValidation(t *testing.T) {
 	}
 	if _, ok := q.Snapshot("unknown").Data["supply"]; ok {
 		t.Fatal("unknown got pantry")
+	}
+}
+
+// Independent flow solver: source -> pantry(cap k) -> every portion(cap 1)
+// -> each matching private ticket requirement(cap 1) -> sink. No knowledge of
+// generator routing or decoys is needed to find a valid coordination solution.
+func solveServiceWave(s *roomService) [][]string {
+	n, k := len(s.players), len(s.tickets[0].Recipe)
+	type unit struct {
+		chef int
+		item serviceSupply
+	}
+	type need struct {
+		chef       int
+		ingredient string
+	}
+	units := []unit{}
+	needs := []need{}
+	for i := range s.players {
+		for _, item := range s.supplies[i] {
+			units = append(units, unit{i, item})
+		}
+		for _, ingredient := range s.tickets[i].Recipe {
+			needs = append(needs, need{i, ingredient})
+		}
+	}
+	pantryBase := 1
+	unitBase := pantryBase + n
+	needBase := unitBase + len(units)
+	sink := needBase + len(needs)
+	caps := make([][]int, sink+1)
+	for i := range caps {
+		caps[i] = make([]int, sink+1)
+	}
+	for i := range s.players {
+		caps[0][pantryBase+i] = k
+	}
+	for i, u := range units {
+		caps[pantryBase+u.chef][unitBase+i] = 1
+		for j, v := range needs {
+			if u.item.Ingredient == v.ingredient {
+				caps[unitBase+i][needBase+j] = 1
+			}
+		}
+	}
+	for i := range needs {
+		caps[needBase+i][sink] = 1
+	}
+	flow := 0
+	for {
+		prev := make([]int, sink+1)
+		for i := range prev {
+			prev[i] = -1
+		}
+		prev[0] = 0
+		q := []int{0}
+		for len(q) > 0 && prev[sink] < 0 {
+			a := q[0]
+			q = q[1:]
+			for b, cap := range caps[a] {
+				if cap > 0 && prev[b] < 0 {
+					prev[b] = a
+					q = append(q, b)
+				}
+			}
+		}
+		if prev[sink] < 0 {
+			break
+		}
+		for b := sink; b != 0; {
+			a := prev[b]
+			caps[a][b]--
+			caps[b][a]++
+			b = a
+		}
+		flow++
+	}
+	if flow != n*k {
+		return nil
+	}
+	routes := make([][]string, n)
+	for i, u := range units {
+		for j, v := range needs {
+			if caps[needBase+j][unitBase+i] > 0 {
+				routes[u.chef] = append(routes[u.chef], u.item.ID+":"+strconv.Itoa(v.chef))
+			}
+		}
+	}
+	return routes
+}
+func TestRoomServiceMenuVarietyAndSolvability(t *testing.T) {
+	recipes := map[string]bool{}
+	names := map[string]bool{}
+	for _, pool := range [][]serviceRecipe{servicePairMenu, serviceTripleMenu} {
+		for _, r := range pool {
+			copyR := append([]string(nil), r.Ingredients...)
+			sort.Strings(copyR)
+			key := strings.Join(copyR, ",")
+			if recipes[key] || names[r.Name] || r.Name == "" {
+				t.Fatalf("duplicate dish %+v", r)
+			}
+			recipes[key] = true
+			names[r.Name] = true
+			for i, v := range copyR {
+				if !serviceHas(serviceIngredients, v) || (i > 0 && copyR[i-1] == v) {
+					t.Fatalf("invalid recipe ingredient %+v", r)
+				}
+			}
+		}
+	}
+	if len(recipes) < 64 {
+		t.Fatalf("menu too small: %d", len(recipes))
+	}
+	for count := 2; count <= 8; count++ {
+		players := make([]string, count)
+		for i := range players {
+			players[i] = fmt.Sprintf("chef%d", i)
+		}
+		for seed := int64(0); seed < 40; seed++ {
+			e, err := NewRoomService(players, seed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := e.(*roomService)
+			seenDish, seenGuest, seenWave := map[string]bool{}, map[string]bool{}, map[string]bool{}
+			for round := 1; round <= s.total; round++ {
+				w := s.waves[round-1]
+				want := 2
+				if round >= 3 {
+					want = 3
+				}
+				if seenWave[w.Name] || w.Portions != want {
+					t.Fatalf("bad wave %+v", w)
+				}
+				seenWave[w.Name] = true
+				for i, ticket := range s.tickets {
+					if seenDish[ticket.Dish] || seenGuest[ticket.Guest] || len(ticket.Recipe) != w.Portions || len(s.supplies[i]) != w.Portions+w.Decoys {
+						t.Fatalf("bad ticket %+v", ticket)
+					}
+					seenDish[ticket.Dish] = true
+					seenGuest[ticket.Guest] = true
+				}
+				routes := solveServiceWave(s)
+				if len(routes) != count {
+					t.Fatalf("unsolvable %d players seed %d wave %d", count, seed, round)
+				}
+				for i, p := range players {
+					if err := s.Act(p, Action{Kind: "dispatch", Choices: routes[i]}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				s.Advance()
+				for _, p := range players {
+					ids := []string{}
+					for _, item := range s.deliveriesFor(p) {
+						ids = append(ids, item.ID)
+					}
+					if err := s.Act(p, Action{Kind: "plate", Choices: ids}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				s.Advance()
+				for _, result := range s.results {
+					if !result.Correct || result.Waste != 0 || result.Points != 100 {
+						t.Fatalf("imperfect solver result: %+v", result)
+					}
+				}
+				s.Advance()
+			}
+			if s.totalCorrect != 4*count || s.totalWaste != 0 {
+				t.Fatal("bad aggregate")
+			}
+		}
 	}
 }

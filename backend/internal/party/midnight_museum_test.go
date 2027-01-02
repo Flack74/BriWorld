@@ -2,6 +2,8 @@ package party
 
 import (
 	"encoding/json"
+	"fmt"
+	"math/rand"
 	"reflect"
 	"strings"
 	"testing"
@@ -124,27 +126,26 @@ func TestMidnightMuseumTimeoutRotateAndUniqueClues(t *testing.T) {
 			t.Fatal("thief did not rotate")
 		}
 		used[e.thief] = true
-		if strings.Contains(e.clues[e.thief], "places "+e.thief+" outside") {
-			t.Fatal("fake clue reveals its author")
+		if e.evidence[e.thief].Alibi == e.thief || e.evidence[e.thief].Excluded != e.target.ID {
+			t.Fatal("fake report format or exclusion invalid")
 		}
-		if !strings.Contains(e.clues[e.thief], "The "+e.target.Name+" cabinet did not open.") {
-			t.Fatal("fake clue should plant a meaningful false observation")
-		}
-		// The combined truthful witness observations must exclude every alternative exhibit and witness.
-		truth := ""
-		for p, c := range e.clues {
-			if p != e.thief {
-				truth += c + "\n"
+		honestPlayers := map[string]bool{}
+		honestObjects := map[string]bool{}
+		for p, ev := range e.evidence {
+			if p == e.thief {
+				continue
 			}
+			honestPlayers[ev.Alibi] = true
+			honestObjects[ev.Excluded] = true
 		}
 		for _, p := range e.players {
-			if p != e.thief && !strings.Contains(truth, "places "+p+" outside") {
-				t.Fatalf("missing alibi %s", p)
+			if p != e.thief && !honestPlayers[p] {
+				t.Fatal("missing alibi", p)
 			}
 		}
-		for _, x := range museumExhibits {
-			if x.ID != e.target.ID && !strings.Contains(truth, "The "+x.Name+" cabinet did not open.") {
-				t.Fatalf("missing exhibit exclusion %s", x.ID)
+		for _, x := range e.exhibits {
+			if x.ID != e.target.ID && !honestObjects[x.ID] {
+				t.Fatal("missing object", x.ID)
 			}
 		}
 		// Timeout on both phases awards nothing; round progresses.
@@ -162,4 +163,209 @@ func TestMidnightMuseumTimeoutRotateAndUniqueClues(t *testing.T) {
 	if !json.Valid(b) {
 		t.Fatal("invalid snapshot")
 	}
+}
+
+// The entire authored clue set yields exactly one culprit and object, even
+// with the decoy pinned. Every rendered sentence is checked against its fact.
+func TestMidnightMuseumCorpusProperties(t *testing.T) {
+	signatures := map[string]bool{}
+	objects := map[string]bool{}
+	cases := map[string]bool{}
+	for n := 4; n <= 8; n++ {
+		for seed := int64(0); seed < 120; seed++ {
+			a, _ := NewMidnightMuseum(museumPlayers(n), seed)
+			b, _ := NewMidnightMuseum(museumPlayers(n), seed)
+			e := a.(*midnightMuseum)
+			seenObjects := map[string]bool{}
+			seenCases := map[string]bool{}
+			for i := 0; i < museumRounds; i++ {
+				if !reflect.DeepEqual(a.Snapshot(""), b.Snapshot("")) {
+					t.Fatal("nondeterministic public case", seed)
+				}
+				if seenCases[e.scenario.Title] {
+					t.Fatal("scenario repeated")
+				}
+				seenCases[e.scenario.Title] = true
+				cases[e.scenario.Title] = true
+				ids := ""
+				for _, x := range e.exhibits {
+					if seenObjects[x.ID] {
+						t.Fatal("exhibit repeated", x.ID)
+					}
+					seenObjects[x.ID] = true
+					objects[x.ID] = true
+					ids += x.ID + ","
+				}
+				signatures[e.scenario.Title+ids] = true
+				excludedP := map[string]bool{}
+				for p, ev := range e.evidence {
+					if ev.Alibi == p {
+						t.Fatal("self alibi")
+					}
+					excludedP[ev.Alibi] = true
+					var name string
+					for _, x := range e.exhibits {
+						if x.ID == ev.Excluded {
+							name = x.Name
+						}
+					}
+					if name == "" || e.clues[p] != fmt.Sprintf(e.scenario.Alibi, ev.Alibi)+" "+fmt.Sprintf(e.scenario.Exclusion, name) {
+						t.Fatal("evidence text disagreement")
+					}
+				}
+				candidates := []string{}
+				for _, p := range e.players {
+					if !excludedP[p] {
+						candidates = append(candidates, p)
+					}
+				}
+				if len(candidates) != 1 || candidates[0] != e.thief {
+					t.Fatal("not unique culprit")
+				}
+				excludedX := map[string]bool{}
+				for p, ev := range e.evidence {
+					if p != candidates[0] {
+						excludedX[ev.Excluded] = true
+					}
+				}
+				solutions := []string{}
+				for _, x := range e.exhibits {
+					if !excludedX[x.ID] {
+						solutions = append(solutions, x.ID)
+					}
+				}
+				if len(solutions) != 1 || solutions[0] != e.target.ID {
+					t.Fatal("not unique object")
+				}
+				// Public case theme and exhibit lineup never include role/solution facts.
+				for _, key := range []string{"role", "clue", "target", "thief", "secret_object"} {
+					if _, ok := a.Snapshot("").Data[key]; ok {
+						t.Fatal("public private field", key)
+					}
+				}
+				for j := 0; j < 3; j++ {
+					a.Advance()
+					b.Advance()
+				}
+			}
+		}
+	}
+	if len(objects) != len(museumExhibits) || len(cases) != len(museumScenarios) || len(signatures) < 1700 {
+		t.Fatalf("poor corpus reach: %d exhibits, %d scenarios, %d unique cases", len(objects), len(cases), len(signatures))
+	}
+	t.Logf("%d exhibits, %d case scenarios, %d distinct generated lineups across 1,800 cases", len(objects), len(cases), len(signatures))
+}
+
+// Ten end-to-end matches with player-like strategies: some share and solve,
+// others hide evidence or guess; the thief attempts misleading accusations.
+func TestMidnightMuseumTenSimulatedMatches(t *testing.T) {
+	rng := rand.New(rand.NewSource(20270102))
+	caught, escaped, ballots, correct, wrong := 0, 0, 0, 0, 0
+	for match := 0; match < 10; match++ {
+		eng, _ := NewMidnightMuseum(museumPlayers(4+match%5), int64(101+match))
+		e := eng.(*midnightMuseum)
+		for round := 1; round <= museumRounds; round++ {
+			// Alternate collaborative and chaotic tables. Everyone uses real Act
+			// calls; incomplete evidence means guesses are sometimes wrong.
+			pinned := map[string]bool{}
+			for _, p := range e.players {
+				if match%3 == 0 || rng.Intn(3) == 0 {
+					if err := e.Act(p, Action{Kind: "pin"}); err != nil {
+						t.Fatal(err)
+					}
+					pinned[p] = true
+				}
+				if rng.Intn(2) == 0 {
+					if err := e.Act(p, Action{Kind: "inspect", Choice: []string{"camera", "cabinet", "ledger"}[rng.Intn(3)]}); err != nil {
+						t.Fatal(err)
+					}
+					if err := e.Act(p, Action{Kind: "share_inspection"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := e.Act(p, Action{Kind: "ready"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !e.Ready() {
+				t.Fatal("investigation not ready")
+			}
+			e.Advance()
+			for _, p := range e.players {
+				// Infer from the visible report set and your own private report only.
+				cleared := map[string]bool{}
+				for author, ev := range e.evidence {
+					if author == p || pinned[author] {
+						cleared[ev.Alibi] = true
+					}
+				}
+				suspects := []string{}
+				for _, other := range e.players {
+					if other != p && !cleared[other] {
+						suspects = append(suspects, other)
+					}
+				}
+				if len(suspects) == 0 || match%3 == 2 {
+					suspects = nil
+					for _, other := range e.players {
+						if other != p {
+							suspects = append(suspects, other)
+						}
+					}
+				}
+				suspect := suspects[rng.Intn(len(suspects))]
+				eliminated := map[string]bool{}
+				for author, ev := range e.evidence {
+					if author != suspect && (author == p || pinned[author]) {
+						eliminated[ev.Excluded] = true
+					}
+				}
+				options := []string{}
+				for _, x := range e.exhibits {
+					if !eliminated[x.ID] {
+						options = append(options, x.ID)
+					}
+				}
+				if len(options) == 0 {
+					for _, x := range e.exhibits {
+						options = append(options, x.ID)
+					}
+				}
+				object := options[rng.Intn(len(options))]
+				if err := e.Act(p, Action{Kind: "vote", Choices: []string{suspect, object}}); err != nil {
+					t.Fatal(err)
+				}
+				ballots++
+				if p != e.thief {
+					if suspect == e.thief {
+						correct++
+					} else {
+						wrong++
+					}
+				}
+			}
+			if !e.Ready() {
+				t.Fatal("ballots missing")
+			}
+			e.Advance()
+			if e.caught {
+				caught++
+			} else {
+				escaped++
+			}
+			for p, score := range e.scores {
+				if score < 0 || score > round*150 {
+					t.Fatal("score bound", p, score)
+				}
+			}
+			e.Advance()
+		}
+		if e.phase != "done" {
+			t.Fatal("match incomplete")
+		}
+	}
+	if caught == 0 || escaped == 0 || correct == 0 || wrong == 0 {
+		t.Fatal("simulation lacked outcome variation")
+	}
+	t.Logf("10 complete matches: 30 cases, %d actual ballots, %d caught / %d escapes, %d correct / %d wrong witness accusations", ballots, caught, escaped, correct, wrong)
 }

@@ -22,20 +22,30 @@ const (
 	hopAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 )
 
+// The main path is deliberately accessible. Optional high trails and moving
+// ferries are only for bonus rewards; nobody needs a precision jump to finish.
 type hopPlatform struct {
 	X          int    `json:"x"`
 	Y          int    `json:"y"`
 	Width      int    `json:"width"`
 	Kind       string `json:"kind"`
 	Checkpoint bool   `json:"checkpoint"`
+	Gate       int    `json:"gate,omitempty"`
+	Drift      int    `json:"drift,omitempty"`
+	Period     int    `json:"period,omitempty"`
+	Offset     int    `json:"offset,omitempty"`
 }
 type hopStar struct {
-	X int `json:"x"`
-	Y int `json:"y"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Value  int    `json:"value"`
+	Kind   string `json:"kind"`
+	Anchor int    `json:"anchor,omitempty"` // 1-based moving platform index; zero = static
 }
 type hopCourse struct {
 	Name      string        `json:"name"`
 	Theme     string        `json:"theme"`
+	Routes    []string      `json:"routes"`
 	Platforms []hopPlatform `json:"platforms"`
 	Stars     []hopStar     `json:"stars"`
 	Length    int           `json:"length"`
@@ -43,7 +53,8 @@ type hopCourse struct {
 }
 type hopRunner struct {
 	x, y, vx, vy, tick, cp, checkpointCount, coyote, buffer, dash int
-	deaths, prev, groundIndex                                     int
+	deaths, prev, groundIndex, facing, jumpAge, dashDirection     int
+	rewardPoints, combo, bestCombo, lastCoinTick, gems            int
 	ground, canDash, finish                                       bool
 	stars                                                         uint32
 }
@@ -52,10 +63,31 @@ type hopResult struct {
 	Ticks       int    `json:"ticks"`
 	Checkpoints int    `json:"checkpoints"`
 	Stars       int    `json:"stars"`
+	Gems        int    `json:"gems"`
+	Combo       int    `json:"combo"`
+	Rewards     int    `json:"rewards"`
 	Deaths      int    `json:"deaths"`
 	Finished    bool   `json:"finished"`
 	Points      int    `json:"points"`
 	Abstained   bool   `json:"abstained"`
+}
+
+type hopPattern struct {
+	name                string
+	gaps, widths, lifts [4]int
+	spring, wind        int
+}
+
+// Chunk designs create a readable rhythm (approach, challenge, recovery),
+// rather than 13 independent random gaps. The server chooses/order/varies
+// chunks from a seed, so retries share one route and new games differ.
+var hopPatterns = []hopPattern{
+	{"Meadow trail", [4]int{47, 66, 82, 55}, [4]int{255, 198, 238, 240}, [4]int{0, -12, 8, 0}, -1, -1},
+	{"Stairway", [4]int{55, 66, 70, 52}, [4]int{230, 185, 205, 240}, [4]int{-24, -24, 18, 0}, 1, -1},
+	{"Wind run", [4]int{49, 84, 102, 62}, [4]int{240, 245, 175, 240}, [4]int{12, -14, 10, 0}, -1, 1},
+	{"Stepping stones", [4]int{65, 52, 68, 54}, [4]int{182, 160, 205, 240}, [4]int{14, -20, 10, 0}, -1, -1},
+	{"Spring garden", [4]int{52, 83, 75, 58}, [4]int{245, 225, 205, 240}, [4]int{-12, -8, 20, 0}, 0, -1},
+	{"High breeze", [4]int{58, 76, 92, 54}, [4]int{230, 195, 230, 240}, [4]int{-18, -16, 14, 0}, 1, 2},
 }
 
 func hopCourseFor(seed int64, round int) hopCourse {
@@ -63,58 +95,102 @@ func hopCourseFor(seed int64, round int) hopCourse {
 	themes := []string{"sunrise", "daylight", "twilight"}
 	rng := rand.New(rand.NewSource(seed + int64(round)*7829))
 	c := hopCourse{Name: names[round-1], Theme: themes[round-1]}
-	c.Platforms = append(c.Platforms, hopPlatform{X: 0, Y: 390, Width: 300, Kind: "start"})
-	x, y := 300, 390
-	// Reachable under a normal jump. Dash and spring islands provide easier
-	// recovery and optional shortcuts, never an obligatory pixel-perfect jump.
-	for i := 1; i <= 13; i++ {
-		gap := 70 + rng.Intn(28) + (round-1)*8
-		if i%3 == 0 {
-			gap += 8
+	c.Platforms = append(c.Platforms, hopPlatform{X: 0, Y: 390, Width: 290, Kind: "start"})
+	x, y := 290, 390
+	order := rng.Perm(len(hopPatterns))
+	if round == 1 {
+		// First leg always opens with a generous meadow before remixing.
+		for i, v := range order {
+			if v == 0 {
+				order[0], order[i] = order[i], order[0]
+				break
+			}
 		}
-		x += gap
-		dy := rng.Intn(45) - 22
-		y += dy
-		if y < 270 {
-			y = 270
-		}
-		if y > 416 {
-			y = 416
-		}
-		width := 178 + rng.Intn(58)
-		kind := "island"
-		if (i+round)%4 == 0 {
-			kind = "spring"
-		}
-		if (i+round)%5 == 0 {
-			kind = "wind"
-		}
-		checkpoint := i == 4 || i == 8 || i == 12
-		if checkpoint {
-			kind = "checkpoint"
-			y = 365
-			width = 240
-		}
-		if i == 13 {
-			kind = "finish"
-			width = 320
-			y = 380
-		}
-		c.Platforms = append(c.Platforms, hopPlatform{X: x, Y: y, Width: width, Kind: kind, Checkpoint: checkpoint})
-		if i < 13 {
-			c.Stars = append(c.Stars, hopStar{X: x + width/2, Y: y - 38})
-		}
-		x += width
 	}
-	last := c.Platforms[len(c.Platforms)-1]
-	c.Length = x
-	c.FinishX = last.X + 190
+	type upperTrail struct{ p hopPlatform }
+	upper := []upperTrail{}
+	for chunk := 0; chunk < 3; chunk++ {
+		pattern := hopPatterns[order[chunk]]
+		c.Routes = append(c.Routes, pattern.name)
+		for j := 0; j < 4; j++ {
+			x += pattern.gaps[j] + rng.Intn(11) - 5 + (round-1)*3
+			y = hopClamp(y+pattern.lifts[j]+rng.Intn(13)-6, 294, 414)
+			w := pattern.widths[j] + rng.Intn(21) - 10
+			kind := "island"
+			if j == pattern.spring {
+				kind = "spring"
+			}
+			if j == pattern.wind {
+				kind = "wind"
+			}
+			gate := 0
+			if j == 3 {
+				kind = "checkpoint"
+				y = 365
+				w = 240
+				gate = chunk + 1
+			}
+			p := hopPlatform{X: x, Y: y, Width: w, Kind: kind, Checkpoint: gate > 0, Gate: gate}
+			c.Platforms = append(c.Platforms, p)
+			// Ground trails are high-contrast, generous rewards with a short
+			// rhythm; occasional air coins reward a clean jump over the gap.
+			c.Stars = append(c.Stars, hopStar{X: x + w/3, Y: y - 32, Value: 5, Kind: "coin"})
+			if j == 1 && chunk > 0 {
+				c.Stars = append(c.Stars, hopStar{X: x - 32, Y: y - 59, Value: 5, Kind: "coin"})
+			} else {
+				c.Stars = append(c.Stars, hopStar{X: x + w*2/3, Y: y - 32, Value: 5, Kind: "coin"})
+			}
+			// One optional reward shelf per chunk. It overlaps a wide primary
+			// island, so missing it always returns to a safe lane. Higher rounds
+			// mix stationary and moving shelves for a distinct optional challenge.
+			if j == 1 {
+				shelf := hopPlatform{X: x + w/2 - 40, Y: y - 117, Width: 100, Kind: "bonus"}
+				if round > 1 && (chunk+round+order[chunk])%2 == 0 {
+					shelf.Kind = "ferry"
+					shelf.Drift = 20
+					shelf.Period = 120 + rng.Intn(20)*2
+					shelf.Offset = rng.Intn(shelf.Period)
+				}
+				upper = append(upper, upperTrail{p: shelf})
+			}
+			x += w
+		}
+	}
+	// Keep the finish platform last. Bonus shelf indices are distinct from
+	// checkpoint gates, so landing on a shortcut cannot fabricate progress.
+	for _, u := range upper {
+		c.Platforms = append(c.Platforms, u.p)
+		anchor := len(c.Platforms)
+		c.Stars = append(c.Stars, hopStar{X: u.p.X + u.p.Width/2, Y: u.p.Y - 35, Value: 18, Kind: "gem", Anchor: anchor})
+	}
+	x += 65 + rng.Intn(16)
+	finish := hopPlatform{X: x, Y: 380, Width: 310, Kind: "finish"}
+	c.Platforms = append(c.Platforms, finish)
+	c.Stars = append(c.Stars, hopStar{X: x + 72, Y: finish.Y - 32, Value: 5, Kind: "coin"})
+	c.Length = x + finish.Width
+	c.FinishX = x + 190
 	return c
 }
-
+func hopPlatformX(p hopPlatform, tick int) int {
+	if p.Drift == 0 || p.Period < 2 {
+		return p.X
+	}
+	half := p.Period / 2
+	t := (tick + p.Offset) % p.Period
+	if t < half {
+		return p.X - p.Drift + 2*p.Drift*t/half
+	}
+	return p.X + p.Drift - 2*p.Drift*(t-half)/(p.Period-half)
+}
+func hopStarX(c hopCourse, a hopStar, tick int) int {
+	if a.Anchor > 0 && a.Anchor <= len(c.Platforms) {
+		p := c.Platforms[a.Anchor-1]
+		return a.X + hopPlatformX(p, tick) - p.X
+	}
+	return a.X
+}
 func hopStart(c hopCourse) hopRunner {
-	return hopRunner{x: 55, y: c.Platforms[0].Y, ground: true,
-		groundIndex: 0, canDash: true, coyote: 5}
+	return hopRunner{x: 55, y: c.Platforms[0].Y, ground: true, groundIndex: 0, canDash: true, coyote: 12, facing: 1, lastCoinTick: -1000}
 }
 func hopAbs(a int) int {
 	if a < 0 {
@@ -142,7 +218,6 @@ func hopStep(c hopCourse, s *hopRunner, mask int) {
 		return
 	}
 	s.tick++
-	// Edges, not key repeats. Holding jump doesn't make the player auto-hop.
 	jumpEdge := mask&hopJump != 0 && s.prev&hopJump == 0
 	dashEdge := mask&hopDash != 0 && s.prev&hopDash == 0
 	s.prev = mask
@@ -153,59 +228,83 @@ func hopStep(c hopCourse, s *hopRunner, mask int) {
 	if mask&hopRight != 0 {
 		dir++
 	}
+	if dir != 0 {
+		s.facing = dir
+	}
 	if jumpEdge {
-		s.buffer = 7
+		s.buffer = 12
 	} else if s.buffer > 0 {
 		s.buffer--
 	}
 	wasGround := s.ground
 	if wasGround {
-		s.coyote = 5
+		s.coyote = 12
 		s.canDash = true
+		if s.groundIndex >= 0 {
+			p := c.Platforms[s.groundIndex]
+			s.x += hopPlatformX(p, s.tick) - hopPlatformX(p, s.tick-1)
+		}
 	} else if s.coyote > 0 {
 		s.coyote--
 	}
 	if s.buffer > 0 && s.coyote > 0 {
-		s.vy = -16
+		s.vy = -18
 		if s.groundIndex >= 0 && c.Platforms[s.groundIndex].Kind == "spring" && wasGround {
-			s.vy = -20
+			s.vy = -21
 		}
 		s.ground = false
 		s.coyote = 0
 		s.buffer = 0
+		s.jumpAge = 0
 	}
-	if dashEdge && !wasGround && s.canDash && dir != 0 {
-		s.dash = 11
+	if !s.ground {
+		s.jumpAge++
+	}
+	// Holding jump gives a higher/more forgiving arc. A short tap still
+	// clears the whole main lane; releasing near the start trims the arc
+	// softly instead of slicing momentum.
+	if !s.ground && mask&hopJump == 0 && s.jumpAge >= 5 && s.vy < -12 {
+		s.vy = -12
+	}
+	if dashEdge && !s.ground && s.canDash {
+		s.dash = 9
 		s.canDash = false
-		s.vx = dir * 11
+		s.dashDirection = s.facing
+		s.vx = s.dashDirection * 12
 	}
 	if s.dash > 0 {
 		s.dash--
-		s.vx = hopSign(s.vx) * 11
-		// An air dash briefly slows the fall; it cannot grant infinite flight.
-		s.vy = hopClamp(s.vy, -4, 4)
+		s.vx = s.dashDirection * 12
+		// Keep upward momentum, soften a descent. This avoids the previous
+		// abrupt vertical clamp and makes the dash feel like forward flight.
+		if s.vy > 3 {
+			s.vy = 3
+		} else if s.vy < 0 {
+			s.vy++
+		}
 	} else {
 		target := dir * 6
 		if s.vx < target {
-			s.vx += 2
+			s.vx += 3
 			if s.vx > target {
 				s.vx = target
 			}
 		}
 		if s.vx > target {
-			s.vx -= 2
+			s.vx -= 3
 			if s.vx < target {
 				s.vx = target
 			}
 		}
-		s.vy = hopClamp(s.vy+1, -24, 18)
+		// Gentle hang time at the held-jump apex only, integer and replay-safe.
+		if !(mask&hopJump != 0 && !s.ground && s.vy >= -3 && s.vy <= 3 && s.tick%2 == 0) {
+			s.vy = hopClamp(s.vy+1, -24, 18)
+		}
 	}
-	// A gentle tailwind near marked islands. The effect is bounded and is
-	// visually signalled; it cannot move a stationary or grounded player.
 	gust := 0
 	if !s.ground && dir != 0 {
 		for _, p := range c.Platforms {
-			if p.Kind == "wind" && s.x >= p.X-100 && s.x < p.X+p.Width && s.y > p.Y-150 {
+			if p.Kind == "wind" && s.x >= p.X-100 && s.x < p.X+p.Width && s.y > p.Y-160 {
 				gust = 1
 				break
 			}
@@ -217,33 +316,63 @@ func hopStep(c hopCourse, s *hopRunner, mask int) {
 	s.ground = false
 	s.groundIndex = -1
 	if s.vy >= 0 {
+		// Select the first (highest) surface crossed, regardless of which lane
+		// was appended first. Horizontal edge forgiveness matches visuals.
+		landing := -1
 		for i, p := range c.Platforms {
-			if s.x+9 > p.X && s.x-9 < p.X+p.Width && oldY <= p.Y && s.y >= p.Y {
-				s.y = p.Y
-				s.vy = 0
-				s.ground = true
-				s.groundIndex = i
-				s.canDash = true
-				s.dash = 0
-				if p.Checkpoint && i > s.cp {
-					s.cp = i
-					s.checkpointCount = i / 4
-				}
-				break
+			px := hopPlatformX(p, s.tick)
+			if s.x+12 > px && s.x-12 < px+p.Width && oldY <= p.Y && s.y >= p.Y && (landing < 0 || p.Y < c.Platforms[landing].Y) {
+				landing = i
+			}
+		}
+		if landing >= 0 {
+			p := c.Platforms[landing]
+			s.y = p.Y
+			s.vy = 0
+			s.ground = true
+			s.groundIndex = landing
+			s.canDash = true
+			s.dash = 0
+			s.jumpAge = 0
+			if p.Checkpoint && p.Gate > s.checkpointCount {
+				s.cp = landing
+				s.checkpointCount = p.Gate
 			}
 		}
 	}
+	if s.tick-s.lastCoinTick > 95 {
+		s.combo = 0
+	}
 	for i, a := range c.Stars {
-		if s.stars&(1<<i) == 0 && hopAbs(s.x-a.X) < 25 && hopAbs(s.y-24-a.Y) < 28 {
+		ax := hopStarX(c, a, s.tick)
+		if s.stars&(1<<i) == 0 && hopAbs(s.x-ax) <= 32 && hopAbs(s.y-27-a.Y) <= 34 {
 			s.stars |= 1 << i
+			s.combo++
+			if s.combo > s.bestCombo {
+				s.bestCombo = s.combo
+			}
+			s.lastCoinTick = s.tick
+			points := a.Value
+			if points <= 0 {
+				points = 5
+			}
+			if a.Kind == "gem" {
+				s.gems++
+			}
+			if s.combo >= 3 {
+				points += 2
+			} // chain reward, resets on fall or a long break
+			s.rewardPoints += points
 		}
 	}
-	if s.y > 590 {
+	if s.y > 620 {
 		s.deaths++
 		p := c.Platforms[s.cp]
 		s.x, s.y = p.X+45, p.Y
-		s.vx, s.vy, s.dash, s.buffer = 0, 0, 0, 0
-		s.ground, s.canDash, s.coyote, s.groundIndex = true, true, 5, s.cp
+		s.vx, s.vy, s.dash, s.buffer, s.jumpAge = 0, 0, 0, 0, 0
+		s.ground, s.canDash, s.coyote, s.groundIndex = true, true, 12, s.cp
+		s.combo = 0
+		s.lastCoinTick = -1000
 	}
 	if s.x >= c.FinishX && s.ground && s.groundIndex == len(c.Platforms)-1 && s.checkpointCount == 3 {
 		s.finish = true
@@ -259,9 +388,9 @@ func hopStarCount(bits uint32) int {
 	return n
 }
 func hopScore(s hopRunner) int {
-	points := s.checkpointCount*20 + hopStarCount(s.stars)*5
+	points := s.checkpointCount*25 + s.rewardPoints
 	if s.finish {
-		points += 70 + (hopMaxTicks-s.tick)/24
+		points += 85 + (hopMaxTicks-s.tick)/24
 	}
 	return points
 }
@@ -389,7 +518,7 @@ func (e *cloudhopCrew) Act(player string, action Action) error {
 		return err
 	}
 	e.runs[player] = hopResult{Player: player, Ticks: s.tick, Checkpoints: s.checkpointCount,
-		Stars: hopStarCount(s.stars), Deaths: s.deaths, Finished: s.finish, Points: hopScore(s)}
+		Stars: hopStarCount(s.stars), Gems: s.gems, Combo: s.bestCombo, Rewards: s.rewardPoints, Deaths: s.deaths, Finished: s.finish, Points: hopScore(s)}
 	return nil
 }
 func (e *cloudhopCrew) Advance() {
@@ -423,6 +552,7 @@ func (e *cloudhopCrew) Snapshot(viewer string) Snapshot {
 	// alter the scene or submit position/score information.
 	c.Platforms = append([]hopPlatform(nil), c.Platforms...)
 	c.Stars = append([]hopStar(nil), c.Stars...)
+	c.Routes = append([]string(nil), c.Routes...)
 	data := map[string]any{"course": c, "maxTicks": hopMaxTicks, "canPlay": e.members[viewer]}
 	if r, ok := e.runs[viewer]; ok {
 		data["myRun"] = r
@@ -439,6 +569,6 @@ func (e *cloudhopCrew) Snapshot(viewer string) Snapshot {
 		}
 	}
 	return Snapshot{Round: e.round, Total: hopRounds, Phase: e.phase, Title: "Cloudhop Crew",
-		Instruction: "Run, jump and dash across floating islands. Recover at flags, collect stars, and reach the summit. Race your friends on the same course; every submitted run is replayed by the server.",
+		Instruction: "Run, jump and dash across floating islands. Recover at flags, collect coins and optional sky gems, and reach the summit. Race your friends on the same course; every submitted run is replayed by the server.",
 		Scores:      scores, Locked: locked, Data: data}
 }

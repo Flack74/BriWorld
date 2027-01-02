@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CritterPortrait } from './CritterCouturePortrait';
+import { wardrobeShape, wardrobeColor, hexLight } from './CritterCoutureWardrobe';
 
 const palette = {
   fox: {fur: '#db805d', accent:'#fff0d7', dark:'#643c44', inner:'#f6b0a1'},
@@ -37,16 +38,17 @@ function limb(parent:THREE.Group,color:string,x:number,y:number,z:number, left:b
  return g;
 }
 function addHat(h:THREE.Group,id:string) {
- switch(id){
+ const color=(fallback:string)=>wardrobeColor(id,fallback);
+ switch(wardrobeShape(id)){
  case 'beret':{
    const g=new THREE.Group();g.position.set(-.07,1.01,.0);g.rotation.z=.25;h.add(g);
-   ellipsoid(g,'#74395b',0,0,0,.66,.19,.60);torus(g,'#a3527b',.47,.048,0,-.10,0);ellipsoid(g,'#a3527b',0,.18,0,.045,.075,.045);break;}
+   ellipsoid(g,color('#74395b'),0,0,0,.66,.19,.60);torus(g,hexLight(color('#a3527b'),.15),.47,.048,0,-.10,0);ellipsoid(g,hexLight(color('#a3527b'),.15),0,.18,0,.045,.075,.045);break;}
  case 'sunhat':{
-   ellipsoid(h,'#f2cd7e',0,.91,.02,.84,.08,.74);ellipsoid(h,'#e8ba71',0,1.03,0,.49,.22,.47);torus(h,'#c86b8b',.47,.047,0,.98,0);
+   ellipsoid(h,color('#f2cd7e'),0,.91,.02,.84,.08,.74);ellipsoid(h,color('#e8ba71'),0,1.03,0,.49,.22,.47);torus(h,'#c86b8b',.47,.047,0,.98,0);
    for(let i=0;i<5;i++){let a=i*Math.PI*2/5;ellipsoid(h,'#f5a6bd',.44+Math.cos(a)*.10,1.02+Math.sin(a)*.10,.2,.085,.075,.06,16)}ellipsoid(h,'#ffd888',.44,1.02,.265,.065,.065,.05);break;}
  case 'crown':
-   cone(h,'#e8be64',.51,.18,0,.9,0,.53);torus(h,'#ffde91',.5,.04,0,.82,0);
-   for(let i=0;i<7;i++){const a=i*Math.PI*2/7;cone(h,'#f2cb6d',.125,.33,Math.cos(a)*.46,1.12,Math.sin(a)*.46,0,5);ellipsoid(h,'#ffe0a0',Math.cos(a)*.46,1.29,Math.sin(a)*.46,.055,.055,.055,14)}
+   cone(h,color('#e8be64'),.51,.18,0,.9,0,.53);torus(h,hexLight(color('#ffde91'),.15),.5,.04,0,.82,0);
+   for(let i=0;i<7;i++){const a=i*Math.PI*2/7;cone(h,color('#f2cb6d'),.125,.33,Math.cos(a)*.46,1.12,Math.sin(a)*.46,0,5);ellipsoid(h,hexLight(color('#ffe0a0'),.20),Math.cos(a)*.46,1.29,Math.sin(a)*.46,.055,.055,.055,14)}
    for(let i=0;i<3;i++){ellipsoid(h,'#ba5988',Math.sin((i-1)*.65)*.45,.92,Math.cos((i-1)*.65)*.51,.09,.073,.032,16)}break;
  case 'antenna':
    ellipsoid(h,'#869ec1',0,.91,0,.43,.12,.46);
@@ -56,45 +58,76 @@ function addHat(h:THREE.Group,id:string) {
    cone(h,'#f7e7d5',.47,.35,0,1.02,0,.43);ellipsoid(h,'#fff2e4',0,1.20,0,.48,.28,.44);
    for(let i=0;i<6;i++){const a=i*Math.PI/3;ellipsoid(h,'#fdf0df',Math.cos(a)*.28,1.30,Math.sin(a)*.27,.21,.22,.23,16)}
    torus(h,'#e9caba',.47,.035,0,.88,0);break;
+ case 'beanie':
+   ellipsoid(h,'#ca774c',0,.98,0,.53,.26,.50);
+   torus(h,'#a85e45',.49,.075,0,.84,0);
+   for(let i=0;i<8;i++){const a=i*Math.PI/4;ellipsoid(h,'#e09a68',Math.cos(a)*.47,.86,Math.sin(a)*.45,.045,.09,.06,10)}
+   ellipsoid(h,'#f4c38a',0,1.22,0,.13,.12,.13,16);break;
+ case 'flowerclip':
+   for(let i=0;i<6;i++){let a=i*Math.PI/3;ellipsoid(h,'#f6df96',.42+Math.cos(a)*.12,.83+Math.sin(a)*.12,.34,.10,.085,.038,12)}
+   ellipsoid(h,'#df9f5e',.42,.83,.39,.085,.085,.045,16);break;
+ case 'visor':
+   ellipsoid(h,'#7bbcd4',0,.84,.02,.54,.085,.48);
+   ellipsoid(h,'#4b829e',0,.85,.38,.48,.07,.27);
+   box(h,'#f2ddb5',0,.88,.46,.22,.05,.04);
+   star(h,'#f0d27d',.25,.91,.51,.06);break;
  }
 }
 function addWear(body:THREE.Group,id:string){
- switch(id){
+ const color=(fallback:string)=>wardrobeColor(id,fallback);
+ switch(wardrobeShape(id)){
  case 'scarf':{
-   torus(body,'#c54f64',.31,.09,0,1.04,.01);const a=ellipsoid(body,'#dd6974',.15,.78,.33,.13,.28,.065);a.rotation.z=.2;
-   const b=ellipsoid(body,'#e8868a',-.08,.84,.32,.1,.22,.06);b.rotation.z=-.3;break;}
+   torus(body,color('#c54f64'),.31,.09,0,1.04,.01);const a=ellipsoid(body,color('#dd6974'),.15,.78,.33,.13,.28,.065);a.rotation.z=.2;
+   const b=ellipsoid(body,hexLight(color('#e8868a'),.18),-.08,.84,.32,.1,.22,.06);b.rotation.z=-.3;break;}
  case 'cape':{
    const shape=new THREE.Shape();shape.moveTo(-.26,1.10);shape.bezierCurveTo(-.5,.9,-.67,.4,-.64,.19);shape.quadraticCurveTo(0,-.09,.64,.19);shape.bezierCurveTo(.67,.4,.5,.9,.26,1.10);shape.closePath();
-   const cloth=new THREE.Mesh(new THREE.ShapeGeometry(shape,24),new THREE.MeshStandardMaterial({color:'#5d477f',side:THREE.DoubleSide,roughness:.9}));cloth.position.z=-.23;cloth.rotation.x=-.14;body.add(cloth);
-   torus(body,'#a67aa6',.31,.065,0,1.04,.015);ellipsoid(body,'#edca75',.02,.99,.34,.09,.10,.04);break;}
+   const cloth=new THREE.Mesh(new THREE.ShapeGeometry(shape,24),new THREE.MeshStandardMaterial({color:color('#5d477f'),side:THREE.DoubleSide,roughness:.9}));cloth.position.z=-.23;cloth.rotation.x=-.14;body.add(cloth);
+   torus(body,hexLight(color('#a67aa6'),.15),.31,.065,0,1.04,.015);ellipsoid(body,'#edca75',.02,.99,.34,.09,.10,.04);break;}
  case 'floatie':{
    torus(body,'#ea9fae',.44,.125,0,.53,.055);for(let i=0;i<8;i++){let a=i*Math.PI/4;star(body,'#fff0b0',Math.cos(a)*.46,.55,Math.sin(a)*.46,.06)}break;}
  case 'tux':{
-   ellipsoid(body,'#30445c',0,.67,.035,.445,.48,.375);
+   ellipsoid(body,color('#30445c'),0,.67,.035,.445,.48,.375);
    const bib=ellipsoid(body,'#f7e5d1',0,.75,.365,.17,.34,.077);
    for(let i=0;i<3;i++)ellipsoid(body,'#5f4661',0,.50+i*.1,.44,.028,.028,.02,12);const lb=ellipsoid(body,'#61394e',-.08,1.0,.40,.095,.06,.04);lb.rotation.z=.30;
    const rb=ellipsoid(body,'#61394e',.08,1.0,.40,.095,.06,.04);rb.rotation.z=-.30;
    ellipsoid(body,'#ecb56d',0,1,.44,.037,.037,.035);break;}
  case 'spacecoat':
-   ellipsoid(body,'#7467bd',0,.67,.02,.445,.48,.375);
-   ellipsoid(body,'#b5a9df',0,.65,.36,.18,.32,.077);star(body,'#e9d18a',.16,.90,.39,.09);torus(body,'#94c9d9',.31,.05,0,1.02,.015);break;
+   ellipsoid(body,color('#7467bd'),0,.67,.02,.445,.48,.375);
+   ellipsoid(body,hexLight(color('#b5a9df'),.18),0,.65,.36,.18,.32,.077);star(body,'#e9d18a',.16,.90,.39,.09);torus(body,'#94c9d9',.31,.05,0,1.02,.015);break;
+ case 'apron':
+   ellipsoid(body,'#be7a61',0,.64,.30,.30,.37,.10);
+   box(body,'#f0d0ae',0,.57,.40,.25,.13,.035);
+   for(const side of [-1,1])curve(body,'#f0d0ae',[new THREE.Vector3(side*.14,1.0,.28),new THREE.Vector3(side*.18,.86,.40),new THREE.Vector3(side*.21,.68,.37)],.026);
+   break;
+ case 'vest':
+   ellipsoid(body,'#7f9879',0,.67,.02,.445,.48,.375);
+   ellipsoid(body,'#e2c8a5',0,.72,.357,.12,.34,.055);
+   for(const side of [-1,1]){box(body,'#526f63',side*.23,.55,.29,.16,.16,.08);box(body,'#d1b27b',side*.23,.63,.34,.16,.038,.025)}
+   break;
+ case 'hoodie':
+   ellipsoid(body,'#8669b0',0,.67,.02,.445,.48,.375);
+   torus(body,'#b8a4d0',.32,.11,0,1.01,-.03);
+   box(body,'#b8a4d0',0,.53,.38,.25,.15,.035);
+   for(const side of [-1,1])curve(body,'#f1deba',[new THREE.Vector3(side*.08,.96,.37),new THREE.Vector3(side*.13,.86,.43),new THREE.Vector3(side*.09,.77,.42)],.012);
+   star(body,'#e8cf84',.18,.82,.34,.07);break;
  }
 }
 function addProp(arm:THREE.Group,id:string){
  const prop=new THREE.Group();prop.position.set(.03,-.40,.20);arm.add(prop);
- switch(id){
+ const color=(fallback:string)=>wardrobeColor(id,fallback);
+ switch(wardrobeShape(id)){
  case 'bouquet':
    for(let i=0;i<5;i++){const x=(i-2)*.065,y=.20+Math.sin(i*2)*.07;
     curve(prop,'#6b9b6e',[new THREE.Vector3(0,-.12,0),new THREE.Vector3(x*.5,.03,0),new THREE.Vector3(x,y,0)],.014);
-    const c=['#e99ab6','#ebbf75','#d3a9df','#f5d6a6','#e48d95'][i];
+    const c=color(['#e99ab6','#ebbf75','#d3a9df','#f5d6a6','#e48d95'][i]);
     for(let j=0;j<5;j++){const a=j*Math.PI*2/5;ellipsoid(prop,c,x+Math.cos(a)*.051,y+Math.sin(a)*.051,.025,.046,.055,.033,12)}
     ellipsoid(prop,'#f9d979',x,y,.056,.039,.039,.025,12);
    }break;
  case 'wand':
-   cone(prop,'#deb365',.022,.47,0,.18,0,.017);star(prop,'#f4d15f',0,.46,.04,.14);break;
+   cone(prop,'#deb365',.022,.47,0,.18,0,.017);star(prop,color('#f4d15f'),0,.46,.04,.14);break;
  case 'umbrella':{
-   cone(prop,'#ded0b7',.018,.56,0,.26,0,.018);const dome=ellipsoid(prop,'#bc719e',0,.62,0,.34,.15,.30);
-   for(let i=0;i<6;i++){const a=i*Math.PI/3;ellipsoid(prop,'#e5b5ce',Math.cos(a)*.29,.58,Math.sin(a)*.25,.065,.07,.065,12)}
+   cone(prop,'#ded0b7',.018,.56,0,.26,0,.018);const dome=ellipsoid(prop,color('#bc719e'),0,.62,0,.34,.15,.30);
+   for(let i=0;i<6;i++){const a=i*Math.PI/3;ellipsoid(prop,hexLight(color('#e5b5ce'),.22),Math.cos(a)*.29,.58,Math.sin(a)*.25,.065,.07,.065,12)}
    break;}
  case 'camera':
    box(prop,'#4b6978',0,.09,.04,.25,.18,.14);box(prop,'#c1c9ad',0,.19,.03,.13,.05,.1);
@@ -102,6 +135,19 @@ function addProp(arm:THREE.Group,id:string){
    ellipsoid(prop,'#b9e1ce',0,.08,.19,.057,.057,.017,18);break;
  case 'scepter':
    cone(prop,'#dfb96a',.026,.50,0,.19,0,.022);ellipsoid(prop,'#ca729c',0,.48,0,.095,.10,.095);torus(prop,'#efcb7a',.085,.019,0,.42,0);break;
+ case 'book':
+   box(prop,'#a66c83',0,.12,.035,.28,.22,.07);box(prop,'#f8e3c4',0,.12,.077,.25,.19,.035);
+   box(prop,'#714a66',-.12,.12,.068,.035,.23,.075);
+   star(prop,'#e3b875',.05,.12,.10,.052);break;
+ case 'tea':
+   cone(prop,'#d6a8bd',.12,.13,0,.08,.06,.16,24);
+   ellipsoid(prop,'#b47359',0,.15,.06,.137,.02,.137,20);
+   const handle=torus(prop,'#f0d6db',.069,.022,.16,.095,.06,false);
+   ellipsoid(prop,'#f7e3e0',0,-.015,.06,.17,.025,.17,24);break;
+ case 'lantern':
+   box(prop,'#a67550',0,.01,0,.22,.06,.18);box(prop,'#ffda83',0,.13,.005,.16,.18,.14);
+   for(const x of [-.087,.087])for(const z of [-.077,.077])box(prop,'#9c744b',x,.12,z,.024,.23,.023);
+   cone(prop,'#c49965',.17,.09,0,.26,0,.065,4);torus(prop,'#a67550',.06,.015,0,.35,0,false);break;
  }
 }
 function createCritter(items:string[]) {
@@ -111,7 +157,7 @@ function createCritter(items:string[]) {
  // Stylized toy joints: soft exaggerated head, tiny upright body, separate
  // shoulder pivots and a hinged tail, so choreography reads as character acting.
  ellipsoid(body,p.fur,0,.68,.0,.42,.49,.35);
- if(items[2]!=='tux'&&items[2]!=='spacecoat')ellipsoid(body,p.accent,0,.65,.28,.28,.32,.08);
+ if(!['tux','spacecoat','vest','hoodie'].includes(wardrobeShape(items[2])))ellipsoid(body,p.accent,0,.65,.28,.28,.32,.08);
  ellipsoid(body,p.dark,-.25,.15,.07,.25,.14,.31);
  ellipsoid(body,p.dark,.25,.15,.07,.25,.14,.31);
  for(const sign of [-1,1]){ellipsoid(body,p.fur,sign*.23,.30,0,.18,.20,.17)}
@@ -161,7 +207,7 @@ function createCritter(items:string[]) {
 }
 export default function CritterCoutureScene({items,spinning=false,reducedMotion=false}:{items:string[];spinning?:boolean;reducedMotion?:boolean}){
  const host=useRef<HTMLDivElement>(null);
- const controller=useRef<{replace:(items:string[])=>void;spin:boolean;reduce:boolean}|null>(null);
+ const controller=useRef<{replace:(items:string[])=>void;spin:boolean;reduce:boolean;rotate:(angle:number)=>void}|null>(null);
  const [usable,setUsable]=useState(false);
  const current=useRef(items);current.current=items;
  useEffect(()=>{
@@ -212,15 +258,20 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
    renderer.domElement.addEventListener('webglcontextlost',lost);renderer.domElement.addEventListener('webglcontextrestored',restored);
    const intersection=typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting??true}):null;intersection?.observe(container);
    const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(resize):null;observer?.observe(container);resize();
-   controller.current={replace(next){scene.remove(model.root);dispose(model.root);model=createCritter(next);model.root.rotation.y=-.17;scene.add(model.root);render()},spin:false,reduce:false};
-   let drag:number|null=null,manual=0;let renderedReduced=false;let lastDraw=-Infinity;
-   const down=(event:PointerEvent)=>{drag=event.clientX;renderer.domElement.setPointerCapture?.(event.pointerId)};
-   const move=(event:PointerEvent)=>{if(drag!==null){manual+=(event.clientX-drag)*.012;drag=event.clientX;model.root.rotation.y=manual;render()}};
-   const up=()=>{drag=null};
+   let drag:{x:number;y:number;id:number;started:boolean}|null=null,manual=0;let renderedReduced=false;let lastDraw=-Infinity;let dirty=false;let handTurnUntil=0;
+   controller.current={replace(next){scene.remove(model.root);dispose(model.root);model=createCritter(next);model.root.rotation.y=-.17;scene.add(model.root);render()},spin:false,reduce:false,rotate(angle){manual+=angle;handTurnUntil=performance.now()+2500;model.root.rotation.y=manual;render()}};
+   const down=(event:PointerEvent)=>{if(!event.isPrimary)return;drag={x:event.clientX,y:event.clientY,id:event.pointerId,started:false};};
+   const move=(event:PointerEvent)=>{
+     if(!drag||drag.id!==event.pointerId)return;
+     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+     if(!drag.started){if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){drag=null;return}if(Math.abs(dx)<5)return;drag.started=true;renderer.domElement.setPointerCapture?.(event.pointerId)}
+     manual+=dx*.011;drag.x=event.clientX;drag.y=event.clientY;handTurnUntil=performance.now()+2500;dirty=true;
+   };
+   const up=()=>{drag=null;};
    renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',up);
    const animate=(now:number)=>{
      const t=(now-start)/1000, controls=controller.current;
-     if(!document.hidden && document.hasFocus() && visible && !contextLost && controls && (!controls.reduce||!renderedReduced) && now-lastDraw>=(software?52:29)){
+     if(!document.hidden && document.hasFocus() && visible && !contextLost && controls && (!controls.reduce||!renderedReduced||dirty) && now-lastDraw>=(software?52:29)){
        lastDraw=now;
        const m=controls.reduce?0:1;
        model.body.position.y=Math.sin(t*2.8)*.026*m;model.head.rotation.z=Math.sin(t*1.6)*.055*m;model.tail.rotation.y=Math.sin(t*2.1)*.17*m;
@@ -230,11 +281,16 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
        if(model.pose==='bow'){model.body.rotation.x=(Math.sin(t*2.5)+1)*.13*m}
        else model.body.rotation.x=0;
        if(model.pose==='snuggle')model.body.position.y=Math.max(0,Math.sin(t*4))*.13*m;
-       if(model.pose==='twirl'&&controls.spin&&m)model.root.rotation.y=t*1.4;
-       else if(drag===null)model.root.rotation.y=manual+(controls.spin?Math.sin(t*1.1)*.8*m:-.17+Math.sin(t*.65)*.16*m);
+       if(model.pose==='present'){model.left.rotation.z=-1.13;model.right.rotation.z=1.13;model.head.rotation.y=Math.sin(t*2)*.14*m;}
+       if(model.pose==='sway'){model.body.rotation.z=Math.sin(t*2.7)*.12*m;model.left.rotation.z=-.8;model.right.rotation.z=.8;}
+       else model.body.rotation.z=0;
+       if(model.pose==='cheer'){model.left.rotation.z=-2.15;model.right.rotation.z=2.15;model.body.position.y=Math.max(0,Math.sin(t*3.7))*.19*m;}
+       if(drag?.started||now<handTurnUntil||dirty) model.root.rotation.y=manual;
+       else if(model.pose==='twirl'&&controls.spin&&m)model.root.rotation.y=manual+t*1.4;
+       else model.root.rotation.y=manual+(controls.spin?Math.sin(t*1.1)*.8*m:-.17+Math.sin(t*.65)*.16*m);
        const blink=t%4.7<.10 && m;
        model.eyes.forEach(eye=>eye.scale.y=blink ? .14 : 1);
-       render();renderedReduced=controls.reduce;
+       render();renderedReduced=controls.reduce;dirty=false;
      }else if(controls&&!controls.reduce){renderedReduced=false;}
      frame=requestAnimationFrame(animate);
    };frame=requestAnimationFrame(animate);setUsable(true);
@@ -246,5 +302,6 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
  return <div className="couture-model" aria-label="Animated custom critter preview. Drag to rotate.">
     {!usable&&<div className="couture-portrait-fallback"><CritterPortrait items={items}/></div>}
     <div className="couture-webgl" ref={host}/>
+    {usable&&<div className="couture-turn-controls" aria-label="Rotate outfit"><button type="button" aria-label="Turn critter left" onClick={()=>controller.current?.rotate(-Math.PI/4)}>↶</button><button type="button" aria-label="Turn critter right" onClick={()=>controller.current?.rotate(Math.PI/4)}>↷</button></div>}
  </div>;
 }

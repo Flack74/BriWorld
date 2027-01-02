@@ -3,6 +3,8 @@ package ws
 import (
 	"briworld/internal/domain"
 	"briworld/internal/party"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"math"
@@ -40,6 +42,20 @@ func IsSupportedMode(mode, roomType string) bool {
 	}
 	return false
 }
+
+// Use an unpredictable seed for private roles, hidden solutions and replay variety.
+// Daily Circuit is the one intentionally deterministic public daily challenge.
+func partySeed(mode string, now time.Time) (int64, error) {
+	if mode == "DAILY_CIRCUIT" {
+		return now.UTC().Truncate(24 * time.Hour).Unix(), nil
+	}
+	var raw [8]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return 0, err
+	}
+	return int64(binary.LittleEndian.Uint64(raw[:])), nil
+}
+
 func (r *Room) startParty() {
 	r.mu.Lock()
 	if r.GameState.Status != domain.RoomInProgress || r.partyEngine != nil || r.isCleanedUp {
@@ -54,16 +70,17 @@ func (r *Room) startParty() {
 	}
 	sort.Strings(players)
 	mode := r.GameState.GameMode
-	seed := time.Now().UnixNano()
-	if mode == "DAILY_CIRCUIT" {
-		seed = time.Now().UTC().Truncate(24 * time.Hour).Unix()
-	}
+	seed, seedErr := partySeed(mode, time.Now())
 	newEngine, ok := partyModes[mode]
 	if !ok {
 		r.mu.Unlock()
 		return
 	}
-	e, err := newEngine(players, seed)
+	var e party.Engine
+	err := seedErr
+	if err == nil {
+		e, err = newEngine(players, seed)
+	}
 	if err != nil {
 		r.GameState.Status = domain.RoomWaiting
 		var owner *Client

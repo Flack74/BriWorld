@@ -15,12 +15,13 @@ const (
 )
 
 type tumblewoodGuest struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Animal   string    `json:"animal"`
-	Wish     string    `json:"wish"`
-	Features [2]string `json:"features"`
-	Zone     string    `json:"zone"`
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Animal       string    `json:"animal"`
+	Wish         string    `json:"wish"`
+	Features     [2]string `json:"features"`
+	Zone         string    `json:"zone"`
+	PairDistance int       `json:"pair_distance"`
 }
 type tumblewoodVisit struct {
 	Guest     tumblewoodGuest `json:"guest"`
@@ -36,61 +37,52 @@ type tumblewoodMove struct {
 	Revision int    `json:"revision"`
 }
 type tumblewoodResult struct {
-	Visits         []tumblewoodVisit `json:"visits"`
-	Earned         int               `json:"earned"`
-	Bonus          int               `json:"bonus"`
-	GuestsHappy    int               `json:"guests_happy"`
-	ConnectedPaths int               `json:"connected_paths"`
+	Visits         []tumblewoodVisit         `json:"visits"`
+	Earned         int                       `json:"earned"`
+	Bonus          int                       `json:"bonus"`
+	GuestsHappy    int                       `json:"guests_happy"`
+	ConnectedPaths int                       `json:"connected_paths"`
+	Contract       *tumblewoodContractResult `json:"contract,omitempty"`
 }
 
 var tumblewoodGuests = []tumblewoodGuest{
-	{"fern", "Fern", "fox", "A shady reading nook", [2]string{"tree", "bench"}, "quiet"},
-	{"poppy", "Poppy", "rabbit", "A little garden picnic", [2]string{"flowers", "bench"}, "any"},
-	{"brook", "Brook", "otter", "A riverside nature walk", [2]string{"pond", "tree"}, "quiet"},
-	{"pebble", "Pebble", "duck", "Wildflowers by the water", [2]string{"flowers", "pond"}, "near"},
-	{"miso", "Miso", "cat", "A peaceful woodland snack", [2]string{"tree", "kiosk"}, "quiet"},
-	{"clover", "Clover", "hedgehog", "A sunny café seat", [2]string{"kiosk", "bench"}, "near"},
-	{"wren", "Wren", "bear", "A floral woodland stroll", [2]string{"flowers", "tree"}, "quiet"},
-	{"kip", "Kip", "frog", "A waterside rest stop", [2]string{"pond", "bench"}, "near"},
+	{"fern", "Fern", "fox", "A shady reading nook", [2]string{"tree", "bench"}, "quiet", 2},
+	{"poppy", "Poppy", "rabbit", "A little garden picnic", [2]string{"flowers", "bench"}, "any", 2},
+	{"brook", "Brook", "otter", "A riverside nature walk", [2]string{"pond", "tree"}, "quiet", 2},
+	{"pebble", "Pebble", "duck", "Wildflowers by the water", [2]string{"flowers", "pond"}, "near", 2},
+	{"miso", "Miso", "cat", "A peaceful woodland snack", [2]string{"tree", "kiosk"}, "quiet", 2},
+	{"clover", "Clover", "hedgehog", "A sunny café seat", [2]string{"kiosk", "bench"}, "near", 2},
+	{"wren", "Wren", "bear", "A floral woodland stroll", [2]string{"flowers", "tree"}, "quiet", 2},
+	{"kip", "Kip", "frog", "A waterside rest stop", [2]string{"pond", "bench"}, "near", 2},
 }
 
-type tumblewoodLayout struct {
-	Name  string
-	Rocks [2]int
-}
-
-// Each terrain and visitor triple has a verified solution using at most six
-// connected paths. Internal boulders change the route rather than just decor.
-var tumblewoodLayouts = []tumblewoodLayout{
-	{"Quiet meadow", [2]int{0, 24}},
-	{"Mossy bend", [2]int{12, 4}},
-	{"Pine ridge", [2]int{7, 8}},
-	{"Boulder pass", [2]int{17, 5}},
-	{"Fern grove", [2]int{11, 13}},
-}
 var tumblewoodWeather = []string{"morning", "sunset", "spring-rain", "starlight", "golden-hour"}
 var tumblewoodInitialStock = map[string]int{"path": 8, "tree": 3, "flowers": 3, "pond": 2, "bench": 3, "kiosk": 2}
 
 type tumblewood struct {
-	players      []string
-	rng          *rand.Rand
-	round        int
-	phase        string
-	board        []string
-	terrain      []string
-	owners       map[int]string
-	stock        map[string]int
-	guests       []tumblewoodGuest
-	weather      string
-	layout       string
-	ready        map[string]bool
-	scores       map[string]int
-	result       *tumblewoodResult
-	lastMove     *tumblewoodMove
-	revision     int
-	layoutOrder  []int
-	guestOrder   []int
-	weatherOrder []int
+	players         []string
+	rng             *rand.Rand
+	round           int
+	phase           string
+	board           []string
+	terrain         []string
+	owners          map[int]string
+	stock           map[string]int
+	guests          []tumblewoodGuest
+	weather         string
+	layout          string
+	ready           map[string]bool
+	scores          map[string]int
+	result          *tumblewoodResult
+	lastMove        *tumblewoodMove
+	revision        int
+	guestOrder      []int
+	weatherOrder    []int
+	contractOrder   []int
+	previousRecipes map[string]bool
+	previousTerrain map[string]bool
+	contract        *tumblewoodContract
+	witness         []string
 }
 
 func NewTumblewood(players []string, seed int64) (Engine, error) {
@@ -113,9 +105,10 @@ func NewTumblewood(players []string, seed int64) (Engine, error) {
 	}
 	// A full expedition visits three different terrains and skies and all
 	// eight original characters; the ninth guest is a seeded returning friend.
-	e.layoutOrder = e.rng.Perm(len(tumblewoodLayouts))
 	e.guestOrder = e.rng.Perm(len(tumblewoodGuests))
 	e.weatherOrder = e.rng.Perm(len(tumblewoodWeather))
+	e.contractOrder = e.rng.Perm(len(tumblewoodContractKinds))
+	e.previousRecipes, e.previousTerrain = map[string]bool{}, map[string]bool{}
 	e.reset()
 	return e, nil
 }
@@ -128,10 +121,18 @@ func (e *tumblewood) reset() {
 	}
 	e.board[tumblewoodGate] = "gate"
 	e.terrain[tumblewoodGate] = "entrance"
-	// Seeded layouts force the route to curve around protected natural terrain.
-	layout := tumblewoodLayouts[e.layoutOrder[e.round-1]]
-	e.layout = layout.Name
-	for _, idx := range layout.Rocks {
+	identities := make([]tumblewoodGuest, 3)
+	for i := range identities {
+		identities[i] = tumblewoodGuests[e.guestOrder[((e.round-1)*3+i)%len(e.guestOrder)]]
+	}
+	puzzle := tumblewoodGeneratePuzzle(e.rng, identities, tumblewoodContractKinds[e.contractOrder[e.round-1]], e.previousRecipes, e.previousTerrain, e.round)
+	e.layout, e.guests = puzzle.Layout, puzzle.Guests
+	e.contract, e.witness = &puzzle.Contract, puzzle.Witness
+	e.previousTerrain[tumblewoodTerrainKey(puzzle.Rocks)] = true
+	for _, guest := range e.guests {
+		e.previousRecipes[tumblewoodRecipe(guest)] = true
+	}
+	for _, idx := range puzzle.Rocks {
 		e.board[idx] = "rock"
 		e.terrain[idx] = "boulders"
 	}
@@ -140,10 +141,6 @@ func (e *tumblewood) reset() {
 		e.stock[k] = v
 	}
 	e.owners = map[int]string{}
-	e.guests = make([]tumblewoodGuest, 3)
-	for i := range e.guests {
-		e.guests[i] = tumblewoodGuests[e.guestOrder[((e.round-1)*3+i)%len(e.guestOrder)]]
-	}
 	e.weather = tumblewoodWeather[e.weatherOrder[e.round-1]]
 	e.ready = map[string]bool{}
 	e.result = nil
@@ -209,8 +206,7 @@ func (e *tumblewood) evaluate() *tumblewoodResult {
 		first := []int{}
 		second := []int{}
 		for cell := range access {
-			distance := tumblewoodDistance(cell, tumblewoodGate)
-			if (guest.Zone == "quiet" && distance < 3) || (guest.Zone == "near" && distance > 2) {
+			if !tumblewoodZoneAllows(guest.Zone, cell) {
 				continue
 			}
 			if e.board[cell] == guest.Features[0] {
@@ -220,9 +216,13 @@ func (e *tumblewood) evaluate() *tumblewoodResult {
 				second = append(second, cell)
 			}
 		}
+		maxDistance := guest.PairDistance
+		if maxDistance < 1 {
+			maxDistance = 2
+		}
 		for _, a := range first {
 			for _, b := range second {
-				if tumblewoodDistance(a, b) <= 2 {
+				if tumblewoodDistance(a, b) <= maxDistance {
 					near = true
 				}
 			}
@@ -232,6 +232,9 @@ func (e *tumblewood) evaluate() *tumblewoodResult {
 		case near:
 			v.Points = 50
 			v.Detail = "Both wishes reached, close together"
+			if maxDistance == 1 {
+				v.Detail = "Both wishes reached, side by side"
+			}
 			r.GuestsHappy++
 		case len(first) > 0 && len(second) > 0:
 			v.Points = 30
@@ -251,7 +254,9 @@ func (e *tumblewood) evaluate() *tumblewoodResult {
 			builtPaths++
 		}
 	}
-	if r.GuestsHappy == len(e.guests) && builtPaths <= 6 {
+	r.Contract = tumblewoodCheckContract(e.contract, e.board, paths, access, builtPaths)
+	contractSatisfied := r.Contract != nil && r.Contract.Satisfied || r.Contract == nil && builtPaths <= 6
+	if r.GuestsHappy == len(e.guests) && contractSatisfied {
 		r.Bonus = 10
 		r.Earned += r.Bonus
 	}
@@ -268,11 +273,15 @@ func (e *tumblewood) Snapshot(viewer string) Snapshot {
 			locked = append(locked, p)
 		}
 	}
-	instruction := "Build paths from the gate. Place both of each visitor's wishes beside connected paths and within two tiles of each other. Quiet guests want both wishes at least three tiles from the gate; near-gate guests want both within two."
+	instruction := "Build connected paths. Meet each guest’s feature, preferred zone and spacing wishes. Complete the ranger contract for a bonus."
 	result := e.evaluate()
 	if e.result != nil {
 		copyResult := *e.result
 		copyResult.Visits = append([]tumblewoodVisit(nil), e.result.Visits...)
+		if e.result.Contract != nil {
+			c := *e.result.Contract
+			copyResult.Contract = &c
+		}
 		result = &copyResult
 	}
 	stock := map[string]int{}
@@ -300,6 +309,10 @@ func (e *tumblewood) Snapshot(viewer string) Snapshot {
 		"weather": e.weather, "layout": e.layout, "budget": tumblewoodBudget, "budget_remaining": tumblewoodBudget - len(e.owners),
 		"reachable": reachable, "accessible": habitats, "owners": owners, "revision": e.revision,
 		"preview": result,
+	}
+	if e.contract != nil {
+		contract := *e.contract
+		data["contract"] = contract
 	}
 	if e.lastMove != nil {
 		last := *e.lastMove

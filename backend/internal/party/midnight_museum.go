@@ -11,7 +11,7 @@ import (
 const museumRounds = 3
 
 type museumExhibit struct {
-	ID, Name, Material, Gallery string
+	ID, Name, Material, Gallery, Shape, Tint string
 }
 type museumStatement struct {
 	Player string `json:"player"`
@@ -30,34 +30,34 @@ type museumResult struct {
 	Thief   bool   `json:"thief"`
 }
 type midnightMuseum struct {
-	players    []string
-	rng        *rand.Rand
-	round      int
-	stage      string
-	phase      string
-	scores     map[string]int
-	thieves    []string
-	thief      string
-	target     museumExhibit
-	clues      map[string]string
-	pins       map[string]bool
-	statements map[string]bool
-	inspected  map[string]string
-	notes      map[string]string
-	board      []museumStatement
-	locks      map[string]bool
-	ballots    map[string]museumBallot
-	results    []museumResult
-	caught     bool
+	players        []string
+	rng            *rand.Rand
+	round          int
+	stage          string
+	phase          string
+	scores         map[string]int
+	thieves        []string
+	thief          string
+	target         museumExhibit
+	exhibits       []museumExhibit
+	deck           []museumExhibit
+	scenarios      []museumScenario
+	scenario       museumScenario
+	evidence       map[string]museumEvidence
+	stationReports map[string]string
+	clues          map[string]string
+	pins           map[string]bool
+	statements     map[string]bool
+	inspected      map[string]string
+	notes          map[string]string
+	board          []museumStatement
+	locks          map[string]bool
+	ballots        map[string]museumBallot
+	results        []museumResult
+	caught         bool
 }
 
-var museumExhibits = []museumExhibit{
-	{"opal", "Moon Opal", "glass", "Moon Gallery"},
-	{"astrolabe", "Brass Astrolabe", "metal", "Navigation Hall"},
-	{"bird", "Jade Bird", "stone", "Botanical Wing"},
-	{"clock", "Enchanted Clock", "metal", "Clockwork Room"},
-}
-var museumStations = []string{"camera", "cabinet", "ledger"}
+type museumEvidence struct{ Alibi, Excluded string }
 
 func NewMidnightMuseum(players []string, seed int64) (Engine, error) {
 	if len(players) < 4 || len(players) > 8 {
@@ -77,6 +77,10 @@ func NewMidnightMuseum(players []string, seed int64) (Engine, error) {
 	e := &midnightMuseum{players: append([]string(nil), players...), rng: rng, scores: scores}
 	e.thieves = append([]string(nil), players...)
 	rng.Shuffle(len(e.thieves), func(i, j int) { e.thieves[i], e.thieves[j] = e.thieves[j], e.thieves[i] })
+	e.deck = append([]museumExhibit(nil), museumExhibits...)
+	rng.Shuffle(len(e.deck), func(i, j int) { e.deck[i], e.deck[j] = e.deck[j], e.deck[i] })
+	e.scenarios = append([]museumScenario(nil), museumScenarios...)
+	rng.Shuffle(len(e.scenarios), func(i, j int) { e.scenarios[i], e.scenarios[j] = e.scenarios[j], e.scenarios[i] })
 	e.newCase()
 	return e, nil
 }
@@ -85,7 +89,10 @@ func (e *midnightMuseum) newCase() {
 	e.phase = "playing"
 	e.stage = "investigate"
 	e.thief = e.thieves[e.round-1]
-	e.target = museumExhibits[e.rng.Intn(len(museumExhibits))]
+	e.exhibits = append([]museumExhibit(nil), e.deck[(e.round-1)*4:e.round*4]...)
+	e.scenario = e.scenarios[e.round-1]
+	e.target = e.exhibits[e.rng.Intn(4)]
+	e.evidence = map[string]museumEvidence{}
 	e.clues = map[string]string{}
 	e.pins = map[string]bool{}
 	e.statements = map[string]bool{}
@@ -105,7 +112,7 @@ func (e *midnightMuseum) newCase() {
 	// Each genuine clue excludes one witness and one exhibit. Together they uniquely identify thief and object
 	// while no single clue is decisive. The thief receives a plausible but false observation to pin as a bluff.
 	excluded := []museumExhibit{}
-	for _, x := range museumExhibits {
+	for _, x := range e.exhibits {
 		if x.ID != e.target.ID {
 			excluded = append(excluded, x)
 		}
@@ -139,31 +146,19 @@ func (e *midnightMuseum) newCase() {
 	for i, p := range witnesses {
 		alibi := alibis[i]
 		exhibit := excluded[i%len(excluded)]
-		e.clues[p] = fmt.Sprintf("Time-stamped entry log places %s outside the gallery during the blackout. The %s cabinet did not open.", alibi, exhibit.Name)
+		e.evidence[p] = museumEvidence{alibi, exhibit.ID}
+		e.clues[p] = fmt.Sprintf(e.scenario.Alibi, alibi) + " " + fmt.Sprintf(e.scenario.Exclusion, exhibit.Name)
 	}
-	e.clues[e.thief] = fmt.Sprintf("Time-stamped entry log places %s outside the gallery during the blackout. The %s cabinet did not open.", witnesses[e.rng.Intn(len(witnesses))], e.target.Name)
-}
-
-func (e *midnightMuseum) stationReport(station string) string {
-	switch station {
-	case "camera":
-		// Separate useful negative evidence, never names the culprit.
-		for _, p := range e.players {
-			if p != e.thief {
-				return fmt.Sprintf("Camera archive: %s was at the information desk during the blackout.", p)
-			}
-		}
-	case "cabinet":
-		for _, x := range museumExhibits {
-			if x.ID != e.target.ID {
-				return fmt.Sprintf("Cabinet sensor: the %s remained sealed.", x.Name)
-			}
-		}
-	case "ledger":
-		return fmt.Sprintf("Inventory ledger: the missing exhibit is made of %s.", e.target.Material)
+	fakeAlibi := witnesses[e.rng.Intn(len(witnesses))]
+	e.evidence[e.thief] = museumEvidence{fakeAlibi, e.target.ID}
+	e.clues[e.thief] = fmt.Sprintf(e.scenario.Alibi, fakeAlibi) + " " + fmt.Sprintf(e.scenario.Exclusion, e.target.Name)
+	e.stationReports = map[string]string{
+		"camera":  fmt.Sprintf(e.scenario.CameraReport, witnesses[e.rng.Intn(len(witnesses))]),
+		"cabinet": fmt.Sprintf(e.scenario.CabinetReport, excluded[0].Name),
+		"ledger":  fmt.Sprintf(e.scenario.LedgerReport, excluded[1].Name),
 	}
-	return ""
 }
+func (e *midnightMuseum) stationReport(station string) string { return e.stationReports[station] }
 
 func (e *midnightMuseum) Snapshot(viewer string) Snapshot {
 	scores := map[string]int{}
@@ -175,13 +170,13 @@ func (e *midnightMuseum) Snapshot(viewer string) Snapshot {
 		}
 	}
 	exhibits := []map[string]string{}
-	for _, x := range museumExhibits {
-		exhibits = append(exhibits, map[string]string{"id": x.ID, "name": x.Name, "gallery": x.Gallery})
+	for _, x := range e.exhibits {
+		exhibits = append(exhibits, map[string]string{"id": x.ID, "name": x.Name, "gallery": x.Gallery, "shape": x.Shape, "tint": x.Tint})
 	}
-	data := map[string]any{"stage": e.stage, "players": append([]string(nil), e.players...), "exhibits": exhibits, "board": append([]museumStatement{}, e.board...), "stations": []map[string]string{
-		{"id": "camera", "title": "Security camera", "description": "Recover part of the visitor log."},
-		{"id": "cabinet", "title": "Cabinet sensor", "description": "Check one sealed display."},
-		{"id": "ledger", "title": "Inventory desk", "description": "Read the exhibit material record."},
+	data := map[string]any{"stage": e.stage, "case_title": e.scenario.Title, "case_brief": e.scenario.Brief, "players": append([]string(nil), e.players...), "exhibits": exhibits, "board": append([]museumStatement{}, e.board...), "stations": []map[string]string{
+		{"id": "camera", "title": e.scenario.Camera, "description": "Recover a verified staff alibi."},
+		{"id": "cabinet", "title": e.scenario.Cabinet, "description": "Rule out a recorded exhibit."},
+		{"id": "ledger", "title": e.scenario.Ledger, "description": "Check another independent record."},
 	}}
 	if _, ok := e.scores[viewer]; ok && e.phase == "playing" {
 		role := "witness"
@@ -267,7 +262,7 @@ func (e *midnightMuseum) Act(player string, action Action) error {
 		return fmt.Errorf("Unknown museum suspect")
 	}
 	valid := false
-	for _, x := range museumExhibits {
+	for _, x := range e.exhibits {
 		if x.ID == action.Choices[1] {
 			valid = true
 		}
@@ -337,7 +332,7 @@ func (e *midnightMuseum) Advance() {
 		}
 		e.scores[p] += pts
 		name := ""
-		for _, x := range museumExhibits {
+		for _, x := range e.exhibits {
 			if x.ID == b.Object {
 				name = x.Name
 			}

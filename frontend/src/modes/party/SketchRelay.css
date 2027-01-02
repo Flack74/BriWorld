@@ -106,9 +106,9 @@
  .sr-paper-caption{display:none}.sr-viewfinder{margin:0 0 4px}
  .sr-tool-panel{display:grid;grid-template-columns:1fr;gap:4px;padding:5px}
  .sr-tool-heading{display:none}.sr-colors{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;grid-column:auto}
- .sr-colors .sr-swatch{max-width:none;width:100%;min-height:44px;height:44px;aspect-ratio:auto}
+ .sr-colors .sr-swatch{max-width:none;width:100%;min-height:max(44px,calc(44px * var(--sr-tool-scale,1)));height:max(44px,calc(44px * var(--sr-tool-scale,1)));aspect-ratio:auto}
  .sr-brushes,.sr-action-strip,.sr-pass-btn,.sr-editor[data-tool-layout=left] .sr-action-strip,.sr-editor[data-tool-layout=left] .sr-pass-btn{grid-column:auto;grid-row:auto}
- .sr-brushes button,.sr-main-btn,.sr-secondary-btn{min-height:44px}
+ .sr-brushes button,.sr-main-btn,.sr-secondary-btn{min-height:max(44px,calc(44px * var(--sr-tool-scale,1)))}
  .sr-key-help,.sr-tool-panel .sr-microcopy{display:none}
  .sr-guess-layout{grid-template-columns:minmax(0,1fr) minmax(180px,.8fr)}
 }

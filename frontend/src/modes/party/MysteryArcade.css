@@ -167,3 +167,109 @@
  .gh-arena>.mystery-muted{font-size:11px;margin:4px 0 7px}
  .gh-arena{padding:9px}
 }
+/* Direct touch selection complements the d-pad; a scrolling gesture never acts.
+   Blue waypoint and green destination are distinct on both board views. */
+.gh-scene canvas{touch-action:pan-y}
+.gh-world-cell.gh-via,.gh-flat-cell.gh-via{background:#485287;color:#fff;border-color:#c2cafa}
+.gh-legend-via{background:#b2bbf2}
+.gh-guest{font-size:11px;color:var(--mystery-muted);margin:5px 0 0}
+.gh-quick-item{display:block!important;font-size:11px!important;min-height:var(--mystery-hit);width:100%;margin-top:6px}
+@media (orientation:landscape) and (max-height:570px){
+ .mystery-stage{gap:6px}
+ .mystery-hero{min-height:75px!important;padding:8px 11px!important;align-items:center}
+ .mystery-hero-copy h2{font-size:24px}
+ .mystery-hero-copy p{font-size:11px}
+ .mystery-panel{padding:9px}
+ .gh-workspace{grid-template-columns:minmax(0,1.12fr) minmax(0,.88fr);gap:8px;align-items:start}
+ .gh-workspace .gh-side{display:flex;flex-direction:column;grid-column:2;grid-row:1;gap:7px}
+ .gh-arena{grid-column:1;grid-row:1}
+ .gh-workspace .gh-role,.gh-workspace .gh-request{grid-column:auto;grid-row:auto}
+ .gh-log{grid-column:1/-1;grid-row:2}
+ .gh-arena .gh-viewport{aspect-ratio:auto;height:clamp(160px,48vh,260px)}
+ .gh-arena>.mystery-muted{font-size:10px;margin:3px 0}
+ .gh-role .gh-mascot{width:42px}
+ .gh-role h3{font-size:16px}
+ .gh-role .gh-role-guidance{display:none}
+ .gh-role-help{display:block;font-size:10px}
+ .gh-request>div:nth-child(2)>svg:first-child{width:36px;height:36px}
+ .gh-request strong{font-size:12px;line-height:1.2}
+ .gh-request small{font-size:10px}
+ .gh-controls{gap:4px;padding:4px}
+ .gh-board-legend{gap:6px;font-size:9px;flex-wrap:wrap}
+ .mm-stage .mystery-steps{position:sticky;top:0}
+ .mm-ready{min-height:44px}
+ .mm-stage .mystery-workspace{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+ .mm-stage .mm-stations{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .mm-stage .mm-station{min-height:68px;padding:4px}
+ .mm-stage .mm-cards{max-height:230px}
+}
+/* Keep the plan lock reachable after a direct tap on the board without a
+   long scroll back through guest details or the public log. */
+@media (orientation:portrait) and (max-width:740px){
+ .gh-workspace .gh-plans{position:sticky;bottom:0;z-index:11;padding:7px;background:#33273fec;backdrop-filter:blur(10px);box-shadow:0 -4px 18px #160e2c55;align-self:end}
+ .gh-plans>.mystery-kicker{display:none}
+ .gh-plans .gh-actions{grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:4px}
+ .gh-plans .gh-actions .mystery-btn{padding:4px!important;min-height:var(--mystery-hit);font-size:11px;gap:4px}
+ .gh-plans .gh-actions svg{width:13px}
+ .gh-plans .gh-plan-preview{padding:5px 7px;margin:4px 0;font-size:10px;min-height:25px}
+ .gh-plans .mystery-wide{margin:0;min-height:var(--mystery-hit)}
+}
+@media (orientation:landscape) and (max-height:570px){
+ .mystery-hero{min-height:64px!important;padding:6px 10px!important}
+ .mystery-hero-copy{min-width:0;max-width:76%}
+ .mystery-hero-copy h2{font-size:21px;margin:2px 0}
+ .mystery-hero-copy p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;line-height:1.3}
+ .mystery-phase{padding:4px 7px;gap:2px;min-width:81px}
+ .mystery-phase strong,.mystery-phase small{font-size:9px}
+ .mystery-steps{padding:3px!important;gap:3px!important}
+ .mystery-steps>span{padding:6px 4px;font-size:10px}
+ .mm-stage .mm-role{gap:5px}
+ .mm-role .mm-portrait{width:62px}
+ .mm-role h3{font-size:17px}
+ .mm-role-copy>p{font-size:11px}
+ .mm-secret{margin:6px 0!important;padding:7px!important}
+}
+/* Immersive landscape already has the mode title and countdown in the
+   surrounding arena header. Reuse that space for the playable hotel board. */
+@media (orientation:landscape) and (max-height:570px){
+ .bw-arena.is-immersive.is-landscape .gh-stage{gap:4px}
+ .bw-arena.is-immersive.is-landscape .gh-stage .gh-hero{min-height:37px!important;padding:4px 9px!important;gap:5px}
+ .bw-arena.is-immersive.is-landscape .gh-hero-copy h2{display:none}
+ .bw-arena.is-immersive.is-landscape .gh-hero-copy{max-width:76%}
+ .bw-arena.is-immersive.is-landscape .gh-hero-copy .mystery-kicker{font-size:9px}
+ .bw-arena.is-immersive.is-landscape .gh-hero-copy p{margin-top:1px;font-size:10px}
+ .bw-arena.is-immersive.is-landscape .gh-hero .mystery-phase{display:flex;flex-direction:row;align-items:center;gap:6px;min-width:0;padding:4px 7px}
+ .bw-arena.is-immersive.is-landscape .gh-hero .mystery-phase>span{display:none}
+ .bw-arena.is-immersive.is-landscape .gh-progress{min-height:0;padding:4px 8px}
+ .bw-arena.is-immersive.is-landscape .gh-progress>div:first-child{font-size:10px}
+ .bw-arena.is-immersive.is-landscape .gh-progress>div:first-child svg{height:13px;width:13px}
+ .bw-arena.is-immersive.is-landscape .gh-workspace{gap:5px;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+ .bw-arena.is-immersive.is-landscape .gh-arena{padding:5px}
+ .bw-arena.is-immersive.is-landscape .gh-arena>.mystery-kicker,.bw-arena.is-immersive.is-landscape .gh-arena>.mystery-muted{display:none}
+ .bw-arena.is-immersive.is-landscape .gh-scene-toolbar{padding:2px 6px}
+ .bw-arena.is-immersive.is-landscape .gh-view-toggle{min-height:44px;padding:4px 9px}
+ .bw-arena.is-immersive.is-landscape .gh-viewport{height:clamp(158px,calc(100dvh - 188px),300px);aspect-ratio:auto}
+ .bw-arena.is-immersive.is-landscape .gh-board-legend{margin:4px 0 0}
+ .bw-arena.is-immersive.is-landscape .gh-side{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ .bw-arena.is-immersive.is-landscape .gh-side>.gh-role{grid-row:1;grid-column:1/-1;padding:5px 7px}
+ .bw-arena.is-immersive.is-landscape .gh-workspace[data-request=true] .gh-side>.gh-role{grid-column:1}
+ .bw-arena.is-immersive.is-landscape .gh-side>.gh-request{grid-row:1;grid-column:2;padding:5px 7px}
+ .bw-arena.is-immersive.is-landscape .gh-side>.gh-plans,.bw-arena.is-immersive.is-landscape .gh-side>.gh-report{grid-column:1/-1;padding:6px}
+ .bw-arena.is-immersive.is-landscape .gh-role .gh-mascot{display:none}
+ .bw-arena.is-immersive.is-landscape .gh-role h3{font-size:13px}
+ .bw-arena.is-immersive.is-landscape .gh-role-help summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+ .bw-arena.is-immersive.is-landscape .gh-role-help[open] summary{min-height:44px}
+ .bw-arena.is-immersive.is-landscape .gh-request>.mystery-kicker,.bw-arena.is-immersive.is-landscape .gh-role .mystery-kicker{font-size:8px;letter-spacing:.04em}
+ .bw-arena.is-immersive.is-landscape .gh-request>div:nth-child(2){margin-top:3px;gap:4px}
+ .bw-arena.is-immersive.is-landscape .gh-request>div:nth-child(2)>svg:first-child{width:28px;height:28px}
+ .bw-arena.is-immersive.is-landscape .gh-request strong{font-size:11px;line-height:1.2}
+ .bw-arena.is-immersive.is-landscape .gh-request small,.bw-arena.is-immersive.is-landscape .gh-guest{font-size:9px;line-height:1.2;margin-top:2px}
+ .bw-arena.is-immersive.is-landscape .gh-quick-item{display:none!important}
+ .bw-arena.is-immersive.is-landscape .gh-plans>.mystery-kicker{display:none}
+ .bw-arena.is-immersive.is-landscape .gh-plans .gh-actions{grid-template-columns:repeat(auto-fit,minmax(57px,1fr));gap:3px;margin-top:0}
+ .bw-arena.is-immersive.is-landscape .gh-plans .gh-actions .mystery-btn{min-height:max(44px,var(--mystery-hit));padding:3px;gap:3px;font-size:10px}
+ .bw-arena.is-immersive.is-landscape .gh-plans .gh-actions svg{width:12px}
+ .bw-arena.is-immersive.is-landscape .gh-plans .gh-plan-preview{margin:4px 0;padding:4px 6px;min-height:25px;font-size:10px}
+ .bw-arena.is-immersive.is-landscape .gh-plans .mystery-wide{min-height:max(44px,var(--mystery-hit));margin:0}
+ .bw-arena.is-immersive.is-landscape .gh-dpad .mystery-btn,.bw-arena.is-immersive.is-landscape .gh-control-action .mystery-btn{min-height:44px;min-width:44px}
+}

@@ -35,3 +35,11 @@ test('spectator never sees private clue and cannot act',()=>{
  expect(screen.getByRole('button',{name:/Security camera/})).toBeDisabled();
  expect(send).not.toHaveBeenCalled();
 });
+test('authored new artifact ID and scenario remain selectable without assumptions about the original four',()=>{
+ const send=jest.fn(),state=base();state.data.stage='vote';state.data.case_title='The Masked Gala';
+ state.data.exhibits=[{id:'reefmask',name:'Reef Festival Mask',gallery:'Ocean Archive',shape:'mask',tint:'#9ac7b6'},{id:'vase',name:'Thistle Vase',gallery:'Pottery Archive',shape:'vessel',tint:'#a9c78a'}];
+ render(<MidnightMuseum state={state} username="Mira" onAction={send} timeRemaining={30}/>);
+ expect(screen.getByText('The Masked Gala')).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:/Niko/}));fireEvent.click(screen.getByRole('button',{name:/Reef Festival Mask/}));fireEvent.click(screen.getByRole('button',{name:/Lock accusation/}));
+ expect(send).toHaveBeenCalledWith({kind:'vote',choices:['Niko','reefmask']});
+});

@@ -39,3 +39,16 @@ test("optional original line is included in the private argument action",()=>{
  fireEvent.click(screen.getByRole("button",{name:/Submit argument/}));
  expect(send).toHaveBeenCalledWith({kind:"argue",choices:["Floating spoon","Physics is serious"],text:"The cookie demands justice!"});
 });
+test("absent counsel cannot receive votes, submitted case remains eligible",()=>{
+ const state=initial();state.data.role="jury";state.data.stage="vote";state.data.reasons=["Best evidence","Biggest laugh","Clearest logic"];state.data.arguments=[{player:"",side:"A",evidence:"Floating spoon",framing:"Gravity did it"}];
+ const send=jest.fn();render(<CourtOfNonsense state={state} username="Cal" timeRemaining={20} onAction={send}/>);
+ expect(screen.getByRole("button",{name:/Side B · no argument/})).toBeDisabled();
+ fireEvent.click(screen.getByRole("button",{name:/Vote A/}));fireEvent.click(screen.getByRole("button",{name:"Best evidence"}));fireEvent.click(screen.getByRole("button",{name:/Lock verdict/}));
+ expect(send).toHaveBeenCalledWith({kind:"vote",choice:"A",number:0});
+});
+test("empty court has no eligible ballot",()=>{
+ const state=initial();state.data.role="jury";state.data.stage="vote";state.data.reasons=["Best evidence"];state.data.arguments=[];
+ const send=jest.fn();render(<CourtOfNonsense state={state} username="Cal" timeRemaining={3} onAction={send}/>);
+ expect(screen.getByRole("button",{name:/Side A · no argument/})).toBeDisabled();expect(screen.getByRole("button",{name:/Side B · no argument/})).toBeDisabled();expect(screen.getByRole("button",{name:/Lock verdict/})).toBeDisabled();
+ expect(screen.getByText(/Court will declare a hung jury shortly/)).toBeInTheDocument();
+});

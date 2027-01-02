@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowLeft, ArrowRight, ChevronUp, CloudSun, Flag, Gamepad2, Keyboard, Play, RotateCcw, Star, Trophy, Zap, Check, Pause } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronUp, CloudSun, Flag, Gamepad2, Keyboard, Play, RotateCcw, Star, Trophy, Zap, Check, Pause, Coins, Gem } from "lucide-react";
 import { formatArcadeKey, useArcadeControls, type ArcadeAction } from "@/hooks/useArcadeControls";
 import type { PartyModeProps } from "./types";
 import { HOP_DASH,HOP_HZ,HOP_JUMP,HOP_LEFT,HOP_RIGHT,MAX_HOP_TICKS,encodeHopReplay,hopPoints,startHop,starCount,stepHop,type HopCourse,type HopRunner } from "./cloudhopPhysics";
 import { drawHop,HOP_SKINS } from "./cloudhopArt";
+import AudioManager from "@/lib/audioManager";
 import "./CloudhopCrew.css";
 
-interface HopResult {player:string;ticks:number;checkpoints:number;stars:number;deaths:number;finished:boolean;points:number;abstained:boolean}
+interface HopResult {player:string;ticks:number;checkpoints:number;stars:number;gems?:number;combo?:number;rewards?:number;deaths:number;finished:boolean;points:number;abstained:boolean}
 interface HopData {course:HopCourse;maxTicks:number;canPlay:boolean;myRun?:HopResult;results?:HopResult[]}
 type Status="ready"|"running"|"paused"|"finished"|"locked";
 interface Attempt {runner:HopRunner; masks:number[]}
@@ -56,7 +57,7 @@ function Results({results,round,total,course,username,done,scores}:{
         <div className="cloudhop-racer">
           <strong>{r.player}{r.player===username?" · You":""}</strong>
           {r.final ? <small>Final verified score</small> :
-            <small>{r.abstained?"No run submitted":`${r.finished?"Finished":"Partial run"} · ${clock(r.ticks)} · ${r.checkpoints}/3 flags · ${r.stars} stars`}</small>}
+            <small>{r.abstained?"No run submitted":`${r.finished?"Finished":"Partial run"} · ${clock(r.ticks)} · ${r.checkpoints}/3 flags · ${r.stars-(r.gems??0)} coins · ${r.gems??0} gems${r.combo&&r.combo>=3?` · chain ×${r.combo}`:""}`}</small>}
         </div>
         <span className="cloudhop-racer-points">{r.points}<small> pts</small></span>
       </div>)}
@@ -107,18 +108,34 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
   const img=useRef<HTMLImageElement|null>(null);
   const keys=useRef(new Set<string>());
   const pointers=useRef(new Map<number,number>());
+  // Short action taps remain pending until a simulation frame records them.
+  const pendingActions=useRef(0);
   const lastInput=useRef(0);
   const facing=useRef(1);
   const camera=useRef(0);
+  const cameraY=useRef(104);
   const lastHud=useRef(0);
   const submitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const autoSent=useRef(false);
   const options=useRef({skin,showGhost,autoRun,settings,matchesKey,active});
   options.current={skin,showGhost,autoRun,settings,matchesKey,active};
   const onActionRef=useRef(onAction);onActionRef.current=onAction;
+  const sampleHeld=useCallback(()=>{
+    const o=options.current;let input=0;
+    if(!editable(document.activeElement))for(const key of keys.current)for(const c of controls){
+      if(o.matchesKey(c.action,key))input|=c.mask;
+    }
+    for(const v of pointers.current.values())input|=v;
+    if(o.autoRun&&!(input&(HOP_LEFT|HOP_RIGHT)))input|=HOP_RIGHT;
+    return input;
+  },[]);
+  const syncPressed=useCallback(()=>{
+    const input=statusRef.current==="running"?sampleHeld():0;
+    lastInput.current=input;setPressed(input);
+  },[sampleHeld]);
 
   const clearControls=useCallback(()=>{
-    keys.current.clear();pointers.current.clear();lastInput.current=0;setPressed(0);
+    keys.current.clear();pointers.current.clear();pendingActions.current=0;lastInput.current=0;setPressed(0);
   },[]);
   const storeAttempt=useCallback(()=>{
     if(!runner.current.tick)return;
@@ -134,7 +151,7 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     if(runner.current.tick)storeAttempt();
     oldGhost.current=best.current;
     ghostRunner.current=oldGhost.current?startHop(course):null;
-    runner.current=startHop(course);masks.current=[];camera.current=0;facing.current=1;
+    runner.current=startHop(course);masks.current=[];camera.current=0;cameraY.current=104;facing.current=1;
     setDisplay({...runner.current});setError("");clearControls();setStatus("running");
     // Keep focus in the arena so movement keys do not click a focused
     // start button or cause the chat/page to scroll.
@@ -181,9 +198,12 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
   },[active,timeRemaining,submitRun]);
   useEffect(()=>()=>{if(submitTimer.current)clearTimeout(submitTimer.current);},[]);
   useEffect(()=>{
-    const i=new Image();img.current=i;i.src="/arcade/cloudhop/sky.webp";
-    return ()=>{img.current=null;};
-  },[]);
+    const i=new Image();img.current=i;
+    const file=course.theme==="twilight"?"starfall.webp":course.theme==="daylight"?"windglass.webp":"sky.webp";
+    i.onerror=()=>{if(!i.src.endsWith("/sky.webp"))i.src="/arcade/cloudhop/sky.webp";};
+    i.src=`/arcade/cloudhop/${file}`;
+    return ()=>{i.onerror=null;img.current=null;};
+  },[course]);
   useEffect(()=>{
     const handleKey=(e:KeyboardEvent,down:boolean)=>{
       if(!options.current.active)return;
@@ -191,8 +211,12 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       const binding=controls.find(c=>options.current.matchesKey(c.action,e.code));
       if(binding&&statusRef.current==="running"){
         if(down)e.preventDefault();
-        if(down)keys.current.add(e.code);else keys.current.delete(e.code);
-      }else if(!down){keys.current.delete(e.code);}
+        if(down){
+          if(!keys.current.has(e.code)&&!e.repeat)pendingActions.current|=binding.mask&(HOP_JUMP|HOP_DASH);
+          keys.current.add(e.code);
+        }else keys.current.delete(e.code);
+        syncPressed();
+      }else if(!down){keys.current.delete(e.code);syncPressed();}
       else if(!e.repeat&&options.current.matchesKey("cancel",e.code)&&["running","paused"].includes(statusRef.current)){
         e.preventDefault();pause();
       }else if(!e.repeat&&options.current.matchesKey("confirm",e.code)&&e.target===canvas.current){
@@ -206,7 +230,12 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     window.addEventListener("keydown",kd);window.addEventListener("keyup",ku);
     window.addEventListener("blur",clean);document.addEventListener("visibilitychange",vis);
     return ()=>{window.removeEventListener("keydown",kd);window.removeEventListener("keyup",ku);window.removeEventListener("blur",clean);document.removeEventListener("visibilitychange",vis);};
-  },[clearControls,pause,setStatus,startRun,submitRun]);
+  },[clearControls,pause,setStatus,startRun,submitRun,syncPressed]);
+  useEffect(()=>{
+    const release=(e:PointerEvent)=>{if(pointers.current.delete(e.pointerId))syncPressed();};
+    window.addEventListener("pointerup",release);window.addEventListener("pointercancel",release);
+    return()=>{window.removeEventListener("pointerup",release);window.removeEventListener("pointercancel",release);};
+  },[syncPressed]);
   useEffect(()=>{
     const el=canvas.current;if(!el)return;
     const ctx=el.getContext("2d",{alpha:false});
@@ -216,7 +245,10 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     const resize=()=>{
       const r=el.getBoundingClientRect();
       if(r.width<1||r.height<1)return;
-      viewport.width=540*r.width/r.height;viewport.height=540;
+      const aspect=r.width/r.height;
+      // Closer portrait camera, with at least 430 world pixels of lookahead.
+      const logicalH=aspect<1.5?Math.max(420,430/aspect):r.height<440?470:540;
+      viewport.width=logicalH*aspect;viewport.height=logicalH;
       // Cap the backing buffer at ≥1080p on a wide display, and keep a
       // budget for mobile GPUs instead of blindly using a 3x DPR canvas.
       const dpr=Math.max(.65,Math.min(window.devicePixelRatio||1,2,1920/r.width,1440/r.height)*quality);
@@ -242,22 +274,21 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       }
       if(o.active&&statusRef.current==="running"&&!document.hidden){
         acc+=delta;
-        let input=0;
-        if(!editable(document.activeElement)){
-          for(const key of keys.current)for(const c of controls){if(o.matchesKey(c.action,key))input|=c.mask;}
-          if(o.settings.gamepadEnabled){try{input|=gamepadInput();}catch{/* gamepad may be disabled */}}
+        let input=sampleHeld();
+        if(!editable(document.activeElement)&&o.settings.gamepadEnabled){
+          try{const pad=gamepadInput();if(pad&(HOP_LEFT|HOP_RIGHT))input&=~(HOP_LEFT|HOP_RIGHT);input|=pad;}catch{/* gamepad unavailable */}
         }
-        for(const v of pointers.current.values())input|=v;
-        // Optional one-handed accessibility control. It produces the same
-        // normal right-input bit as holding the arrow or touch button;
-        // manual left/right overrides it and scoring has no special path.
-        if(o.autoRun&&!(input&(HOP_LEFT|HOP_RIGHT)))input|=HOP_RIGHT;
         if(input!==lastInput.current){lastInput.current=input;setPressed(input);}
         while(acc>=1/HOP_HZ&&statusRef.current==="running"){
           acc-=1/HOP_HZ;
-          masks.current.push(input);
-          const beforeCp=runner.current.cp,beforeDeath=runner.current.deaths;
-          stepHop(course,runner.current,input);
+          // If released/repressed between frames, emit a release tick then
+          // replay the pending press. No privileged server action.
+          const pulses=pendingActions.current,repeat=pulses&runner.current.prev;
+          const tickInput=(input|pulses)&~repeat;
+          pendingActions.current=repeat;
+          masks.current.push(tickInput);
+          const beforeCp=runner.current.cp,beforeDeath=runner.current.deaths,beforeGems=runner.current.gems,beforeCombo=runner.current.combo;
+          stepHop(course,runner.current,tickInput);
           if(ghostRunner.current&&oldGhost.current){
             const g=ghostRunner.current;
             const m=oldGhost.current.masks[g.tick];
@@ -266,8 +297,15 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
           if(runner.current.vx)facing.current=runner.current.vx<0?-1:1;
           // A fall must snap the camera to the saved checkpoint instead of
           // making it chase the player offscreen.
-          if(runner.current.deaths!==beforeDeath)camera.current=Math.max(0,runner.current.x-viewport.width*.27);
+          if(runner.current.deaths!==beforeDeath){
+            camera.current=Math.max(0,runner.current.x-viewport.width*.27);
+            cameraY.current=Math.max(-35,Math.min(200,runner.current.y-viewport.height*.72));
+          }
           if(runner.current.cp!==beforeCp||runner.current.deaths!==beforeDeath)setDisplay({...runner.current});
+          // Reuse existing mute-aware effects for meaningful milestones only.
+          if(runner.current.gems!==beforeGems||(beforeCombo<3&&runner.current.combo>=3)){
+            AudioManager.getInstance().playCorrectAnswer();setDisplay({...runner.current});
+          }else if(runner.current.cp!==beforeCp)AudioManager.getInstance().playNotification();
           if(runner.current.finish||runner.current.tick>=MAX_HOP_TICKS)finishAttempt();
         }
         if(now-lastHud.current>80){lastHud.current=now;setDisplay({...runner.current});}
@@ -275,7 +313,7 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       // The pose is public local state, not trusted by the server.
       // It allows accessible tooling and browser QA to observe the actual
       // simulation independently of a slow rendering frame.
-      el.dataset.hopTelemetry=[runner.current.x,runner.current.y,runner.current.groundIndex,runner.current.tick,Number(runner.current.finish),runner.current.deaths].join(",");
+      el.dataset.hopTelemetry=[runner.current.x,runner.current.y,runner.current.groundIndex,runner.current.tick,Number(runner.current.finish),runner.current.deaths,runner.current.coyote,runner.current.combo,runner.current.rewardPoints].join(",");
     };
     const simTimer=window.setInterval(simulate,1000/HOP_HZ);
     const frame=(now:number)=>{
@@ -287,11 +325,13 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       if(lagCount>=12&&quality>0.7){quality=.7;resize();}
       const o=options.current;
       animationTick+=delta*HOP_HZ;
-      const target=Math.max(0,Math.min(course.length-viewport.width,runner.current.x-viewport.width*.28));
-      camera.current=o.settings.reducedMotion?target:camera.current+(target-camera.current)*Math.min(1,delta*10);
+      const target=Math.max(0,Math.min(course.length-viewport.width,runner.current.x-viewport.width*.25+runner.current.vx*3));
+      const targetY=Math.max(-35,Math.min(200,runner.current.y-viewport.height*.72));
+      camera.current=o.settings.reducedMotion?target:camera.current+(target-camera.current)*Math.min(1,delta*12);
+      cameraY.current=o.settings.reducedMotion?targetY:cameraY.current+(targetY-cameraY.current)*Math.min(1,delta*5);
       const running=statusRef.current==="running";
       if(forcePaint||(running&&(quality===1||frameNo%2===0))||(!running&&now-lastPaint>90)) {
-        drawHop(ctx,course,runner.current,{image:img.current,viewport,camera:camera.current,
+        drawHop(ctx,course,runner.current,{image:img.current,viewport,camera:camera.current,cameraY:cameraY.current,
           facing:facing.current,skin:o.skin,reducedMotion:o.settings.reducedMotion,
           animTick:animationTick,ghost:o.showGhost&&statusRef.current==="running"?ghostRunner.current??undefined:undefined});
         lastPaint=now;forcePaint=false;
@@ -300,19 +340,32 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     };
     handle=requestAnimationFrame(frame);
     return()=>{cancelAnimationFrame(handle);window.clearInterval(simTimer);observer?.disconnect();window.removeEventListener("resize",resize);};
-  },[course,clearControls,finishAttempt,setStatus]);
+  },[course,clearControls,finishAttempt,setStatus,sampleHeld]);
   const chooseSkin=(s:string)=>{
     if(statusRef.current==="running")return;
     setSkin(s);try{localStorage.setItem("bw.cloudhop.skin",s);}catch{/* optional preference */}
   };
   const pointerDown=(e:ReactPointerEvent<HTMLButtonElement>,mask:number)=>{
-    if(!active||statusRef.current!=="running")return;
-    e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);
-    pointers.current.set(e.pointerId,mask);
+    if(!active||statusRef.current!=="running"||(e.pointerType==="mouse"&&e.button!==0))return;
+    e.preventDefault();pointers.current.set(e.pointerId,mask);
+    pendingActions.current|=mask&(HOP_JUMP|HOP_DASH);
+    try{e.currentTarget.setPointerCapture?.(e.pointerId);}catch{/* window release fallback */}
+    syncPressed();
   };
-  const pointerUp=(e:ReactPointerEvent<HTMLButtonElement>)=>{pointers.current.delete(e.pointerId);};
+  const pointerMove=(e:ReactPointerEvent<HTMLButtonElement>,mask:number)=>{
+    if(!(mask&(HOP_LEFT|HOP_RIGHT))||!pointers.current.has(e.pointerId))return;
+    const pad=e.currentTarget.closest(".cloudhop-control-group");if(!pad)return;
+    const r=pad.getBoundingClientRect();
+    const outside=e.clientY<r.top-34||e.clientY>r.bottom+34||e.clientX<r.left-34||e.clientX>r.right+34;
+    const next=outside?0:e.clientX<r.left+r.width/2?HOP_LEFT:HOP_RIGHT;
+    if(pointers.current.get(e.pointerId)!==next){pointers.current.set(e.pointerId,next);syncPressed();}
+  };
+  const pointerUp=(e:ReactPointerEvent<HTMLButtonElement>)=>{
+    if(pointers.current.delete(e.pointerId))syncPressed();
+    try{if(e.currentTarget.hasPointerCapture?.(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}catch{/* already released */}
+  };
   const touchStyle={
-    "--cloudhop-control-size":`${54*settings.touchScale}px`,
+    "--cloudhop-control-size":`${64*settings.touchScale}px`,
     "--cloudhop-control-gap":`${settings.touchSpacing}px`,
     "--cloudhop-control-opacity":settings.touchOpacity,
   } as CSSProperties;
@@ -320,7 +373,8 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
   const shownScore=data.myRun?.points??hopPoints(display);
   const localProgress=Math.round(Math.min(1,display.x/course.finishX)*100);
   const maybeBest=better(best.current,display.tick?{runner:display,masks:[]}:null)?.runner;
-  const starTotal=course.stars.length;
+  const gemTotal=course.stars.filter(a=>a.kind==="gem").length;
+  const coinTotal=course.stars.length-gemTotal;
   const checkpointPositions=course.platforms.filter(p=>p.checkpoint);
   const title=state.phase==="done"?"Tour complete":course.name;
   const mapMarks=useMemo(()=>checkpointPositions.map(p=>(p.x+36)/course.finishX*100),[course]);
@@ -328,16 +382,17 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     const Icon=iconFor[c.mask];
     return <button key={c.mask} type="button" className={`cloudhop-control ${pressed&c.mask?"pressed":""}`}
       aria-label={c.label} title={`${c.label} (${formatArcadeKey(keyFor(c.action))})`}
-      disabled={!active||status!=="running"} onPointerDown={e=>pointerDown(e,c.mask)} onPointerUp={pointerUp}
+      disabled={!active||status!=="running"} onPointerDown={e=>pointerDown(e,c.mask)} onPointerMove={e=>pointerMove(e,c.mask)} onPointerUp={pointerUp}
       onPointerCancel={pointerUp} onLostPointerCapture={pointerUp}>
       <Icon size={24} strokeWidth={2.5}/><span>{c.label==="Move left"?"Left":c.label==="Move right"?"Right":c.label}</span>
     </button>;
   };
-  return <section className="bw-party-stage cloudhop-stage" data-party="cloudhop" aria-label="Cloudhop Crew">
+  return <section className="bw-party-stage cloudhop-stage" data-party="cloudhop" data-hop-status={status} aria-label="Cloudhop Crew">
     <div className="cloudhop-toolbar">
       <div className="cloudhop-title">
         <span className="cloudhop-kicker"><CloudSun size={15}/> Sky arcade <span aria-hidden="true">·</span> Leg {state.round}/{state.total}</span>
         <h2>{title}</h2>
+        <p className="cloudhop-route-line">{(course.routes??[]).join(" · ")}</p>
       </div>
       <div className="cloudhop-round-tags">
         <span className="cloudhop-chip"><Flag size={14}/> {state.locked.length}/{Object.keys(state.scores).length} ready</span>
@@ -345,9 +400,10 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
       </div>
     </div>
     <div className="cloudhop-arena">
-      <canvas ref={canvas} data-hop-platforms={JSON.stringify(course.platforms)} className="cloudhop-canvas" aria-label="Sky platforming arena: jump across islands, collect stars and cross the checkpoint flags" tabIndex={0} />
+      <canvas ref={canvas} data-hop-platforms={JSON.stringify(course.platforms)} className="cloudhop-canvas" aria-label="Sky platforming arena: jump across islands, collect gold coins and optional sky gems; cross the checkpoint flags" tabIndex={0} />
       <div className="cloudhop-hud">
-        <div className="cloudhop-hud-pill"><Star size={16} fill="#ffdd73" color="#ffdd73"/><span>{starCount(display.stars)}/{starTotal}</span></div>
+        <div className="cloudhop-hud-pill coins"><Coins size={16} color="#ffdd73"/><span>{starCount(display.stars)-display.gems}/{coinTotal}</span></div>
+        <div className="cloudhop-hud-pill gems"><Gem size={16} color="#8dfff1"/><span>{display.gems}/{gemTotal}</span></div>
         <div className="cloudhop-hud-pill"><Flag size={15} color="#efc48e"/><span>{display.checkpointCount}/3</span></div>
         <div className="cloudhop-hud-pill"><Zap size={15} color="#a5ecde"/><span>{display.canDash?"Ready":"Used"}</span></div>
         <div className="cloudhop-hud-pill clock"><span>{clock(display.tick)}</span></div>
@@ -357,18 +413,20 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
         {mapMarks.map((x,i)=><span key={i} className={`cloudhop-track-flag ${display.checkpointCount>i?"reached":""}`} style={{left:`${x}%`}}><Flag size={11}/></span>)}
         <span className="cloudhop-track-end"><Star size={13} fill="#ffdf8a"/></span>
       </div>
+      {playing&&status==="running"&&display.combo>=3&&<div className="cloudhop-chain">CHAIN <b>×{display.combo}</b> <span>+bonus</span></div>}
       {(!canvasReady||!playing||status!=="running")&&<div className="cloudhop-overlay">
         <div className="cloudhop-overlay-card">
           {!canvasReady?<><h3>Graphics unavailable</h3><p>Your browser could not initialize the canvas. Try a modern browser with graphics enabled.</p></>:
           !playing?<><span className="cloudhop-overline">Flight report</span><h3>{state.phase==="done"?"Tour complete":display.finish?"Beautiful landing!":"Course closed"}</h3><p>Scroll below for the crew’s server-verified results.</p></>:
           !member?<><span className="cloudhop-overline">Spectating</span><h3>Watching the crew</h3><p>Runners submit verified performances when the race ends.</p></>:
           status==="locked"?<><Check className="cloudhop-overlay-icon" size={27}/><h3>{submitting&&!locked?"Verifying your run…":"Run locked!"}</h3><p>{data.myRun?data.myRun.points+" points • "+(data.myRun.finished?"Summit reached":"Checkpoint score"):"Waiting for the crew to lock in."}</p></>:
-          status==="paused"?<><span className="cloudhop-overline">Take a breath</span><h3>Run paused</h3><p>The room timer continues. Resume whenever you’re ready.</p><button className="cloudhop-action primary" onClick={pause}><Play size={16} fill="currentColor"/> Resume run</button></>:
-          status==="finished"?<><span className="cloudhop-overline">{display.finish?"Summit reached":"Time expired"}</span><h3>{display.finish?"What a hop!":"Nice try, explorer."}</h3><p>{clock(display.tick)} · {starCount(display.stars)} stars · {shownScore} preview pts</p>
+          status==="paused"?<><span className="cloudhop-overline">Take a breath</span><h3>Run paused</h3><p>The room timer continues. Resume whenever you’re ready.</p><div className="cloudhop-overlay-actions"><button className="cloudhop-action primary" onClick={pause}><Play size={16} fill="currentColor"/> Resume run</button>
+          <button className="cloudhop-action secondary" disabled={!canSubmit} onClick={submitRun}><Flag size={15}/> Lock best run</button></div></>:
+          status==="finished"?<><span className="cloudhop-overline">{display.finish?"Summit reached":"Time expired"}</span><h3>{display.finish?"What a hop!":"Nice try, explorer."}</h3><p>{clock(display.tick)} · {starCount(display.stars)-display.gems} coins · {display.gems} gems · {shownScore} preview pts</p>
           <div className="cloudhop-overlay-actions"><button className="cloudhop-action primary" disabled={!canSubmit} onClick={submitRun}><Flag size={15}/> Lock best run</button><button className="cloudhop-action secondary" onClick={startRun}><RotateCcw size={15}/> Retry</button></div></>:
-          <><span className="cloudhop-overline">Today's route</span><h3>Chase the sun.</h3><p>Leap between islands, collect stars, and reach the golden arch. Flags save your progress.</p>
+          <><span className="cloudhop-overline">Today's route</span><h3>Chase the sun.</h3><p>Race along the gold coin trail. Hold jump for high gem shelves; earn chain bonuses. Flags save your progress.</p>
           <button className="cloudhop-action primary" onClick={startRun} disabled={!active}><Play size={17} fill="currentColor"/> Start run</button>
-          <small>One 30-second attempt · Retry within the room timer</small></>}
+          <small>Easy lower lane · Optional high rewards · Retry before the room timer ends</small></>}
         </div>
       </div>}
       {active&&status==="running"&&<button className="cloudhop-pause" aria-label="Pause run" onClick={pause}><Pause size={17}/></button>}
@@ -379,6 +437,7 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
         <div className="cloudhop-control-hints"><Keyboard size={15}/><span>Move {formatArcadeKey(keyFor("moveLeft"))}/{formatArcadeKey(keyFor("moveRight"))} · Jump {formatArcadeKey(keyFor("jump"))} · Dash {formatArcadeKey(keyFor("dash"))}</span>
           {settings.gamepadEnabled&&<small><Gamepad2 size={14}/> Gamepad: stick · A jump · B dash</small>}
         </div>
+        <button className="cloudhop-quick-lock" type="button" disabled={!canSubmit} onClick={submitRun} aria-label="Lock current run"><Flag size={15}/><span>Lock</span></button>
         <div className="cloudhop-control-group">{controls.slice(2).map(makeButton)}</div>
       </div>
       <div className="cloudhop-summary">
@@ -411,8 +470,8 @@ function CloudhopRace({state,username,onAction,timeRemaining,data}:PartyModeProp
     {!playing&&<Results results={data.results??[]} round={state.round} total={state.total} course={course} username={username} done={state.phase==="done"} scores={state.scores}/>}
     <div className="cloudhop-route-tips">
       <span><strong>Checkpoint flags</strong> Falls return you to the latest flag.</span>
-      <span><strong>Spring islands</strong> Jump higher from the golden springs.</span>
-      <span><strong>Air dash</strong> Boost once per jump. Land to recharge.</span>
+      <span><strong>Coin chains & sky gems</strong> Keep collecting quickly; hold jump to reach blue bonus shelves.</span>
+      <span><strong>Air dash</strong> Boost in your facing direction once per jump. Land to recharge.</span>
     </div>
   </section>;
 }

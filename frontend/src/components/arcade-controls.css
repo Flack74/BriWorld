@@ -14,3 +14,60 @@
 .bw-arcade-stage[data-reduced-motion=true] *, .bw-arcade-stage[data-reduced-motion=true] *::before,.bw-arcade-stage[data-reduced-motion=true] *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 
 .bw-controls-column{min-width:0;display:grid;gap:14px;align-content:start}.bw-settings-pages{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 15px}.bw-settings-pages button{display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:44px;border:1px solid hsl(var(--border));border-radius:8px;padding:10px 18px;font-weight:650;color:hsl(var(--muted-foreground));background:hsl(var(--card))}.bw-settings-pages button[aria-pressed=true]{color:hsl(var(--primary));background:hsl(var(--primary)/.1);border-color:hsl(var(--primary))}@media(min-width:1000px){.bw-controls-settings .bw-controls-panel{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}.bw-controls-settings .bw-controls-column+div{padding-left:28px;border-left:1px solid hsl(var(--border))}}
+
+/* Display control is deliberately explicit; retain portrait and native browser
+   navigation when fullscreen or orientation APIs are unavailable. */
+.bw-orientation-preference{display:grid;gap:8px;border-top:1px solid hsl(var(--border));padding-top:12px}
+.bw-orientation-preference .bw-controls-layout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.bw-orientation-preference .bw-controls-layout button{padding:8px 5px;min-width:0;font-size:12px}
+.bw-display-notice{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px;background:var(--bw-accent-soft);color:var(--bw-ink);font-size:11px;line-height:1.35}
+.bw-display-notice button{flex:none;border:1px solid var(--bw-line);border-radius:6px;padding:5px 9px;min-height:32px;color:var(--bw-ink);background:var(--bw-surface)}
+.bw-arena.is-arcade .bw-arena-header-inner{padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right))}
+.bw-arena.is-arcade .bw-arena-grid{padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+.bw-arena.is-arcade.is-immersive .bw-arena-grid{max-width:none;padding-block:4px 0}
+.bw-arena.is-arcade.is-immersive .bw-arena-scroll>div:has(.bw-arcade-stage),.bw-arena.is-arcade.is-immersive .bw-arcade-stage{max-width:none}
+.bw-arena.is-arcade.is-immersive .bw-arena-scroll{padding-block:2px max(6px,env(safe-area-inset-bottom))}
+.bw-arena.is-arcade.is-landscape .bw-arena-header-inner{min-height:44px;padding-block:2px}
+.bw-arena.is-arcade.is-landscape .bw-arena-scroll{padding-block:2px 6px}
+.bw-arena.is-arcade.is-landscape .bw-arena-scroll>div{margin-block:0}
+.bw-arena.is-arcade.is-landscape .bw-arena-dock{padding:2px max(6px,env(safe-area-inset-right)) max(2px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));gap:4px}
+.bw-arena.is-arcade.is-landscape .bw-dock-button{min-height:38px}
+.bw-arena.is-arcade .bw-arena-header-right>button[aria-pressed=true]{color:var(--bw-accent);background:var(--bw-accent-soft)}
+:where(.bw-arena.is-arcade) :where(button,a,[role="button"]){touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:where(.bw-arena.is-arcade .bw-arcade-stage) :where(button:not(:disabled)){transition-property:background-color,border-color,box-shadow,color,transform;transition-duration:100ms}
+:where(.bw-arena.is-arcade .bw-arcade-stage) :where(button:not(:disabled):active){filter:brightness(1.10)}
+/* Avoid an unreadable squeezed title or controls. Use two compact rows only
+   on narrow portrait devices; landscape retains one header row. */
+@media(max-width:440px) and (orientation:portrait){
+ .bw-arena.is-arcade .bw-arena-header-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;padding-block:3px}
+ .bw-arena.is-arcade .bw-arena-identity{gap:4px;min-height:34px}
+ .bw-arena.is-arcade .bw-arena-identity>button{min-width:40px;min-height:34px}
+ .bw-arena.is-arcade .bw-arena-identity h1{font-size:16px}
+ .bw-arena.is-arcade .bw-arena-room{margin-top:1px}
+ .bw-arena.is-arcade .bw-arena-header-right{justify-content:space-between;gap:1px;min-width:0}
+ .bw-arena.is-arcade .bw-arena-header-right>button{min-width:40px;min-height:42px;padding:4px}
+ .bw-arena.is-arcade .bw-arena-round,.bw-arena.is-arcade .bw-arena-score{padding-inline:5px;min-height:32px}
+ .bw-arena.is-arcade .bw-arena-timer{padding:5px 7px;min-width:40px}
+}
+@media (max-height:500px) and (orientation:landscape){
+ .bw-arena.is-arcade .bw-arena-header-right>button{min-height:40px;min-width:40px}
+ .bw-arena.is-arcade .bw-arena-grid{padding-block:2px;gap:4px}
+}
+@media(prefers-reduced-motion:reduce){.bw-arena.is-arcade .bw-arcade-stage button{transition-duration:0s!important}}
+/* Landscape multiplayer benefits from a narrow utility rail instead of
+   wasting a full row of the short screen on the score/chat dock. */
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails){
+ display:grid;grid-template-columns:minmax(0,1fr) calc(52px + env(safe-area-inset-right));grid-template-rows:auto auto minmax(0,1fr)
+}
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails)>.bw-arena-header{grid-column:1/-1;grid-row:1}
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails)>.bw-display-notice{grid-column:1/-1;grid-row:2}
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails)>.bw-arena-grid{grid-column:1;grid-row:3;min-width:0;height:100%;padding-right:2px}
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails)>.bw-arena-dock{
+ grid-column:2;grid-row:3;min-width:0;display:flex;flex-direction:column;justify-content:center;
+ border-top:0;border-left:1px solid var(--bw-line);padding:4px max(4px,env(safe-area-inset-right)) 4px 3px;gap:6px
+}
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails) .bw-dock-button{
+ position:relative;flex:0 0 auto;width:100%;min-height:48px;flex-direction:column;gap:1px;padding:3px 2px;font-size:9px
+}
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails) .bw-dock-button small{position:absolute;top:2px;right:2px;font-size:8px;height:13px;min-width:13px;padding-inline:2px}
+.bw-arena.is-arcade.is-landscape.is-multiplayer:not(.has-wide-rails) .bw-dock-button>svg{width:18px;height:18px}

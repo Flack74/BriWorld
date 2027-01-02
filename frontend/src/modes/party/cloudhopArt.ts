@@ -1,4 +1,4 @@
-import { HopCourse, HopPlatform, HopRunner } from "./cloudhopPhysics";
+import { collectibleXAt, platformXAt, type HopCourse, type HopPlatform, type HopRunner } from "./cloudhopPhysics";
 
 type Ctx = CanvasRenderingContext2D;
 type Palette = { body: string; shade: string; light: string; scarf: string };
@@ -39,6 +39,90 @@ function star(ctx:Ctx,x:number,y:number,r:number,t:number,enabled:boolean) {
   ctx.restore();
 }
 
+// Coins are solid, bright, outlined pickups, never a thin spinning sliver.
+// The drawn radius matches the larger authoritative collection envelope.
+function collectible(ctx:Ctx,x:number,y:number,kind:string,t:number,reduced:boolean) {
+  const gem=kind==="gem",r=gem?22:18;
+  const pulse=reduced?0:Math.sin(t*.085+x*.018);
+  ctx.save();ctx.translate(x,y);
+  const glow=ctx.createRadialGradient(0,0,2,0,0,r+12);
+  glow.addColorStop(0,gem?"rgba(112,251,255,.48)":"rgba(255,222,94,.55)");
+  glow.addColorStop(1,"rgba(255,231,146,0)");
+  ellipse(ctx,0,0,r+12,r+12,glow);
+  if(gem){
+    shape(ctx,"M0 -23 L19 -9 L22 5 L0 23 L-22 5 L-19 -9 Z",
+      gradient(ctx,-13,-21,15,20,[[0,"#f2fffe"],[.37,"#78f4ec"],[1,"#2877c0"]]),"#184a72",2.5);
+    shape(ctx,"M0 -22 L8 -5 L0 20 L-9 -5Z","#b5ffef");
+    shape(ctx,"M-19 -9 L-9 -5 L0 -22 Z","#fff");
+    line(ctx,"M-21 5 H21 M0 -22 L8 -5 L0 20","#2cabc2",1.5);
+  }else{
+    ellipse(ctx,1,2,r+2,r+2,"#915220");
+    ellipse(ctx,-1,-1,r,r,gradient(ctx,-r,-r,r,r,[[0,"#fff7a7"],[.45,"#ffd347"],[1,"#e58b1f"]]));
+    ctx.beginPath();ctx.arc(-1,-1,r-4,0,Math.PI*2);ctx.lineWidth=2;ctx.strokeStyle="#b46522";ctx.stroke();
+    ctx.beginPath();ctx.arc(-1,-2,r-2,Math.PI,Math.PI*1.77);ctx.strokeStyle="#fffac6";ctx.lineWidth=2.5;ctx.stroke();
+    const pts=Array.from({length:10},(_,i)=>{
+      const a=-Math.PI/2+i*Math.PI/5,sz=i%2?4.8:10;return (Math.cos(a)*sz).toFixed(1)+","+(Math.sin(a)*sz).toFixed(1);
+    });
+    shape(ctx,"M"+pts.join(" L")+" Z","#fff4a3","#bd7521",1.1);
+  }
+  if(!reduced){
+    ctx.globalAlpha=.5+pulse*.25;
+    const shine=r+4;shape(ctx,`M${shine-4} -${shine} l4 -5 l4 5 l-4 5Z`,"#fffdf0");
+  }
+  ctx.restore();
+}
+type Burst={x:number;y:number;at:number;kind:"coin"|"gem"|"flag"|"landing"|"fall";label?:string};
+type VisualState={mask:number;points:number;cp:number;deaths:number;ground:boolean;events:Burst[];land:number};
+const visualState=new WeakMap<HopRunner,VisualState>();
+function feedback(c:HopCourse,s:HopRunner,t:number){
+  let v=visualState.get(s);
+  if(!v){v={mask:0,points:0,cp:0,deaths:0,ground:true,events:[],land:-100};visualState.set(s,v);}
+  if(s.stars!==v.mask){
+    const gained=s.stars&~v.mask;
+    c.stars.forEach((coin,i)=>{
+      if(gained&(1<<i))v!.events.push({x:collectibleXAt(c,coin,s.tick),y:coin.y,at:t,kind:coin.kind==="gem"?"gem":"coin"});
+    });
+    const delta=s.rewardPoints-v.points;
+    if(delta>0)v.events.push({x:s.x,y:s.y-74,at:t,kind:s.combo>=3?"gem":"coin",label:`+${delta}${s.combo>=3?"  CHAIN":""}`});
+    v.mask=s.stars;v.points=s.rewardPoints;
+  }
+  if(s.cp!==v.cp){
+    v.events.push({x:s.x,y:s.y-85,at:t,kind:"flag",label:"FLAG SAVED"});v.cp=s.cp;
+  }
+  if(s.deaths!==v.deaths){
+    v.events.push({x:s.x,y:s.y-50,at:t,kind:"fall",label:"BACK ON TRACK"});v.deaths=s.deaths;
+  }
+  if(s.ground&&!v.ground){v.events.push({x:s.x,y:s.y-6,at:t,kind:"landing"});v.land=t;}
+  v.ground=s.ground;
+  v.events=v.events.filter(e=>t-e.at<34).slice(-20);
+  return v;
+}
+function drawFeedback(ctx:Ctx,v:VisualState,t:number,reduced:boolean){
+  for(const e of v.events){
+    const age=t-e.at,fade=1-age/34;
+    ctx.save();ctx.translate(e.x,e.y);
+    if(e.label){
+      ctx.font=`800 ${e.kind==="flag"?12:15}px system-ui`;
+      ctx.textAlign="center";ctx.textBaseline="middle";
+      const yy=reduced?-9:-age*.75;
+      ctx.globalAlpha=reduced?1:Math.min(1,fade*2);
+      ctx.strokeStyle="#213949";ctx.lineWidth=4;ctx.lineJoin="round";ctx.strokeText(e.label,0,yy);
+      ctx.fillStyle=e.kind==="gem"?"#bafff0":"#fff1a3";ctx.fillText(e.label,0,yy);
+    }else if(!reduced){
+      ctx.globalAlpha=fade;
+      const color=e.kind==="gem"?"#99fff6":e.kind==="landing"?"#f2e8cd":"#ffdc67";
+      if(e.kind!=="landing"){
+        ctx.beginPath();ctx.arc(0,0,12+age*.9,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=2.1;ctx.stroke();
+      }
+      for(let j=0;j<7;j++){
+        const a=j*Math.PI*2/7,spread=(e.kind==="landing"?6:12)+age*.9;
+        ellipse(ctx,Math.cos(a)*spread,Math.sin(a)*spread*(e.kind==="landing"?.28:1),2.6,2.1,color,a);
+      }
+    }
+    ctx.restore();
+  }
+}
+
 function cloud(ctx:Ctx,x:number,y:number,scale:number,alpha:number) {
   ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.globalAlpha=alpha;
   const g=gradient(ctx,0,-44,0,18,[[0,"#fff8e4"],[1,"#c6d9e4"]]);
@@ -46,9 +130,23 @@ function cloud(ctx:Ctx,x:number,y:number,scale:number,alpha:number) {
   ctx.restore();
 }
 
-function drawPlatform(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean) {
+function drawPlatform(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean,reached=false) {
   const {x,y,width:w}=p;const h=92+(index%3)*10;
   ctx.save();ctx.translate(x,y);
+  if(p.kind==="bonus"||p.kind==="ferry"){
+    const moving=p.kind==="ferry";
+    const g=gradient(ctx,0,0,w,46,[[0,"#c5fff1"],[.32,"#6fc9d4"],[1,"#3a638d"]]);
+    shape(ctx,`M0 0 H${w} L${w-7} 15 L${w*.7} 35 L${w*.5} 43 L${w*.22} 29 L8 16Z`,g,"#28516f",1.8);
+    shape(ctx,`M1 -1 H${w-1} L${w-8} -7 H8Z`,"#e5fbcc","#60aaa9",1.3);
+    line(ctx,`M6 0 H${w-6}`,"#fff9bb",3);
+    shape(ctx,`M${w*.28} 14 l9 13 l12 -16 l-4 14 l-14 11Z`,"#8be0d2","#356f90",1);
+    if(moving){
+      line(ctx,`M${w*.28} 9 l-8 7 l8 7 M${w*.72} 9 l8 7 l-8 7`,"#eaffb6",2.5);
+    }else{
+      line(ctx,`M${w*.27} -1 l4 -8 l6 5 M${w*.76} -2 l-4 -10 l-6 6`,"#79c7bb",2);
+    }
+    ctx.restore();return;
+  }
   // Layered sculpted island, with a bevel giving the exact flat top a
   // visible, unmistakable collision edge. Decorations sit behind the runner.
   const rock=gradient(ctx,0,0,w,h,[[0,"#a49a80"],[.45,"#796e79"],[1,"#39465f"]]);
@@ -113,7 +211,7 @@ function drawPlatform(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolea
     line(ctx,`M${px+1} -5 V-75`,"#f2d49b",1);
     ellipse(ctx,px,-79,4,4,"#ffd77e");
     const sway=reduced?0:Math.sin(t*.12+index)*3;
-    shape(ctx,`M${px+1} -74 Q${px+20} ${-80+sway} ${px+42} -69 L${px+34} -55 Q${px+19} ${-60+sway} ${px+1} -55 Z`,"#ed9a52","#a65f46",1);
+    shape(ctx,`M${px+1} -74 Q${px+20} ${-80+sway} ${px+42} -69 L${px+34} -55 Q${px+19} ${-60+sway} ${px+1} -55 Z`,reached?"#b4e574":"#ed9a52",reached?"#4f9665":"#a65f46",1);
     shape(ctx,`M${px+10} -69 l8 1 l1 -7 l6 7 l8 0 l-6 5 l1 7 l-6 -4 l-6 3 l1 -6Z`,"#fff1b7");
   }
   if(p.kind==="start"){
@@ -139,9 +237,9 @@ function drawPlatform(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolea
 // This makes the software renderer and mobile GPU paths far less allocation
 // heavy without shipping a giant texture atlas or sacrificing crisp edges.
 const terrainCache=new WeakMap<HopPlatform,HTMLCanvasElement>();
-function drawIsland(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean) {
-  if(p.checkpoint||p.kind==="wind"||p.kind==="finish"){
-    drawPlatform(ctx,p,index,t,reduced);return;
+function drawIsland(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean,tick:number,reached:boolean) {
+  if(p.checkpoint||p.kind==="wind"||p.kind==="finish"||p.kind==="ferry"){
+    drawPlatform(ctx,p.drift?{...p,x:platformXAt(p,tick)}:p,index,t,reduced,reached);return;
   }
   let tile=terrainCache.get(p);
   const pad=16,above=86,h=232,ratio=1.8;
@@ -157,14 +255,15 @@ function drawIsland(ctx:Ctx,p:HopPlatform,index:number,t:number,reduced:boolean)
   if(tile) ctx.drawImage(tile,p.x-pad,p.y-above,tile.width/ratio,tile.height/ratio);
   else drawPlatform(ctx,p,index,t,reduced);
 }
-function drawRunner(ctx:Ctx, s:HopRunner, facing:number, skin:string, animationTick:number, reduced:boolean, ghost=false) {
+function drawRunner(ctx:Ctx, s:HopRunner, facing:number, skin:string, animationTick:number, reduced:boolean, ghost=false,landAge=100) {
   const p=HOP_SKINS[skin]?.palette??HOP_SKINS.russet.palette;
   ctx.save();ctx.translate(s.x,s.y);
   if(ghost)ctx.globalAlpha=.28;
   if(s.ground){
     ellipse(ctx,1,1,27,5,"rgba(30,61,66,.24)");
   }
-  ctx.scale(facing,1);
+  const squash=!reduced&&landAge>=0&&landAge<8?Math.sin((8-landAge)*Math.PI/16)*.14:0;
+  ctx.scale(facing*(1+squash),1-squash);
   const walk=s.ground&&Math.abs(s.vx)>1&&!reduced;
   const gait=walk?Math.sin(animationTick*.38):0;
   const bob=walk?-Math.abs(gait)*4:(!s.ground?-1:0);
@@ -215,7 +314,7 @@ function drawRunner(ctx:Ctx, s:HopRunner, facing:number, skin:string, animationT
 export interface HopDrawOptions {
   image: HTMLImageElement | null;
   viewport: {width:number;height:number};
-  camera: number; facing: number; skin: string; reducedMotion: boolean;
+  camera: number; cameraY:number; facing: number; skin: string; reducedMotion: boolean;
   ghost?:HopRunner; animTick:number;
 }
 export function drawHop(ctx:Ctx, c:HopCourse, s:HopRunner, opt:HopDrawOptions) {
@@ -234,22 +333,28 @@ export function drawHop(ctx:Ctx, c:HopCourse, s:HopRunner, opt:HopDrawOptions) {
     ctx.drawImage(img,sx,sy,sampleW,sampleH,0,0,W,H);
   }
   if(c.theme==="twilight") {
-    ctx.fillStyle="rgba(74,63,122,.29)";ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="rgba(74,63,122,.08)";ctx.fillRect(0,0,W,H);
   } else if(c.theme==="daylight") {
-    ctx.fillStyle="rgba(153,209,216,.09)";ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="rgba(153,209,216,.03)";ctx.fillRect(0,0,W,H);
   }
   ctx.fillStyle=gradient(ctx,0,120,0,H,[[0,"rgba(225,234,222,0)"],[.7,"rgba(207,218,219,.08)"],[1,"rgba(152,164,190,.55)"]]);
   ctx.fillRect(0,0,W,H);
   for(let i=0;i<4;i++) {
     const x=((i*330+180-opt.camera*.17+t*.14)%(W+360)+(W+360))%(W+360)-130;
-    cloud(ctx,x,448+i%2*60,.9+i%2*.3,.45);
+    cloud(ctx,x,H*.85+i%2*60,.9+i%2*.3,.25);
   }
-  ctx.save();ctx.translate(-opt.camera,0);
-  c.platforms.forEach((p,i)=>{if(p.x+p.width>=opt.camera-70&&p.x<=opt.camera+W+70)drawIsland(ctx,p,i,t,opt.reducedMotion);});
-  c.stars.forEach((a,i)=>{
-    if(!(s.stars&(1<<i)) && a.x>=opt.camera-30&&a.x<opt.camera+W+30)star(ctx,a.x,a.y+(opt.reducedMotion?0:Math.sin(t*.09+i)*2.5),10,t,!opt.reducedMotion);
+  ctx.save();ctx.translate(-opt.camera,-opt.cameraY);
+  c.platforms.forEach((p,i)=>{
+    const px=platformXAt(p,s.tick);
+    if(px+p.width>=opt.camera-70&&px<=opt.camera+W+70)drawIsland(ctx,p,i,t,opt.reducedMotion,s.tick,(p.gate??99)<=s.checkpointCount);
   });
-  if(opt.ghost && Math.abs(opt.ghost.x-s.x)<W*.8)drawRunner(ctx,opt.ghost,opt.ghost.vx<0?-1:1,opt.skin,t,opt.reducedMotion,true);
-  drawRunner(ctx,s,opt.facing,opt.skin,t,opt.reducedMotion);
+  c.stars.forEach((a,i)=>{
+    const x=collectibleXAt(c,a,s.tick);
+    if(!(s.stars&(1<<i))&&x>=opt.camera-45&&x<opt.camera+W+45)collectible(ctx,x,a.y,a.kind,t,opt.reducedMotion);
+  });
+  if(opt.ghost&&Math.abs(opt.ghost.x-s.x)<W*.8)drawRunner(ctx,opt.ghost,opt.ghost.vx<0?-1:1,opt.skin,t,opt.reducedMotion,true);
+  const visual=feedback(c,s,opt.animTick);
+  drawRunner(ctx,s,opt.facing,opt.skin,t,opt.reducedMotion,false,opt.animTick-visual.land);
+  drawFeedback(ctx,visual,opt.animTick,opt.reducedMotion);
   ctx.restore();
 }

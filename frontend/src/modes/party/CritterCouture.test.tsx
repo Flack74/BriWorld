@@ -49,3 +49,37 @@ test('spectators may inspect; they cannot lock a look',async()=>{
  expect(screen.getByText(/Watching the show/)).toBeInTheDocument();
  await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
 });
+
+test('signature tag only matches its named slot and brief filter keeps affordable clearing choices',async()=>{
+ const action=jest.fn();
+ const signature={...dress,data:{...dress.data,budget:6,brief:{title:'Signature challenge',prompt:'Royal headwear',tags:['royal','sunny','dramatic'],signature_tag:'royal',signature_slot:'hat'}}};
+ render(<CritterCouture state={signature} username="Ada" onAction={action} timeRemaining={42}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Outfit 3'}));
+ fireEvent.click(screen.getByRole('button',{name:'Cape, 3 tokens, royal, dramatic'}));
+ expect(screen.getByText(/2 brief tags matched/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Headwear 2'}));
+ fireEvent.click(screen.getByRole('button',{name:'Crown, 3 tokens, royal'}));
+ expect(screen.getByText(/3 brief tags matched/)).toBeInTheDocument();
+ expect(screen.getByText(/0 tokens remaining/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Brief picks only'}));
+ expect(screen.getByRole('button',{name:'Show all pieces'})).toHaveAttribute('aria-pressed','true');
+ expect(screen.getByRole('button',{name:'No hat, 0 tokens, no tags'})).toBeEnabled();
+ fireEvent.click(screen.getByRole('button',{name:'No hat, 0 tokens, no tags'}));
+ expect(screen.getByText(/2 brief tags matched/)).toBeInTheDocument();
+ await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
+});
+
+test('equal scores receive equal rank and audience score is itemized',async()=>{
+ const items=['fox','crown','plain','empty','wave'];
+ const result:PartySnapshot={...dress,phase:'reveal',data:{...dress.data,stage:'results',results:[
+  {id:'look-1',items,author:'Ada',tags:['royal','sunny'],objective:40,votes:2,points:80},
+  {id:'look-2',items,author:'Ben',tags:['royal','sunny','dramatic'],objective:60,votes:1,points:80},
+  {id:'look-3',items,author:'Cora',tags:['royal'],objective:20,votes:1,points:40}
+ ]}};
+ render(<CritterCouture state={result} username="Ada" onAction={jest.fn()} timeRemaining={10}/>);
+ expect(screen.getAllByLabelText('Tied for place 1')).toHaveLength(2);
+ expect(screen.getByLabelText('Place 3')).toBeInTheDocument();
+ expect(screen.getByText('40 brief + 40 audience pts')).toBeInTheDocument();
+ expect(screen.getByText('60 brief + 20 audience pts')).toBeInTheDocument();
+ await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
+});

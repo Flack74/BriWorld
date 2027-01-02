@@ -9,7 +9,7 @@ import (
 )
 
 const coutureRounds = 3
-const coutureBudget = 8
+const coutureBudget = 8 // fallback for older test fixtures
 
 // An allowlisted outfit catalog is both the rendering contract and the complete
 // scoring source. Never accept client-provided costs or tag claims.
@@ -33,23 +33,49 @@ func coutureCatalog() []coutureItem {
 		{"crown", "hat", "Tiny crown", 3, []string{"royal", "glam"}, "#edc66e"},
 		{"antenna", "hat", "Star antennae", 2, []string{"space", "playful"}, "#a7c9e3"},
 		{"chef", "hat", "Towering toque", 1, []string{"cozy", "playful"}, "#f7e7ce"},
+		{"beanie", "hat", "Acorn beanie", 1, []string{"cozy", "adventure"}, "#ca774c"},
+		{"flowerclip", "hat", "Daisy hair clip", 1, []string{"sunny", "playful"}, "#f2d274"},
+		{"visor", "hat", "Orbit visor", 2, []string{"space", "adventure"}, "#7bbcd4"},
+		{"beret-mint", "hat", "Mint café beret", 2, []string{"cozy", "sunny"}, "#73b7a1"},
+		{"beret-gold", "hat", "Gold gala beret", 3, []string{"glam", "elegant"}, "#d3a856"},
+		{"sunhat-rose", "hat", "Rose picnic hat", 2, []string{"sunny", "playful"}, "#d88ca6"},
+		{"crown-ice", "hat", "Frosted crystal crown", 3, []string{"royal", "cozy"}, "#9dc8d8"},
+
 		{"plain", "wear", "Clean silhouette", 0, []string{}, "#a6a6a6"},
 		{"scarf", "wear", "Oversized scarf", 2, []string{"cozy", "adventure"}, "#d95b64"},
 		{"cape", "wear", "Midnight cape", 3, []string{"dramatic", "royal"}, "#4b456d"},
 		{"floatie", "wear", "Candy floatie", 2, []string{"sunny", "playful"}, "#f7a8bf"},
 		{"tux", "wear", "Little tuxedo", 3, []string{"elegant", "glam"}, "#253a4e"},
 		{"spacecoat", "wear", "Cosmic jacket", 2, []string{"space", "adventure"}, "#6070be"},
+		{"apron", "wear", "Baker’s pocket apron", 1, []string{"cozy", "playful"}, "#be7a61"},
+		{"vest", "wear", "Explorer utility vest", 2, []string{"adventure", "elegant"}, "#7f9879"},
+		{"hoodie", "wear", "Stargazer hoodie", 2, []string{"cozy", "space"}, "#8669b0"},
+		{"scarf-mint", "wear", "Fresh mint scarf", 2, []string{"sunny", "cozy"}, "#73b7a1"},
+		{"cape-rose", "wear", "Rose theater cape", 3, []string{"dramatic", "glam"}, "#d88ca6"},
+		{"tux-gold", "wear", "Marigold party suit", 3, []string{"royal", "sunny"}, "#d3a856"},
+		{"spacecoat-ice", "wear", "Frosted orbit suit", 2, []string{"space", "elegant"}, "#9dc8d8"},
+
 		{"empty", "prop", "Free paws", 0, []string{}, "#a6a6a6"},
 		{"bouquet", "prop", "Wildflower bunch", 2, []string{"sunny", "elegant"}, "#e7b1a9"},
 		{"wand", "prop", "Starlight wand", 2, []string{"space", "glam"}, "#e4cf6f"},
 		{"umbrella", "prop", "Parasol", 2, []string{"cozy", "dramatic"}, "#b76c9b"},
 		{"camera", "prop", "Explorer camera", 1, []string{"adventure", "playful"}, "#6b99a0"},
 		{"scepter", "prop", "Royal scepter", 2, []string{"royal", "dramatic"}, "#dbba77"},
+		{"book", "prop", "Pocket storybook", 1, []string{"cozy", "adventure"}, "#a66c83"},
+		{"tea", "prop", "Petal teacup", 1, []string{"cozy", "elegant"}, "#d6a8bd"},
+		{"lantern", "prop", "Glow lantern", 2, []string{"dramatic", "adventure"}, "#e7ad60"},
+		{"bouquet-ice", "prop", "Moonflower bouquet", 2, []string{"space", "elegant"}, "#9dc8d8"},
+		{"umbrella-mint", "prop", "Mint garden parasol", 2, []string{"sunny", "elegant"}, "#73b7a1"},
+		{"wand-rose", "prop", "Rose fireworks wand", 2, []string{"glam", "playful"}, "#d88ca6"},
+
 		{"wave", "pose", "A friendly wave", 0, []string{"sunny", "playful"}, "#f4bd83"},
 		{"bow", "pose", "Grand bow", 1, []string{"royal", "elegant"}, "#d7b4df"},
 		{"twirl", "pose", "Runway twirl", 1, []string{"glam", "dramatic"}, "#d78fc1"},
 		{"point", "pose", "Adventure salute", 1, []string{"adventure", "space"}, "#8bc9c1"},
 		{"snuggle", "pose", "Cozy little hop", 0, []string{"cozy"}, "#f1aa89"},
+		{"present", "pose", "Ta-da presentation", 1, []string{"elegant", "playful"}, "#bd9ac5"},
+		{"sway", "pose", "Moonwalk sway", 1, []string{"space", "dramatic"}, "#8abccf"},
+		{"cheer", "pose", "Celebration jump", 0, []string{"sunny", "glam"}, "#e5a56e"},
 	}
 }
 
@@ -57,18 +83,74 @@ type coutureBrief struct {
 	Title  string   `json:"title"`
 	Prompt string   `json:"prompt"`
 	Tags   []string `json:"tags"`
+	Budget int      `json:"budget"`
+	// A signature tag can only be satisfied by the named wardrobe slot. It
+	// is visible to all stylists and deliberately changes the best outfit.
+	SignatureTag  string `json:"signature_tag"`
+	SignatureSlot string `json:"signature_slot"`
 }
 
 func coutureBriefs() []coutureBrief {
-	return []coutureBrief{
-		{"Beach day, Your Majesty", "You're attending a royal wedding on a very windy beach. Dress the part without spending all your allowance on the crown.", []string{"royal", "sunny", "elegant"}},
-		{"A moonlit awards show", "Your critter is the first animal to win a film award on the moon. Make an unforgettable red-carpet entrance.", []string{"space", "glam", "dramatic"}},
-		{"The accidental explorer", "The host of a cozy morning show accidentally signed up for an expedition. Pack a look that does both.", []string{"cozy", "adventure", "playful"}},
-		{"The secret garden gala", "A mysterious host has invited you to an extravagant garden party. Someone has to steal the spotlight.", []string{"dramatic", "sunny", "glam"}},
-		{"First day as palace chef", "You're catering the fanciest breakfast in the kingdom. Be comfortable, regal and a little overdressed.", []string{"cozy", "royal", "elegant"}},
-		{"Cosmic holiday", "You're taking a holiday on a tiny planet and may encounter space tourists. Make friends in style.", []string{"space", "sunny", "playful"}},
-		{"A very dramatic hike", "The trail is steep, the forecast is uncertain and your best friend is a fashion photographer.", []string{"adventure", "dramatic", "glam"}},
+	brief := func(title, prompt string, budget int, slot, tag, a, b string) coutureBrief {
+		return coutureBrief{Title: title, Prompt: prompt, Tags: []string{tag, a, b}, Budget: budget, SignatureTag: tag, SignatureSlot: slot}
 	}
+	return []coutureBrief{
+		brief("Beach day, Your Majesty", "A royal wedding is happening on a windy beach. Dress for the occasion without losing your hat.", 6, "hat", "royal", "sunny", "elegant"),
+		brief("A moonlit awards show", "You're accepting the first film award on the moon. Give the cameras a truly cosmic entrance.", 7, "wear", "space", "glam", "dramatic"),
+		brief("The accidental explorer", "A cozy morning-show host accidentally signed up for an expedition. Pack a look that does both.", 6, "prop", "adventure", "cozy", "playful"),
+		brief("The secret garden gala", "A mysterious garden party deserves a dramatic silhouette. The host insists on a little sunshine.", 8, "wear", "dramatic", "sunny", "glam"),
+		brief("First day as palace chef", "You're catering breakfast in the fanciest palace in the kingdom. Serve something comfortable and regal.", 6, "hat", "cozy", "royal", "elegant"),
+		brief("Cosmic holiday", "You're on holiday on a tiny planet. Find a little souvenir and make friends with the other space tourists.", 7, "prop", "space", "sunny", "playful"),
+		brief("A very dramatic hike", "The trail is steep, the forecast uncertain, and your hiking partner is a fashion photographer.", 8, "prop", "dramatic", "adventure", "glam"),
+		brief("The library's midnight DJ", "The library opens after hours for a quiet disco. Look comfortable enough to read and ready to dance.", 6, "wear", "cozy", "glam", "space"),
+		brief("Tea at the observatory", "An astronomer invited you to afternoon tea beneath the telescope. Bring something worthy of the stars.", 7, "prop", "elegant", "space", "cozy"),
+		brief("The seaside detective", "You're solving a missing seashell mystery on the boardwalk. Look adventurous, cheerful and a little mysterious.", 6, "hat", "adventure", "sunny", "dramatic"),
+		brief("Frost festival monarch", "A snow sculptor accidentally made you king of the winter festival. Your crown should look at home in the cold.", 8, "hat", "royal", "cozy", "dramatic"),
+		brief("First contact fashion week", "A visiting space delegation thinks Earth fashion is made of party favors. Prove them delightfully wrong.", 7, "pose", "space", "glam", "playful"),
+		brief("The runaway picnic", "Your picnic basket rolled downhill into a flower festival. Rescue it in something that looks intentional.", 6, "prop", "sunny", "playful", "adventure"),
+		brief("Silent cinema premiere", "You're starring in a silent comedy. Your face and pose must communicate the whole story.", 7, "pose", "playful", "dramatic", "elegant"),
+		brief("The garden's new mayor", "A tiny garden town just elected you mayor. Look welcoming enough for a sunny ribbon-cutting ceremony.", 7, "wear", "royal", "sunny", "elegant"),
+		brief("Cloud café regular", "The café floats above the clouds and the dress code is comfortable but cosmic. Your little accessory sells the story.", 6, "prop", "cozy", "space", "elegant"),
+		brief("Grand parade marshal", "The parade starts in five minutes, and the confetti cannons are ready. Lead it with a memorable pose.", 8, "pose", "glam", "royal", "sunny"),
+		brief("Stormy train conductor", "You're greeting passengers on a rainy scenic train ride. Keep cozy and make a dramatic entrance.", 6, "prop", "dramatic", "cozy", "adventure"),
+		brief("The balloon explorer", "An outdoor adventure show is taking you far above the clouds. Your headwear must be ready for the journey.", 7, "hat", "adventure", "space", "playful"),
+		brief("The pastry planet pop-up", "A pastry stall opens on an asteroid this morning. Bring the cozy bakery vibe to the cosmic crowd.", 6, "wear", "cozy", "space", "playful"),
+		brief("The riverboat magician", "You booked a magic act on a beautiful riverboat. Make an elegant and dramatic show with an unusual wand or prop.", 8, "prop", "glam", "dramatic", "elegant"),
+		brief("A bouquet for the moon", "Deliver a bouquet to the lunar greenhouse. Be prepared for sunshine, airlocks and a little ceremony.", 7, "prop", "space", "sunny", "royal"),
+		brief("A tiny museum opening", "A museum of miniature furniture has asked you to cut the ribbon. Dress elegantly but leave room for adventure.", 6, "wear", "elegant", "adventure", "royal"),
+		brief("Café in the rose garden", "A garden café is hosting its first poetry reading. Your look should feel inviting, cozy and sunny.", 6, "hat", "sunny", "cozy", "elegant"),
+		brief("The starboard captain", "You've been appointed captain of a floating observatory. Look like the sort of adventurer everyone would follow.", 8, "wear", "adventure", "space", "royal"),
+		brief("Festival of umbrellas", "The rain parade is all about unusual accessories. Bring an expressive prop and a sunny attitude despite the drizzle.", 7, "prop", "dramatic", "sunny", "playful"),
+		brief("The beekeeper's ball", "A grand honey festival asks every guest to dance. Your outfit needs an elegant silhouette and a joyful accent.", 7, "wear", "elegant", "sunny", "playful"),
+		brief("A hat for the stars", "A telescope shop holds a fashion challenge: the hat needs to look like it belongs among the constellations.", 6, "hat", "space", "glam", "cozy"),
+		brief("Underwater orchestra", "You're conducting a concert in a bubble dome. Find a playful prop and look ready for a glamorous finale.", 8, "prop", "playful", "glam", "sunny"),
+		brief("Tiny lighthouse keeper", "The lighthouse needs a friendly keeper who can also attend the village gala. Make practical look polished.", 6, "prop", "adventure", "cozy", "elegant"),
+		brief("Midnight picnic invitation", "A friend planned a secret picnic under the stars. Your pose needs a touch of mystery.", 7, "pose", "dramatic", "space", "cozy"),
+		brief("The bookshop ribbon", "A new bookshop opens downtown. Dress the friendly host for a ceremonial ribbon-cutting.", 6, "pose", "elegant", "cozy", "royal"),
+		brief("Dancing through Saturn", "A dance competition circles Saturn's rings. Come ready to make an entrance with a little cosmic flair.", 8, "pose", "space", "glam", "playful"),
+		brief("The mountain fashion press", "You've been asked to lead a mountain expedition and then pose for the outdoor magazine cover.", 7, "wear", "adventure", "dramatic", "glam"),
+		brief("The crystal ballroom", "The ballroom is made of glittering ice. Your outfit must make an elegant silhouette in the chill.", 7, "wear", "elegant", "cozy", "glam"),
+		brief("The grand theatre usher", "Tonight's theatrical premiere is unusually whimsical. A signature accessory helps guests spot you in the crowd.", 6, "hat", "playful", "elegant", "dramatic"),
+		brief("Morning at the planet market", "The interplanetary market sells fruit shaped like moons. Dress for a cheerful shopping expedition.", 6, "wear", "space", "sunny", "adventure"),
+		brief("Royal costume rehearsal", "The palace has asked you to rehearse a funny scene. You need a regal prop but a delightfully playful pose.", 7, "prop", "royal", "playful", "dramatic"),
+		brief("The winter sunrise show", "A sunrise broadcast from the snowy hills needs a cozy outfit and a star-worthy entrance.", 6, "wear", "cozy", "sunny", "glam"),
+		brief("The traveling storyteller", "You have an audience waiting beside the campfire. Your prop needs to tell the story before you speak.", 7, "prop", "cozy", "dramatic", "adventure"),
+		brief("A royal rocket launch", "The tiny kingdom's first rocket is launching. Your hat must be suitable for a royal guest with a cosmic mission.", 8, "hat", "royal", "space", "adventure"),
+		brief("The garden puppet troupe", "An amateur puppet troupe invites you to its sunny outdoor performance. Your pose is part of the comedy.", 6, "pose", "playful", "sunny", "dramatic"),
+		brief("Sunset on the glass bridge", "A sunset photo shoot takes place on a glass bridge. Choose a glamorous outfit and an adventurous accessory.", 7, "wear", "glam", "sunny", "adventure"),
+		brief("The stargazer's royal dinner", "An astronomer dines with royalty for the first time. Make headwear the star without forgetting elegance.", 8, "hat", "space", "royal", "elegant"),
+		brief("A lantern-lit tea festival", "At a twilight tea festival, your welcome needs a dramatic prop. Make the rest of your look warm and inviting.", 6, "prop", "dramatic", "cozy", "elegant"),
+		brief("A gala for the new moon", "The new moon hosts a gala and your final pose must carry the drama. Dress with a bright mix of elegance and cosmic flair.", 8, "pose", "dramatic", "space", "elegant"),
+		brief("Midsummer garden crown", "A midsummer flower garden chooses a new monarch. Pick a headpiece fit for the role and keep the rest lighthearted.", 7, "hat", "royal", "sunny", "playful"),
+		brief("The raincloud's birthday", "A tiny raincloud celebrates its birthday beside your cozy café. Bring a playful outfit and a little moonlight.", 6, "wear", "playful", "cozy", "space"),
+	}
+}
+
+func (b coutureBrief) budget() int {
+	if b.Budget < 1 {
+		return coutureBudget
+	}
+	return b.Budget
 }
 
 var coutureSlots = []string{"base", "hat", "wear", "prop", "pose"}
@@ -117,6 +199,37 @@ func NewCritterCouture(players []string, seed int64) (Engine, error) {
 		g.byID[item.ID] = item
 	}
 	g.rng.Shuffle(len(g.briefs), func(i, j int) { g.briefs[i], g.briefs[j] = g.briefs[j], g.briefs[i] })
+	// Deal one tight, one standard, one roomy budget, each with a different
+	// signature slot. Backtracking over a tiny curated deck guarantees that
+	// all three rounds require meaningfully different wardrobe decisions.
+	deck := g.briefs
+	var chosen []coutureBrief
+	var deal func(int, map[int]bool, map[string]bool) bool
+	deal = func(index int, budgets map[int]bool, slots map[string]bool) bool {
+		if len(chosen) == coutureRounds {
+			return true
+		}
+		for i := index; i < len(deck); i++ {
+			b := deck[i]
+			if budgets[b.budget()] || slots[b.SignatureSlot] {
+				continue
+			}
+			budgets[b.budget()] = true
+			slots[b.SignatureSlot] = true
+			chosen = append(chosen, b)
+			if deal(i+1, budgets, slots) {
+				return true
+			}
+			chosen = chosen[:len(chosen)-1]
+			delete(budgets, b.budget())
+			delete(slots, b.SignatureSlot)
+		}
+		return false
+	}
+	if !deal(0, map[int]bool{}, map[string]bool{}) {
+		return nil, fmt.Errorf("invalid Couture brief deck")
+	}
+	g.briefs = chosen
 	return g, nil
 }
 
@@ -143,7 +256,7 @@ func (g *critterCouture) verifyLook(choices []string) (coutureLook, error) {
 			tags[t] = true
 		}
 	}
-	if cost > coutureBudget {
+	if cost > g.brief().budget() {
 		return coutureLook{}, fmt.Errorf("look exceeds the wardrobe budget")
 	}
 	chosen := make([]string, 0, len(coutureSlots))
@@ -155,7 +268,17 @@ func (g *critterCouture) verifyLook(choices []string) (coutureLook, error) {
 	}
 	hits := []string{}
 	for _, t := range g.brief().Tags {
-		if tags[t] {
+		matched := tags[t]
+		if t == g.brief().SignatureTag && g.brief().SignatureSlot != "" {
+			matched = false
+			for _, tag := range g.byID[selected[g.brief().SignatureSlot]].Tags {
+				if tag == t {
+					matched = true
+					break
+				}
+			}
+		}
+		if matched {
 			hits = append(hits, t)
 		}
 	}
@@ -353,8 +476,8 @@ func (g *critterCouture) Snapshot(viewer string) Snapshot {
 	}
 	brief := g.brief()
 	brief.Tags = append([]string{}, brief.Tags...)
-	data := map[string]any{"brief": brief, "catalog": catalog, "budget": coutureBudget, "stage": g.stage, "solo": len(g.players) == 1}
-	instruction := "Style a critter in five wardrobe slots. Match the brief’s target tags and stay within eight tokens."
+	data := map[string]any{"brief": brief, "catalog": catalog, "budget": brief.budget(), "stage": g.stage, "solo": len(g.players) == 1}
+	instruction := fmt.Sprintf("Style a critter in five wardrobe slots. Match all three tags, including the signature slot, within %d tokens.", brief.budget())
 	if g.stage == "dress" {
 		if look, ok := g.looks[viewer]; ok {
 			data["own_look"] = coutureCloneLook(look)

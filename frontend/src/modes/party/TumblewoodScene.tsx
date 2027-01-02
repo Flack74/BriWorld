@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 
 export interface TumblewoodSceneProps {
  board:string[]; reachable:number[]; accessible:number[]; selected:number|null;
- size:number; weather:string; guests:{id:string;animal:string;happy?:boolean}[]; revealing:boolean;
+ marker:number|null; markerComplete:boolean; pendingCell:number|null; size:number; weather:string; guests:{id:string;animal:string;happy?:boolean}[]; revealing:boolean;
  rotation:number; reducedMotion:boolean; onSelect:(cell:number)=>void; onUnavailable:()=>void;
 }
 
@@ -72,7 +72,7 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
  const refresh=useRef<()=>void>(()=>{});
  const [loaded,setLoaded]=useState(false);
  const [notice,setNotice]=useState("");
- const visualKey=props.board.join(",")+"|"+props.reachable.join(",")+"|"+props.accessible.join(",")+"|"+props.weather+"|"+props.selected+"|"+props.rotation+"|"+props.revealing+"|"+props.guests.map(g=>g.id+String(g.happy)).join(",")+"|"+props.reducedMotion;
+ const visualKey=props.board.join(",")+"|"+props.reachable.join(",")+"|"+props.accessible.join(",")+"|"+props.weather+"|"+props.selected+"|"+props.marker+"|"+props.markerComplete+"|"+props.pendingCell+"|"+props.rotation+"|"+props.revealing+"|"+props.guests.map(g=>g.id+String(g.happy)).join(",")+"|"+props.reducedMotion;
  useEffect(()=>{refresh.current()},[visualKey]);
  useEffect(()=>{
   const el=host.current;if(!el)return;
@@ -92,7 +92,8 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
     const info=debug?String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)):"";
     software=/swiftshader|llvmpipe|software|softpipe/i.test(info);
   }catch{/* privacy-restricted GPU details: adaptive frame budget still applies */}
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,software?1:1.5));
+  const touch=window.matchMedia?.("(pointer:coarse)")?.matches||navigator.maxTouchPoints>0;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,software?1:touch?1.25:1.5));
   el.appendChild(renderer.domElement);
   renderer.domElement.className="tumblewood-canvas";renderer.domElement.setAttribute("aria-hidden","true");
   const scene=new THREE.Scene(), camera=new THREE.OrthographicCamera(-4.8,4.8,4,-4,.1,80);
@@ -208,6 +209,8 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
   const selectEdge=new THREE.BoxGeometry(.94,.025,.027);
   for(let j=0;j<4;j++){const line=new THREE.Mesh(selectEdge,selectionColor);if(j%2){line.rotation.y=Math.PI/2;line.position.x=(j===1?.46:-.46)}else{line.position.z=j===0?.46:-.46}selector.add(line)}
   selector.position.y=.08;selector.visible=false;island.add(selector);
+  const markerMaterial=new THREE.MeshBasicMaterial({color:0xffc95e,side:THREE.DoubleSide});
+  const markerMesh=new THREE.Mesh(new THREE.RingGeometry(.29,.35,4),markerMaterial);markerMesh.rotation.x=-Math.PI/2;markerMesh.rotation.z=Math.PI/4;markerMesh.visible=false;island.add(markerMesh);
   const skyClouds=[cloud(-6,-.25,-2,.85),cloud(6,.3,1,.9),cloud(-1,-1.8,6,1.05),cloud(1,1,-6,.72)];
   skyClouds.forEach(c=>skyGroup.add(c));
   // Seeded deterministic decorative rain / fireflies, separate from server state.
@@ -251,6 +254,9 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
    const accessible=new Set(next.accessible), reachable=new Set(next.reachable);
    next.board.forEach((tile,i)=>{if(!tiles[i])return;const color=tileColor(i,size,theme.grass);if(tile==="path"&&reachable.has(i))color.setHex(0xb2c88d);if(accessible.has(i))color.lerp(new THREE.Color(theme.lit),.25);if(tile==="rock")color.multiplyScalar(.9);tiles[i].material.color.copy(color);});
    if(next.selected!=null&&tiles[next.selected]){selector.visible=true;selector.position.copy(coord(next.selected,size));selector.position.y=.077;}else selector.visible=false;
+   selectionColor.color.setHex(next.pendingCell===next.selected&&next.pendingCell!=null?0xffcf81:0xefffa5);
+   markerMesh.visible=next.marker!=null&&!!tiles[next.marker];
+   if(markerMesh.visible&&next.marker!=null){markerMesh.position.copy(coord(next.marker,size));markerMesh.position.y=.105;markerMaterial.color.setHex(next.markerComplete?0xc7ff9b:0xffc95e)}
    const boardKey=next.board.join(",")+"|"+(models?"loaded":"fallback");
    if(previousBoard!==boardKey){
     previousBoard=boardKey;propsGroup.clear();ripples=[];
@@ -322,10 +328,10 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
   sync();fit();updateCamera(rotation);
   if(typeof ResizeObserver!=="undefined"){observer=new ResizeObserver(fit);observer.observe(el);}
   else window.addEventListener("resize",fit);
-  const ray=new THREE.Raycaster();const pointer=new THREE.Vector2();let down:{x:number;y:number}|null=null;
-  const onDown=(e:PointerEvent)=>{down={x:e.clientX,y:e.clientY};};
+  const ray=new THREE.Raycaster();const pointer=new THREE.Vector2();let down:{x:number;y:number;id:number}|null=null;
+  const onDown=(e:PointerEvent)=>{if(e.isPrimary&&e.button===0)down={x:e.clientX,y:e.clientY,id:e.pointerId};};
   const onUp=(e:PointerEvent)=>{
-   if(!down||Math.hypot(down.x-e.clientX,down.y-e.clientY)>12){down=null;return;}
+   if(!down||down.id!==e.pointerId||Math.hypot(down.x-e.clientX,down.y-e.clientY)>(e.pointerType==="touch"?14:12)){down=null;return;}
    down=null;const rect=renderer.domElement.getBoundingClientRect();
    pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);
    ray.setFromCamera(pointer,camera);const hits=ray.intersectObjects([...tiles,...propsGroup.children],true);
@@ -369,7 +375,7 @@ export function TumblewoodScene(props:TumblewoodSceneProps){
    }
    // Idle building uses a 30Hz cosmetic preview; the reveal can animate at
    // the browser refresh rate. Reduced motion only redraws after changes.
-   const nominal=software?(live.current.revealing?70:95):(live.current.revealing?12:30);
+   const nominal=software?(live.current.revealing?70:95):(live.current.revealing?(touch?24:12):(touch?38:30));
    // After a slow frame leave the main thread breathing room for input.
    // Measure from render completion; a CPU frame that took 100ms must
    // not schedule another heavy draw immediately on the next rAF.

@@ -103,3 +103,65 @@
  .cloudhop-overlay-card{padding:12px;gap:6px}
 }
 @media(prefers-reduced-motion:reduce){.cloudhop-stage *{transition:none!important}}
+
+/* A real thumb deck, separate from the viewport. No delayed touch response. */
+.cloudhop-stage{position:relative}
+.cloudhop-route-line{margin:5px 0 0;font-size:11px;color:var(--hop-muted);font-weight:700}
+.cloudhop-controls,.cloudhop-control-group{touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none}
+.cloudhop-control{transition:none;position:relative;min-height:48px;-webkit-tap-highlight-color:transparent}
+.cloudhop-control-group:last-child .cloudhop-control{background:linear-gradient(#f2e9b4,#f6d17c);border-color:#f5d396;color:#674319;box-shadow:0 4px 0 #bd9452}
+.cloudhop-control-group:last-child .cloudhop-control:last-child{background:linear-gradient(#d5f5f3,#8ed7d4);border-color:#8ed7d4;color:#18545a;box-shadow:0 4px 0 #579c9e}
+.cloudhop-control.pressed{transform:translateY(3px);filter:brightness(.83);box-shadow:0 0 0 3px #fff7b4a6!important}
+.cloudhop-hud-pill.coins{border-color:#f7cb6f;color:#fff3c4;background:#473621ee}
+.cloudhop-hud-pill.gems{border-color:#8aead9;color:#d4fff9;background:#164750ed}
+.cloudhop-chain{position:absolute;top:72px;left:12px;z-index:2;color:#fff2c5;border:1px solid #f7c96b;background:#543b21ec;border-radius:9px;padding:6px 10px;font-size:10px;font-weight:900;letter-spacing:.05em;pointer-events:none}
+.cloudhop-chain b{font-size:17px;color:#ffdb77}.cloudhop-chain span{font-weight:650;letter-spacing:0}
+.cloudhop-quick-lock{display:none;align-items:center;justify-content:center;flex-direction:column;gap:2px;min-height:42px;min-width:42px;border:1px solid var(--hop-border);background:var(--hop-panel);border-radius:10px;color:var(--hop-ink);font-size:10px;font-weight:800}
+.cloudhop-quick-lock:disabled{opacity:.45}
+@media(max-width:650px){
+ .cloudhop-stage[data-hop-status="running"] .cloudhop-summary,.cloudhop-stage[data-hop-status="running"] .cloudhop-route-tips{display:none}
+ .cloudhop-stage[data-hop-status="running"] .cloudhop-canvas{height:clamp(275px,calc(var(--bw-viewport-height,844px) - 310px),490px);aspect-ratio:auto;max-height:none}
+ .cloudhop-controls{gap:5px;padding:8px}
+ .cloudhop-control{width:clamp(43px,var(--cloudhop-control-size),19cqi);height:clamp(50px,calc(var(--cloudhop-control-size) + 5px),78px)}
+ .cloudhop-control span{font-size:10px}
+ .cloudhop-hud-pill{padding:4px 5px;gap:3px}
+ .cloudhop-chain{top:59px;left:7px}
+ .cloudhop-stage[data-hop-status="running"] .cloudhop-quick-lock{display:flex}
+}
+.bw-arena.is-arcade.is-immersive .cloudhop-stage[data-hop-status="running"]{max-width:none!important}
+.bw-arena.is-arcade.is-immersive:not(.is-landscape) .cloudhop-stage[data-hop-status="running"] .cloudhop-toolbar{display:none}
+.bw-arena.is-arcade.is-immersive:not(.is-landscape) .cloudhop-stage[data-hop-status="running"] .cloudhop-canvas{height:clamp(280px,calc(var(--bw-viewport-height,844px) - 176px),800px);max-height:none}
+.bw-arena.is-arcade.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-toolbar,.bw-arena.is-arcade.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-summary,.bw-arena.is-arcade.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-route-tips,.bw-arena.is-arcade.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-control-hints{display:none}
+.bw-arena.is-arcade.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-canvas{height:clamp(185px,calc(var(--bw-viewport-height,390px) - 144px),520px);max-height:none;aspect-ratio:auto}
+.bw-arena.is-arcade.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-quick-lock{display:flex}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"]{padding:0;gap:0}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-arena{border-radius:11px}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-canvas{height:clamp(220px,calc(var(--bw-viewport-height,390px) - 68px),900px)}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-deck{position:absolute;bottom:8px;left:12px;right:12px;z-index:4;pointer-events:none}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-controls{background:none;border:0;padding:0;box-shadow:none;pointer-events:none}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-control-group,.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-quick-lock{pointer-events:auto}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-control{width:clamp(50px,var(--cloudhop-control-size),78px);height:clamp(50px,calc(var(--cloudhop-control-size) + 4px),82px)}
+.bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-pause{bottom:auto;right:8px;top:58px;z-index:5}
+
+/* Short landscape lobby overlays: keep the Start/Resume surface and real
+   thumb targets above the fold. Optional explorer/preferences can scroll
+   underneath; an active run never needs to scroll. */
+@media(max-height:500px){
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage{padding:0;gap:5px;max-width:none!important}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-toolbar{display:none}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage:not([data-hop-status="running"]) .cloudhop-canvas{height:clamp(185px,calc(var(--bw-viewport-height,390px) - 175px),280px);max-height:none;aspect-ratio:auto}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-canvas{height:clamp(205px,calc(var(--bw-viewport-height,390px) - 100px),400px)}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-hud{top:5px;left:6px;right:6px;gap:4px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-hud-pill{min-height:28px;padding:4px 7px;font-size:11px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-prog{top:42px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-overlay{padding:46px 7px 5px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-overlay-card{padding:7px 10px;gap:4px;max-width:435px;border-radius:12px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-overlay-card h3{font-size:20px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-overlay-card p{font-size:11px;line-height:1.24;max-width:400px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-overlay-card small{font-size:9px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-overlay .cloudhop-action{min-height:44px;padding:5px 10px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-controls{padding:5px 8px;gap:6px}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-control{min-height:44px;height:clamp(44px,var(--cloudhop-control-size),56px);width:clamp(44px,var(--cloudhop-control-size),72px)}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-controls{padding:0}
+ .bw-arena.is-arcade.is-immersive.is-landscape .cloudhop-stage[data-hop-status="running"] .cloudhop-pause{top:51px}
+}

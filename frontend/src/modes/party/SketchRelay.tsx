@@ -136,7 +136,17 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
   const lineStart = useRef<PencilPoint | null>(null);
   const activePointer = useRef<number | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const setBoard = useCallback((next: Uint8Array) => { pixelsRef.current = next; setPixels(next); }, []);
+  const drawFrame = useRef<number | null>(null);
+  const flushBoard = useCallback(() => {
+    if (drawFrame.current !== null) cancelAnimationFrame(drawFrame.current);
+    drawFrame.current = null; setPixels(pixelsRef.current);
+  }, []);
+  const setBoard = useCallback((next: Uint8Array, batch = false) => {
+    pixelsRef.current = next;
+    if (!batch) { flushBoard(); return; }
+    if (drawFrame.current === null) drawFrame.current = requestAnimationFrame(flushBoard);
+  }, [flushBoard]);
+  useEffect(() => () => { if (drawFrame.current !== null) cancelAnimationFrame(drawFrame.current); }, []);
   useEffect(() => {
     setBoard(emptyPaper()); history.current = []; setUndoCount(0); lineStart.current = null; activePointer.current = null;
     setCursor({ x: WIDTH / 2, y: HEIGHT / 2 }); setShowCursor(false);
@@ -155,8 +165,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
   };
   const clear = () => { remember(); setBoard(emptyPaper()); };
 
-  const drawSegment = (from: PencilPoint, to: PencilPoint) => {
-    const next = pixelsRef.current.slice();
+  const paintSegment = (next: Uint8Array, from: PencilPoint, to: PencilPoint) => {
     let x = from.x, y = from.y;
     const dx = Math.abs(to.x - x), sx = x < to.x ? 1 : -1, dy = -Math.abs(to.y - y), sy = y < to.y ? 1 : -1;
     let error = dx + dy;
@@ -172,10 +181,11 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
       if (doubled >= dy) { error += dy; x += sx; }
       if (doubled <= dx) { error += dx; y += sy; }
     }
-    setBoard(next);
   };
-  const point = (event: PointerEvent<HTMLCanvasElement>): PencilPoint => {
-    const area = event.currentTarget.getBoundingClientRect();
+  const drawSegment = (from: PencilPoint, to: PencilPoint) => {
+    const next = pixelsRef.current.slice(); paintSegment(next, from, to); setBoard(next);
+  };
+  const point = (event: {clientX:number;clientY:number}, area: DOMRect): PencilPoint => {
     return {
       x: clamp(Math.floor((event.clientX - area.left) / area.width * WIDTH), 0, WIDTH - 1),
       y: clamp(Math.floor((event.clientY - area.top) / area.height * HEIGHT), 0, HEIGHT - 1),
@@ -185,24 +195,31 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
     if (!editable || activePointer.current !== null || event.button !== 0) return;
     event.preventDefault();
     activePointer.current = event.pointerId;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* pointer may have ended before capture */ }
     remember();
     setShowCursor(false);
-    const next = point(event);
+    const next = point(event,event.currentTarget.getBoundingClientRect());
     lineStart.current = next;
     drawSegment(next, next);
   };
   const onMove = (event: PointerEvent<HTMLCanvasElement>) => {
     if (!editable || activePointer.current !== event.pointerId || !lineStart.current) return;
-    const next = point(event);
-    drawSegment(lineStart.current, next);
-    lineStart.current = next;
+    const area = event.currentTarget.getBoundingClientRect();
+    const samples = event.nativeEvent.getCoalescedEvents?.();
+    const board = pixelsRef.current.slice();
+    // Android delivers batched finger movement; preserve the whole curve, not just its endpoint.
+    for (const sample of samples?.length ? samples : [event]) {
+      const next = point(sample,area);
+      paintSegment(board,lineStart.current!,next); lineStart.current = next;
+    }
+    setBoard(board,true);
   };
   const onUp = (event: PointerEvent<HTMLCanvasElement>) => {
     if (activePointer.current === event.pointerId) {
       activePointer.current = null;
       lineStart.current = null;
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      flushBoard();
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture?.(event.pointerId);
     }
   };
   const keyboard = (event: KeyboardEvent<HTMLCanvasElement>) => {
@@ -226,7 +243,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
     <div className="sr-paper-mat">
       <div className="sr-paper-corner sr-paper-corner--top"/><div className="sr-paper-corner sr-paper-corner--bottom"/>
       <div className="sr-viewfinder"><span><span className="sr-record"/> LIVE SKETCH</span><span>48 × 32 · 7 INKS</span></div>
-      <canvas ref={canvasRef} width={576} height={384} className="sr-art-preview sr-draw-pad" tabIndex={editable ? 0 : -1} role="application" aria-label="Drawing canvas. Use direction keys to move, interact or Space to draw. Hold Shift while moving to paint a line." onFocus={() => setShowCursor(true)} onBlur={() => setShowCursor(false)} onKeyDown={keyboard} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onLostPointerCapture={() => { activePointer.current = null; lineStart.current = null; }} />
+      <canvas ref={canvasRef} width={576} height={384} className="sr-art-preview sr-draw-pad" tabIndex={editable ? 0 : -1} role="application" aria-label="Drawing canvas. Use direction keys to move, interact or Space to draw. Hold Shift while moving to paint a line." onFocus={() => setShowCursor(true)} onBlur={() => setShowCursor(false)} onKeyDown={keyboard} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onLostPointerCapture={() => { activePointer.current = null; lineStart.current = null; flushBoard(); }} />
       <div className="sr-paper-caption"><span>Sketch freely with your finger, mouse or keyboard.</span><span>NO TEXT REQUIRED</span></div>
     </div>
     <aside className="sr-tool-panel" aria-label="Drawing tools">
