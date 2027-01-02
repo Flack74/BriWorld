@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"log"
+	"math"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // SetPlayerColor assigns a color to a player with duplicate prevention.
@@ -82,6 +85,83 @@ func (r *Room) SetMapMode(client *Client, payload interface{}) {
 	r.BroadcastStateSnapshot()
 }
 
+// Separate room-scoped chat budget survives a reconnect, so repeated display
+// changes or rapid reconnects cannot bypass chat/reaction limits.
+func (r *Room) allowChatLocked(c *Client, now time.Time) bool {
+	key := c.Principal
+	if key == "" {
+		key = "internal:" + c.Username
+	}
+	if r.chatLimits == nil {
+		r.chatLimits = map[string]partyActionBucket{}
+	}
+	// Reclaim disconnected old identities; never evict a current member's
+	// bucket while it could still be used on a reconnect.
+	if _, exists := r.chatLimits[key]; !exists && len(r.chatLimits) >= 48 {
+		present := map[string]bool{}
+		for name, p := range r.memberships {
+			present[p] = true
+			present["internal:"+name] = true
+		}
+		for identity, b := range r.chatLimits {
+			if !present[identity] && now.Sub(b.Last) > 5*time.Second {
+				delete(r.chatLimits, identity)
+			}
+		}
+		if len(r.chatLimits) >= 48 {
+			return false
+		}
+	}
+	b, ok := r.chatLimits[key]
+	if !ok {
+		b = partyActionBucket{Tokens: 6, Last: now}
+	}
+	if elapsed := now.Sub(b.Last).Seconds(); elapsed > 0 {
+		b.Tokens = math.Min(6, b.Tokens+2*elapsed)
+		b.Last = now
+	}
+	if b.Tokens < 1 {
+		r.chatLimits[key] = b
+		return false
+	}
+	b.Tokens--
+	r.chatLimits[key] = b
+	return true
+}
+func (r *Room) HandleChatMessage(c *Client, payload interface{}) {
+	r.mu.Lock()
+	active := r.Clients[c] && !c.PermanentLeave
+	allowed := active && r.allowChatLocked(c, time.Now())
+	r.mu.Unlock()
+	if !active {
+		return
+	}
+	if !allowed {
+		r.SendToClient(c, "chat_error", map[string]string{"message": "Slow down a little before sending more chat or reactions."})
+		return
+	}
+	r.BroadcastChatMessage(c.Username, payload)
+}
+func validReactionEmoji(value string) bool {
+	if len(value) == 0 || len(value) > 32 || !utf8.ValidString(value) {
+		return false
+	}
+	found := false
+	for _, r := range value {
+		// User-facing emoji picker sends Unicode symbols, including compound
+		// characters (variation selectors, ZWJ, modifiers, keycaps and flags).
+		if unicode.IsSymbol(r) || r == 0x20e3 {
+			found = true
+			continue
+		}
+		if r == 0x200d || r == 0xfe0e || r == 0xfe0f || (r >= 0xe0020 && r <= 0xe007f) || r == '#' || r == '*' || (r >= '0' && r <= '9') {
+			continue
+		}
+		return false
+	}
+	return found
+}
+
 // BroadcastChatMessage handles chat messages and emoji reactions.
 func (r *Room) BroadcastChatMessage(username string, payload interface{}) {
 	data, _ := json.Marshal(payload)
@@ -130,8 +210,8 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 	emoji := parts[2]
 
 	// Validate emoji
-	if len(emoji) == 0 || len(emoji) > 32 || len(messageID) > 80 {
-		log.Printf("Invalid emoji format: %s", emoji)
+	if !validReactionEmoji(emoji) || len(messageID) > 80 {
+		log.Printf("Invalid emoji format")
 		return
 	}
 
@@ -190,6 +270,20 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 			return
 		}
 
+		// Limit a single identity's emoji spread and the total contributor
+		// list for each emoji even across room membership churn.
+		ownCount := 0
+		for _, users := range r.GameState.MessageReactions[messageID] {
+			for _, user := range users {
+				if user == username {
+					ownCount++
+					break
+				}
+			}
+		}
+		if ownCount >= 4 || len(r.GameState.MessageReactions[messageID][emoji]) >= 24 {
+			return
+		}
 		// Add reaction
 		r.GameState.MessageReactions[messageID][emoji] = append(
 			r.GameState.MessageReactions[messageID][emoji],
@@ -213,7 +307,7 @@ func (r *Room) handleEmojiReaction(username, reactionStr string) {
 // AcceptPromotion promotes a spectator to player.
 func (r *Room) AcceptPromotion(client *Client) {
 	r.mu.Lock()
-	if !r.Clients[client] || !client.IsSpectator {
+	if !r.Clients[client] || !client.IsSpectator || client.WatchOnly {
 		r.mu.Unlock()
 		return
 	}
@@ -235,18 +329,7 @@ func (r *Room) AcceptPromotion(client *Client) {
 	}
 	client.IsSpectator = false
 	r.GameState.Scores[client.Username] = 0
-	// If the prior owner left and ownership fell to a spectator, ensure a
-	// promoted player can actually start the next game.
-	hasActiveOwner := false
-	for c := range r.Clients {
-		if !c.IsSpectator && r.Owner == c.Username {
-			hasActiveOwner = true
-			break
-		}
-	}
-	if !hasActiveOwner {
-		r.Owner = client.Username
-	}
+	r.reconcileOwnerOnJoinLocked(client)
 	r.mu.Unlock()
 	r.SendToClient(client, "promotion_accepted", map[string]interface{}{"message": "You are now a player"})
 	r.BroadcastRoomUpdate()
@@ -275,12 +358,7 @@ func (r *Room) ToggleSpectator(client *Client) {
 	delete(r.GameState.Scores, client.Username)
 	delete(r.GameState.CorrectRounds, client.Username)
 	if r.Owner == client.Username {
-		for c := range r.Clients {
-			if !c.IsSpectator {
-				r.Owner = c.Username
-				break
-			}
-		}
+		r.electOwnerLocked()
 	}
 	r.mu.Unlock()
 	r.SendToClient(client, "toggle_accepted", map[string]interface{}{"message": "You are now a spectator"})

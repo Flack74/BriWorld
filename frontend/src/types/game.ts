@@ -261,7 +261,7 @@ export type WebSocketMessage =
  | { type:"session_invalid"|"room_full"|"room_type_mismatch"|"game_mode_mismatch"|"unsupported_game_mode"|"session_collision"|"redirect_spectator";payload:{message?:string;[key:string]:unknown} }
 
   | {type:"party_state";payload:{round_id:number;version:number;time_remaining:number;state:PartySnapshot}}
-  | {type:"party_error";payload:{message:string}}
+  | {type:"party_error"|"chat_error";payload:{message:string}}
   | { type: "room_joined"; payload: StateSnapshotPayload }
   | { type: "room_update"; payload: RoomUpdatePayload }
   | { type: "state_snapshot"; payload: StateSnapshotPayload }

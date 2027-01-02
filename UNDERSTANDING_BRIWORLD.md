@@ -106,7 +106,7 @@ PostgreSQL is authoritative for users, account identity, password hashes and ses
 
 The migrations and GORM models live in [database](backend/internal/database) and [models](backend/internal/models). Changes must preserve existing accounts, historical outcomes and constraints. Registration/rename case-insensitivity is enforced in the account identity layer, not just in the form.
 
-Redis tracks selected live runtime data such as player presence, paint ownership and timer metadata when available. The room snapshot manager is **process memory** with a 30-minute retention window; it is not a durable cross-process backup. A backend restart or instance migration can terminate active games. Do not promise cross-instance reconnect or add replicas before externalizing ownership and recovery.
+Redis tracks selected live runtime data such as player presence, paint ownership and timer metadata when available. A bounded per-room mirror worker preserves operation order and gives each cache request a two-second context deadline; room authority, scoring, and timer delivery do not wait for Redis. Mirror backlogs are logged and temporary keys expire; dropped cache updates do not revoke committed game actions. The room snapshot manager is **process memory** with a 30-minute retention window; it is not a durable cross-process backup. A backend restart or instance migration can terminate active games. Do not promise cross-instance reconnect or add replicas before externalizing ownership and recovery.
 
 ## 5. Real-time gameplay and protocol
 
@@ -192,7 +192,7 @@ The UI must not create an alternate score, time, identity or room state. Add tes
 
 ### Account and session security
 
-Registration/login use bcrypt-backed passwords and JWTs. Protected HTTP routes check active account identity and the stored session ID; login/session changes and password recovery invalidate prior sessions. Guest tokens have separate signing context and name binding. WebSocket operations also validate the session principal, membership and round/phase identity. Never accept a username supplied by the browser as proof of ownership.
+Registration/login use bcrypt-backed passwords and JWTs. Protected HTTP routes check active account identity and the stored session ID; login/session changes and password recovery invalidate prior sessions. Guest tokens have separate signing context and name binding. Modern clients obtain a short-lived, single-use opaque connection ticket through `POST /api/v2/ws/ticket` and pass that ticket, not their reusable JWT, in the upgrade URL. Tickets are bound to the verified principal, room, mode, session and join/watch scope; the backend stores only ticket hashes with a 30-second lifetime and bounded pending capacity. Legacy authentication is retained for rolling deployment compatibility. WebSocket operations also validate the session principal, membership and round/phase identity. Never accept a username supplied by the browser as proof of ownership.
 
 Recovery uses a random single-use reset token; only its digest is stored, with a one-hour expiry and a cooldown. Unknown accounts return a generic response when mail is configured. An unconfigured mailer reports recovery unavailable. A successful reset changes the password and revokes old session credentials. The trusted frontend URL receives the reset link; no tokens or recipient addresses belong in logs.
 
@@ -286,7 +286,7 @@ Open http://localhost:5173. To verify a running backend, use `GET /api/v2/health
 
 ## Animated arcade engine and art pipeline
 
-The nine arcade engines extend the same server-authoritative `party.Engine` contract. Multiple subphases use the `playing` state with mode-local stages; the room increments the epoch at every transition, validates the rendered epoch on actions, and serializes per-viewer data. Client-only visual state (character poses, particle motion, local drawing preview) is never a scoring input without validation.
+The nine arcade engines extend the same server-authoritative `party.Engine` contract. Multiple subphases use the `playing` state with mode-local stages; the room increments the epoch at every transition, validates the rendered epoch on actions, and serializes per-viewer data. Client-only visual state (character poses, particle motion, local drawing preview) is never a scoring input without validation. The client renders a private frame only alongside its matching public epoch; completion preserves the final done epoch, while rematches advance it. A replaced socket receives an explicit close code, and ordinary host reconnects have a brief ownership grace rather than silently handing the room to another player.
 
 - Sketch Relay transmits bounded compact palette drawings once per locked step; it does not stream bitmap frames or use arbitrary SVG uploads. Captions are treated as text.
 - Visual observation scenes are authored vector variants. Memory tasks are casual because a client can retain an observation it has legitimately seen.
@@ -309,3 +309,12 @@ Keep the current single Go backend for these lightweight authoritative engines u
 - Replay content is composed from authored data and deterministic server-side generators, without a third-party generation service. Each match avoids duplicate scenarios where possible, and tests verify hidden-state privacy, solvability and variation across seeds.
 
 The post-launch replay expansion includes 3,793 Sketch Relay prompt combinations; eight Snapshot Switch environments with 56 objects and 168 shape/count variants; 64 recipes, 32 guests and 16 Room Service themes; 60 Court cases with original evidence/argument cards; 52 Museum exhibits and 12 case themes; 48 Hotel props and 12 night themes; 48 Critter briefs and 49 wardrobe items; seeded Tumblewood terrain, visitor wishes and ranger contracts; and varied Cloudhop course routes with visible coins, moving gem platforms, combo rewards and forgiving jump input. These counts describe the authored ingredients or tested composition space, not a guarantee that players will never see a repeated individual item. The gameplay tests include mixed-ability rivals, partial success, intentional errors, timeouts, ties, and repeated matches—not only ideal solver runs.
+
+### Arcade quality and reconnect safeguards
+
+- Sketch Relay rewards fidelity to the *received* clue at each relay leg, not only the original prompt; Snapshot Switch explicitly locks picks, supports keyboard confirmation, and distinguishes wrong and partial results.
+- Room Service labels ingredient portions, guards duplicate servings, and requires actual participation. Court of Nonsense anonymizes eligible ballots and excludes self-votes.
+- Museum forged-register cases retain multiple plausible suspects until evidence is verified. Hotel secure actions protect deliveries against pranks without exposing private plans.
+- Critter Couture uses an explicit two-player judging challenge instead of compulsory mutual voting; Tumblewood reports individual placement receipts and ownership without compromising shared scoring.
+- Cloudhop keeps a deterministic 60 Hz input replay separate from visual quality, accepts bounded packed input for long alternating controls, and restores only local, untrusted attempts across reconnects. The Go server replays the submitted input and decides the score.
+- Room chat limits are enforced per verified principal across reconnects. The frontend preserves an unsent draft across panel changes and counts UTF-8 bytes consistently with the server.

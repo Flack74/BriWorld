@@ -43,3 +43,10 @@ test('authored new artifact ID and scenario remain selectable without assumption
  fireEvent.click(screen.getByRole('button',{name:/Niko/}));fireEvent.click(screen.getByRole('button',{name:/Reef Festival Mask/}));fireEvent.click(screen.getByRole('button',{name:/Lock accusation/}));
  expect(send).toHaveBeenCalledWith({kind:'vote',choices:['Niko','reefmask']});
 });
+test('forged register tells every participant to verify disputed reports',()=>{
+ const state=base();state.data.forged_register=true;state.data.case_rule='Two records may clear their own authors. Verify a station before accusing.';
+ const {rerender}=render(<MidnightMuseum state={state} username="Mira" onAction={jest.fn()} timeRemaining={44}/>);
+ expect(screen.getByText('Forged register · verify a station')).toBeInTheDocument();
+ rerender(<MidnightMuseum state={{...state,data:{...state.data,stage:'vote'}}} username="Mira" onAction={jest.fn()} timeRemaining={23}/>);
+ expect(screen.getByText('Forged register · verify a station')).toBeInTheDocument();
+});

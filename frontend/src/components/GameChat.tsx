@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, lazy, Suspense, type CSSProperties } from 
 import { MessageCircle, Send, Smile, X } from "lucide-react";
 import type { EmojiClickData, EmojiStyle, Theme as EmojiPickerTheme } from "emoji-picker-react";
 import {useTheme} from "@/contexts/ThemeContext";
+import {chatBytes,CHAT_MAX_BYTES} from "@/lib/chatBudget";
 const EmojiPicker = lazy(() => import("emoji-picker-react"));
 // Set the library's actual theme plus the shared design tokens. Keep the
 // large emoji dataset in the lazy chunk; no runtime enum import.
@@ -45,13 +46,20 @@ interface Message {
 
 interface GameChatProps {
   messages: Message[];
-  onSendMessage: (text: string) => void;
+  onSendMessage: (text: string) => boolean | void;
+  draft?:string;
+  onDraftChange?:(text:string)=>void;
   players?: string[]; // Add players list for mentions
 }
 
-const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
+const GameChat = ({ messages, onSendMessage, players = [],draft,onDraftChange }: GameChatProps) => {
   const {theme}=useTheme();
-  const [input, setInput] = useState("");
+  const [localInput,setLocalInput]=useState("");
+  const input=draft??localInput;
+  const setInput=(value:string)=>{if(draft!==undefined)onDraftChange?.(value);else setLocalInput(value)};
+  const [warning,setWarning]=useState("");
+  const nearBottom=useRef(true),lastMessage=useRef<string|undefined>();
+  const [unread,setUnread]=useState(0);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [reactingToMessage, setReactingToMessage] = useState<string | null>(null);
   const pickerTrigger=useRef<HTMLButtonElement|null>(null);
@@ -65,45 +73,18 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
   const [selectedMentionIndex, setSelectedMentionIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   
-  // Rate limiting state
-  const [messageTimes, setMessageTimes] = useState<number[]>([]);
-  const [showSpamWarning, setShowSpamWarning] = useState(false);
-  const [isChatMuted, setIsChatMuted] = useState(false);
-  const [muteEndTime, setMuteEndTime] = useState<number | null>(null);
-  const [spamStartTime, setSpamStartTime] = useState<number | null>(null);
-  
-  const handleReaction = (messageId: string, emoji: string) => {
-    // Send reaction via WebSocket
-    onSendMessage(`REACTION:${messageId}:${emoji}`);
-    setReactingToMessage(null);
-    pickerTrigger.current?.focus({preventScroll:true});
+  const handleReaction = (messageId:string,emoji:string)=>{
+    if(onSendMessage(`REACTION:${messageId}:${emoji}`)===false){setWarning("Reaction not sent. Reconnect or slow down.");return}
+    setReactingToMessage(null);setWarning("");pickerTrigger.current?.focus({preventScroll:true});
   };
-  // Update mute timer display
-  useEffect(() => {
-    if (isChatMuted && muteEndTime) {
-      const interval = setInterval(() => {
-        if (Date.now() >= muteEndTime) {
-          setIsChatMuted(false);
-          setMuteEndTime(null);
-          setSpamStartTime(null);
-          setMessageTimes([]);
-          clearInterval(interval);
-        }
-      }, 1000);
-      return () => clearInterval(interval);
-    }
-  }, [isChatMuted, muteEndTime]);
-  
-  const onEmojiClick = (emojiData: EmojiClickData) => {
-    setInput(previous=>previous+emojiData.emoji);
-    setShowEmojiPicker(false);
-    pickerTrigger.current?.focus({preventScroll:true});
+  const onEmojiClick=(emojiData:EmojiClickData)=>{
+    const field=inputRef.current;
+    const start=field?.selectionStart??input.length,end=field?.selectionEnd??start;
+    const next=input.slice(0,start)+emojiData.emoji+input.slice(end);
+    if(chatBytes(next)>CHAT_MAX_BYTES){setWarning("The message is at its size limit.");return}
+    setInput(next);setWarning("");setShowEmojiPicker(false);pickerTrigger.current?.focus({preventScroll:true});
   };
-  
-  const onReactionEmojiClick = (messageId: string, emojiData: EmojiClickData) => {
-    handleReaction(messageId, emojiData.emoji);
-  };
-  
+  const onReactionEmojiClick=(messageId:string,emojiData:EmojiClickData)=>handleReaction(messageId,emojiData.emoji);
   // Filter players for mention autocomplete
   const filteredPlayers = players.filter(player => 
     player.toLowerCase().startsWith(mentionSearch.toLowerCase())
@@ -115,6 +96,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
     const cursorPos = e.target.selectionStart || 0;
     
     setInput(value);
+    if(warning)setWarning("");
     
     // Check for @ mention
     const textBeforeCursor = value.slice(0, cursorPos);
@@ -148,7 +130,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
   
   // Handle keyboard navigation in mention list
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (!showMentions || filteredPlayers.length === 0) return;
+    if (e.nativeEvent.isComposing || !showMentions || filteredPlayers.length === 0) return;
     
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -168,57 +150,26 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
     }
   };
 
-  useEffect(() => {
-    if(messageListRef.current) messageListRef.current.scrollTop=messageListRef.current.scrollHeight;
-  }, [messages]);
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim()) return;
-    
-    const now = Date.now();
-    
-    // Check if user is muted
-    if (isChatMuted && muteEndTime && now < muteEndTime) {
-      return;
-    } else if (isChatMuted && muteEndTime && now >= muteEndTime) {
-      // Unmute user
-      setIsChatMuted(false);
-      setMuteEndTime(null);
-      setSpamStartTime(null);
-      setMessageTimes([]);
-    }
-    
-    // Rate limiting: max 8 messages per 10 seconds
-    const recentMessages = messageTimes.filter(time => now - time < 10000);
-    
-    if (recentMessages.length >= 8) {
-      // Show spam warning
-      setShowSpamWarning(true);
-      setTimeout(() => setShowSpamWarning(false), 3000);
-      
-      // Track spam start time
-      if (!spamStartTime) {
-        setSpamStartTime(now);
-      } else if (now - spamStartTime > 120000) { // 2 minutes of spamming
-        // Mute for 5 minutes
-        setIsChatMuted(true);
-        setMuteEndTime(now + 300000); // 5 minutes
-        setSpamStartTime(null);
-        setMessageTimes([]);
-      }
-      return;
-    }
-    
-    // Reset spam tracking if user behaves
-    if (spamStartTime && recentMessages.length < 5) {
-      setSpamStartTime(null);
-    }
-    
-    // Send message and update rate limiting
-    onSendMessage(input);
-    setInput("");
-    setMessageTimes(prev => [...prev.filter(time => now - time < 10000), now]);
+  const latest=messages[messages.length-1]?.id;
+  useEffect(()=>{
+    if(latest===lastMessage.current)return;
+    lastMessage.current=latest;
+    const list=messageListRef.current;
+    if(nearBottom.current&&list){list.scrollTop=list.scrollHeight;setUnread(0)}
+    else if(latest)setUnread(value=>value+1);
+  },[latest]);
+  const handleScroll=()=>{
+    const list=messageListRef.current;if(!list)return;
+    nearBottom.current=list.scrollHeight-list.scrollTop-list.clientHeight<48;
+    if(nearBottom.current)setUnread(0);
+  };
+  const jumpLatest=()=>{const list=messageListRef.current;if(list)list.scrollTop=list.scrollHeight;nearBottom.current=true;setUnread(0)};
+  const byteCount=chatBytes(input);
+  const handleSubmit=(e:React.FormEvent)=>{
+    e.preventDefault();if(!input.trim())return;
+    if(byteCount>CHAT_MAX_BYTES){setWarning("This message is too long (500 UTF-8 bytes).");return}
+    if(onSendMessage(input)===false){setWarning("Message not sent. Reconnect or slow down; your draft is saved.");return}
+    setInput("");setWarning("");setShowMentions(false);
   };
 
   const closePicker=()=>{setShowEmojiPicker(false);setReactingToMessage(null);pickerTrigger.current?.focus({preventScroll:true})};
@@ -226,7 +177,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
   return (
     <section className="bw-game-chat" aria-label="Game chat">
       <div className="bw-rail-heading"><MessageCircle size={19}/><div><strong>Game chat</strong><small>Talk with the room</small></div></div>
-      <div className="bw-chat-messages" role="log" aria-label="Room messages" aria-live="polite" ref={messageListRef}>
+      <div className="bw-chat-messages" role="log" aria-label="Room messages" aria-live="polite" ref={messageListRef} onScroll={handleScroll}>
         {!messages.length&&<div className="bw-rail-empty"><MessageCircle size={25}/><p>Say hello to the room.</p></div>}
         {messages.map(msg=><div key={msg.id} className="bw-chat-message">
           <span className="bw-chat-avatar" style={msg.playerColor?{backgroundColor:msg.playerColor}:undefined}>{msg.avatarUrl?<img src={msg.avatarUrl} alt="" onError={e=>{e.currentTarget.style.display="none";}}/>:msg.sender.charAt(0).toUpperCase()}</span>
@@ -238,6 +189,7 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
         </div>)}
         <div ref={messagesEndRef}/>
       </div>
+      {unread>0&&<button type="button" className="bw-chat-jump" onClick={jumpLatest}>↓ {unread} new {unread===1?"message":"messages"} · Jump to latest</button>}
       {pickerOpen && <section className="bw-chat-picker" aria-label="Emoji picker" onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.stopPropagation();closePicker()}}}>
         <div className="bw-chat-picker-head"><strong>{reactingToMessage?"React to message":"Choose an emoji"}</strong><button className="bw-icon-button" type="button" aria-label="Close emoji picker" onClick={closePicker}><X size={17}/></button></div>
         <Suspense fallback={<div className="bw-rail-empty">Loading emoji picker…</div>}>
@@ -245,15 +197,15 @@ const GameChat = ({ messages, onSendMessage, players = [] }: GameChatProps) => {
         </Suspense>
       </section>}
       <form className="bw-chat-compose" onSubmit={handleSubmit}>
-        {showSpamWarning&&<div className="bw-chat-warning" role="alert">Slow down a little before sending.</div>}
-        {isChatMuted&&muteEndTime&&<div className="bw-chat-warning" role="status">Chat muted for {Math.max(1,Math.ceil((muteEndTime-Date.now())/60000))} min.</div>}
+        {warning&&<div className="bw-chat-warning" role="alert">{warning}</div>}
+        {byteCount>CHAT_MAX_BYTES-100&&<div className="bw-chat-byte-count" role="status">{byteCount}/{CHAT_MAX_BYTES} bytes</div>}
         <div className="bw-chat-input-row">
           <div className="bw-chat-input-wrap">
-            <input ref={inputRef} aria-label="Chat message" enterKeyHint="send" autoComplete="off" value={input} onChange={handleInputChange} onKeyDown={handleKeyDown} placeholder={isChatMuted?"Chat muted…":"Message…"} disabled={isChatMuted}/>
+            <input ref={inputRef} aria-label="Chat message" enterKeyHint="send" autoComplete="off" value={input} onChange={handleInputChange} onKeyDown={handleKeyDown} placeholder="Message…"/>
             {showMentions&&filteredPlayers.length>0&&<div className="bw-chat-mentions" aria-label="Mention suggestions">{filteredPlayers.map((player,index)=><button key={player} type="button" className={index===selectedMentionIndex?"is-selected":""} onClick={()=>selectMention(player)}><span>{player.charAt(0).toUpperCase()}</span>{player}</button>)}</div>}
           </div>
           <button type="button" className="bw-icon-button" aria-label="Choose emoji" aria-expanded={showEmojiPicker} onClick={event=>{pickerTrigger.current=event.currentTarget;setReactingToMessage(null);setShowEmojiPicker(!showEmojiPicker);}}><Smile size={18}/></button>
-          <button type="submit" className="bw-primary bw-chat-send" aria-label="Send message" disabled={isChatMuted||!input.trim()}><Send size={17}/></button>
+          <button type="submit" className="bw-primary bw-chat-send" aria-label="Send message" disabled={!input.trim()||byteCount>CHAT_MAX_BYTES}><Send size={17}/></button>
         </div>
       </form>
     </section>

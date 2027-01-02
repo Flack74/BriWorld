@@ -13,7 +13,7 @@ type Ballot = {suspect:string;object:string};
 type Result = Ballot & {player:string;points:number;thief:boolean};
 interface MuseumData {
   stage:'investigate'|'vote'|'reveal'|'done';
-  case_title?:string;case_brief?:string;
+  case_title?:string;case_brief?:string;case_rule?:string;forged_register?:boolean;
   players:string[];
   exhibits:Exhibit[];
   board:Statement[];
@@ -147,6 +147,7 @@ function MuseumRound({state,username,onAction,timeRemaining}:PartyModeProps) {
         <p>{data.role==='thief'?<>Missing exhibit: <strong>{data.secret_object}</strong>. Blend in, pin your decoy report or improvise an alibi, then cast a believable accusation. Escape the majority.</>:'Piece together what happened. Share accurate reports and identify both the missing exhibit and the thief.'}</p>
         <div className="mm-secret"><small>{data.role==='thief'?'Your planted story':'Your witness clue'}</small><p>{data.clue}</p></div>
         <MysteryButton disabled={!editable||!!data.pinned} className="mystery-accent" onClick={()=>onAction({kind:'pin'})}>{data.pinned?<><Check size={16}/> Clue pinned</>:<><Pin size={16}/> Pin my clue</>}</MysteryButton>
+        {data.case_rule&&<div className="mm-case-rule" role="note"><ShieldCheck size={14}/><div><strong>{data.forged_register?"Forged register · verify a station":"Opening case · elimination"}</strong><span>{data.case_rule}</span></div></div>}
        </div><MuseumPortrait thief={data.role==='thief'}/>
       </div>:<div className="mystery-panel"><h3>Gallery observer</h3><p className="mystery-muted">You can watch public clues. Private roles and evidence stay with the players.</p></div>}
      <div className="mystery-panel">
@@ -166,6 +167,7 @@ function MuseumRound({state,username,onAction,timeRemaining}:PartyModeProps) {
       <div className="mystery-panel mm-ballot">
         <div className="mystery-kicker"><Vote size={16}/> Secret ballot</div><h3>Who took what?</h3><p className="mystery-muted">Only your own ballot is visible until reveal. A correct thief earns 100 points, correct exhibit earns 50. The thief earns 150 by evading the majority.</p>
         {!active&&<p className="mystery-muted">You are spectating this case.</p>}
+        {data.case_rule&&<div className="mm-case-rule" role="note"><ShieldCheck size={14}/><div><strong>{data.forged_register?"Forged register · verify a station":"Opening case · elimination"}</strong><span>{data.case_rule}</span></div></div>}
         <fieldset><legend>Choose the suspect</legend><div className="mm-suspects">{players.map((p,i)=><MysteryButton key={p} className="mm-suspect" disabled={!editable} pressed={(own?.suspect??suspect)===p} onClick={()=>setSuspect(p)}><span className="mm-player-stamp">{String(i+1).padStart(2,'0')}</span><span>{p}{p===username?' (you)':''}</span><Fingerprint size={16}/></MysteryButton>)}</div></fieldset>
         <fieldset><legend>Choose the missing exhibit</legend><div className="mm-exhibits">{artifacts.map(x=><MysteryButton key={x.id} className="mm-exhibit" disabled={!editable} pressed={(own?.object??artifact)===x.id} onClick={()=>setArtifact(x.id)}><MuseumArtifact id={x.id} shape={x.shape} tint={x.tint}/><strong>{x.name}</strong><small>{x.gallery}</small></MysteryButton>)}</div></fieldset>
         {active&&<MysteryButton className="mystery-accent mystery-wide" disabled={!canVote} onClick={confirm}><LockKeyhole size={16}/>{locked?'Accusation locked':'Lock accusation'} <kbd>{formatArcadeKey(keyFor('confirm'))}</kbd></MysteryButton>}

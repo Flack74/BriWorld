@@ -24,10 +24,12 @@ type tumblewoodGuest struct {
 	PairDistance int       `json:"pair_distance"`
 }
 type tumblewoodVisit struct {
-	Guest     tumblewoodGuest `json:"guest"`
-	Satisfied bool            `json:"satisfied"`
-	Points    int             `json:"points"`
-	Detail    string          `json:"detail"`
+	Guest           tumblewoodGuest `json:"guest"`
+	Satisfied       bool            `json:"satisfied"`
+	Points          int             `json:"points"`
+	Detail          string          `json:"detail"`
+	FeatureReached  [2]bool         `json:"feature_reached"`
+	ClosestDistance int             `json:"closest_distance,omitempty"`
 }
 type tumblewoodMove struct {
 	Player   string `json:"player"`
@@ -75,6 +77,7 @@ type tumblewood struct {
 	scores          map[string]int
 	result          *tumblewoodResult
 	lastMove        *tumblewoodMove
+	lastOwnMove     map[string]tumblewoodMove
 	revision        int
 	guestOrder      []int
 	weatherOrder    []int
@@ -145,6 +148,7 @@ func (e *tumblewood) reset() {
 	e.ready = map[string]bool{}
 	e.result = nil
 	e.lastMove = nil
+	e.lastOwnMove = make(map[string]tumblewoodMove, len(e.players))
 	e.revision = 0
 }
 func tumblewoodNeighbours(cell int) []int {
@@ -203,6 +207,7 @@ func (e *tumblewood) evaluate() *tumblewoodResult {
 	r := &tumblewoodResult{Visits: make([]tumblewoodVisit, 0, len(e.guests)), ConnectedPaths: len(paths) - 1}
 	for _, guest := range e.guests {
 		near := false
+		closest := 0
 		first := []int{}
 		second := []int{}
 		for cell := range access {
@@ -222,12 +227,16 @@ func (e *tumblewood) evaluate() *tumblewoodResult {
 		}
 		for _, a := range first {
 			for _, b := range second {
-				if tumblewoodDistance(a, b) <= maxDistance {
+				distance := tumblewoodDistance(a, b)
+				if closest == 0 || distance < closest {
+					closest = distance
+				}
+				if distance <= maxDistance {
 					near = true
 				}
 			}
 		}
-		v := tumblewoodVisit{Guest: guest, Satisfied: near}
+		v := tumblewoodVisit{Guest: guest, Satisfied: near, FeatureReached: [2]bool{len(first) > 0, len(second) > 0}, ClosestDistance: closest}
 		switch {
 		case near:
 			v.Points = 50
@@ -238,10 +247,14 @@ func (e *tumblewood) evaluate() *tumblewoodResult {
 			r.GuestsHappy++
 		case len(first) > 0 && len(second) > 0:
 			v.Points = 30
-			v.Detail = "Reachable, but too far apart"
+			v.Detail = fmt.Sprintf("Both reached, %d tiles apart; need %d or fewer", closest, maxDistance)
 		case len(first) > 0 || len(second) > 0:
 			v.Points = 15
-			v.Detail = "One wish reached in the preferred area"
+			missing := guest.Features[0]
+			if len(first) > 0 {
+				missing = guest.Features[1]
+			}
+			v.Detail = fmt.Sprintf("One wish reached; connect %s in this area", strings.ToLower(tumblewoodFeatureTitle(missing)))
 		default:
 			v.Detail = "No reachable wish in the preferred area yet"
 		}
@@ -314,6 +327,9 @@ func (e *tumblewood) Snapshot(viewer string) Snapshot {
 		contract := *e.contract
 		data["contract"] = contract
 	}
+	if own, ok := e.lastOwnMove[viewer]; ok {
+		data["own_move"] = own
+	}
 	if e.lastMove != nil {
 		last := *e.lastMove
 		data["last_move"] = last
@@ -368,6 +384,7 @@ func (e *tumblewood) Act(player string, a Action) error {
 	}
 	e.revision++
 	e.lastMove = &tumblewoodMove{Player: player, Kind: a.Kind, Tile: a.Choice, Cell: a.Number, Revision: e.revision}
+	e.lastOwnMove[player] = *e.lastMove
 	return nil
 }
 func (e *tumblewood) Ready() bool {

@@ -15,7 +15,8 @@ const categories = [
  {id:'pose',label:'Pose',hint:'Make an entrance'},
 ] as const;
 type Item = {id:string;slot:string;name:string;cost:number;tags:string[];color:string};
-type Look = {id:string;items:string[];author?:string;tags?:string[];cost?:number;objective?:number;votes?:number;points?:number;stars?:number};
+type Look = {id:string;items:string[];author?:string;tags?:string[];cost?:number;objective?:number;votes?:number;points?:number;stars?:number;accent_bonus?:number;economy_bonus?:number};
+type DuelAccent = {slot:string;tag:string};
 type Brief = {title:string;prompt:string;tags:string[];signature_tag?:string;signature_slot?:string};
 const blank = ['fox','bare','plain','empty','wave'];
 function WardrobeIcon({item}:{item:Item}){
@@ -55,13 +56,16 @@ function WardrobeIcon({item}:{item:Item}){
 }
 
 function OutfitScene({items,reducedMotion,runway}:{items:string[];reducedMotion:boolean;runway:boolean}){
+ const [illustrated,setIllustrated]=useState(()=>{try{return localStorage.getItem('bw.couture.preview')==='2d'}catch{return false}});
+ const [available,setAvailable]=useState(false);
+ const toggleIllustration=()=>{const next=!illustrated;setIllustrated(next);setAvailable(false);try{localStorage.setItem('bw.couture.preview',next?'2d':'3d')}catch{/* Storage is optional. */}};
  return <div className="couture-stage">
   <div className="couture-stage-light left"/><div className="couture-stage-light right"/>
-  <div className="couture-stage-top"><span className="couture-live-dot"/> {runway?'Runway • live show':'Atelier • fitting room'} <span>CC</span></div>
-  <Suspense fallback={<div className="couture-portrait-fallback"><CritterPortrait items={items}/></div>}>
-    <Scene items={items} reducedMotion={reducedMotion} spinning={runway}/>
-  </Suspense>
-  <div className="couture-stage-caption"><span>{items[0]==='frog'?'MOCHI':items[0]==='raccoon'?'FIG':'PIP'}</span><span>Swipe or use turn buttons</span></div>
+  <div className="couture-stage-top"><span className="couture-live-dot"/> {runway?'Runway • live show':'Atelier • fitting room'} <button className="couture-preview-toggle" type="button" aria-label={illustrated?'Use interactive 3D preview':'Use lightweight illustrated preview'} aria-pressed={illustrated} onClick={toggleIllustration}>{illustrated?'2D':'3D'}</button></div>
+  {illustrated?<div className="couture-portrait-fallback"><CritterPortrait items={items}/></div>:<Suspense fallback={<div className="couture-portrait-fallback"><CritterPortrait items={items}/></div>}>
+    <Scene items={items} reducedMotion={reducedMotion} spinning={runway} onAvailable={setAvailable}/>
+  </Suspense>}
+  <div className="couture-stage-caption"><span>{items[0]==='frog'?'MOCHI':items[0]==='raccoon'?'FIG':'PIP'}</span><span>{available&&!illustrated?'Swipe or use turn buttons':'Illustrated preview'}</span></div>
  </div>;
 }
 
@@ -71,6 +75,9 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
  const brief=(state.data.brief||{title:'Runway challenge',prompt:'Create a look for the runway.',tags:[]}) as Brief;
  const budget=Number(state.data.budget||8);
  const solo=!!state.data.solo;
+ const duel=!!state.data.duel;
+ const judgesOnly=!!state.data.judges_only;
+ const accent=(state.data.duel_accent||null) as DuelAccent|null;
  const active=Object.prototype.hasOwnProperty.call(state.scores,username);
  const locked=state.locked.includes(username);
  const {settings,matchesKey,keyFor}=useArcadeControls();
@@ -97,10 +104,18 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
    ?chosen.some(i=>i.slot===brief.signature_slot&&i.tags.includes(t))
    :tagSet.has(t));
  const signatureCategory=categories.find(c=>c.id===brief.signature_slot);
+ const accentCategory=categories.find(c=>c.id===accent?.slot);
+ const accentHit=duel&&!!accent&&chosen.some(i=>i.slot===accent.slot&&i.tags.includes(accent.tag));
+ const economyHit=duel&&hits.length>=2&&budget-cost>=1;
+ const duelScore=hits.length*20+(accentHit?20:0)+(economyHit?20:0);
+ const pendingGoals=brief.tags.filter(t=>!hits.includes(t)).map(t=>t===brief.signature_tag&&signatureCategory?`${t} ${signatureCategory.label.toLowerCase()}`:t);
+ if(duel&&!accentHit&&accent&&accentCategory)pendingGoals.push(`${accent.tag} ${accentCategory.label.toLowerCase()} (accent)`);
+ if(duel&&!economyHit&&budget-cost===0)pendingGoals.push('save 1 token');
+ const isAccentTag=(i:Item,t:string)=>duel&&accent?.slot===i.slot&&accent.tag===t;
  const pool=isVote?voteLooks:results;
  const currentLook=pool.find(l=>l.id===(preview||ownVote))||pool.find(l=>l.id!==ownID)||pool[0];
  const outfit=isDress?selected:currentLook?.items||blank;
- const matchesBrief=(i:Item)=>i.tags.some(t=>brief.tags.includes(t)&&(t!==brief.signature_tag||i.slot===brief.signature_slot));
+ const matchesBrief=(i:Item)=>i.tags.some(t=>(brief.tags.includes(t)&&(t!==brief.signature_tag||i.slot===brief.signature_slot))||isAccentTag(i,t));
  const allOptions=catalog.filter(i=>i.slot===categories[category].id);
  const options=allOptions.filter(i=>!matchingOnly||matchesBrief(i)||selected.includes(i.id)||i.cost===0);
  const [error,setError]=useState('');
@@ -135,9 +150,12 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
      <div className="couture-fashion-brand"><span className="couture-crest"><Crown size={22}/></span><div><span>THE BRIWORLD ATELIER</span><h2>Critter <em>Couture</em></h2></div></div>
      <div className="couture-round"><span>SHOW {state.round} / {state.total}</span><strong>{isDress?'STYLE':isVote?'VOTE':state.phase==='done'?'FINALE':'REVEAL'}</strong><span className="couture-countdown">{state.phase==='done'?'Complete':`${Math.max(0,timeRemaining)}s`}</span></div>
    </header>
-   <div className="couture-brief"><div><span className="couture-overline"><Sparkles size={14}/> TODAY'S FASHION BRIEF</span><h3>{brief.title}</h3><p>{brief.prompt}</p></div><div className="couture-targets">{brief.tags.map(tag=><span key={tag} className={isDress&&hits.includes(tag)?'met':''}>{isDress&&hits.includes(tag)?<Check size={14}/>:<Star size={12}/>} {tag}{tag===brief.signature_tag&&signatureCategory&&<small> · {signatureCategory.label}</small>}</span>)}</div>{signatureCategory&&<p className="couture-signature-tip"><Sparkles size={13}/> Signature style: match <strong>{brief.signature_tag}</strong> with your <strong>{signatureCategory.label.toLowerCase()}</strong>. Other slots don’t count toward this tag.</p>}</div>
+   <div className="couture-brief"><div><span className="couture-overline"><Sparkles size={14}/> {duel?'DOUBLE ACT • FASHION DUEL':"TODAY'S FASHION BRIEF"}</span><h3>{brief.title}</h3><p>{brief.prompt}</p></div><div className="couture-targets">{brief.tags.map(tag=><span key={tag} className={isDress&&hits.includes(tag)?'met':''}>{isDress&&hits.includes(tag)?<Check size={14}/>:<Star size={12}/>} {tag}{tag===brief.signature_tag&&signatureCategory&&<small> · {signatureCategory.label}</small>}</span>)}</div>{signatureCategory&&<p className="couture-signature-tip"><Sparkles size={13}/> Signature style: match <strong>{brief.signature_tag}</strong> with your <strong>{signatureCategory.label.toLowerCase()}</strong>. Other slots don’t count toward this tag.</p>}
+   {duel&&accent&&accentCategory&&<div className="couture-duel-brief" aria-label="Duel judges bonuses"><span className={isDress&&accentHit?'met':''}>{isDress&&accentHit?<Check size={14}/>:<Sparkles size={13}/>} <span><strong>Judge’s accent · +20</strong><small>{accent.tag} {accentCategory.label.toLowerCase()}</small></span></span><span className={isDress&&economyHit?'met':''}>{isDress&&economyHit?<Check size={14}/>:<CircleDollarSign size={14}/>} <span><strong>Smart spend · +20</strong><small>2+ brief tags and 1 token left</small></span></span></div>}
+   </div>
    <div className={`couture-body ${isVote?'couture-vote-body':''}`}>
      <div className="couture-showcase">
+       <span className="sr-only">Current look: {outfit.map(id=>catalog.find(i=>i.id===id)?.name||id).join(", ")}</span>
        <OutfitScene items={outfit} reducedMotion={settings.reducedMotion} runway={!isDress}/>
        {isDress&&<div className="couture-meter"><div><span className="couture-overline">BRIEF MATCHES</span><strong>{hits.length}<small> / {brief.tags.length}</small></strong></div><div className="couture-star-row">{brief.tags.map(t=><Star key={t} size={24} fill={hits.includes(t)?'#e9bb78':'none'} stroke={hits.includes(t)?'#e9bb78':'#9c798e'}/>)}</div><div className="couture-budget"><span><CircleDollarSign size={16}/> TOKENS</span><strong>{cost}<small> / {budget}</small></strong></div></div>}
        {isVote&&currentLook&&<div className="couture-stage-note"><span>Look {currentLook.id.split('-').slice(-1)[0]}</span><strong>{currentLook.id===ownID?'Your entry':currentLook.id===ownVote?'Your vote is locked':'Anonymous contender'}</strong></div>}
@@ -146,7 +164,7 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
      <div className="couture-workspace">
        {isDress?<>
          <div className="couture-workspace-top"><span className="couture-overline">THE WARDROBE</span><strong>{budget-cost} tokens left</strong></div>
-         <nav className="couture-tabs" aria-label="Wardrobe categories">{categories.map((c,index)=><button key={c.id} type="button" aria-label={`${c.label} ${index+1}`} aria-current={index===category?'page':undefined} onClick={()=>setCategory(index)}>{c.label}<span>{c.id===brief.signature_slot?'★':index+1}</span></button>)}</nav>
+         <nav className="couture-tabs" aria-label="Wardrobe categories">{categories.map((c,index)=><button key={c.id} type="button" aria-label={`${c.label} ${index+1}`} aria-current={index===category?'page':undefined} onClick={()=>setCategory(index)}>{c.label}<span>{c.id===brief.signature_slot?'★':duel&&c.id===accent?.slot?'✦':index+1}</span></button>)}</nav>
          <div className="couture-category-header"><div><h3>{categories[category].label}</h3><p>{categories[category].hint}</p></div><button type="button" className="couture-reset" disabled={!selectable} onClick={()=>{setItems(blank);setError('')}} aria-label="Reset outfit"><RotateCcw size={17}/> Reset</button></div>
          <div className="couture-filter"><span>{options.length} / {allOptions.length} pieces</span><button type="button" aria-pressed={matchingOnly} onClick={()=>setMatchingOnly(v=>!v)}><Sparkles size={14}/> {matchingOnly?'Show all pieces':'Brief picks only'}</button></div>
          <div className="couture-catalog" role="group" aria-label={categories[category].label+' options'}>
@@ -165,7 +183,7 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
                  }
                }
              }}>
-             <span className="couture-icon" style={{'--item-color':item.color} as CSSProperties}><WardrobeIcon item={item}/>{selectedItem&&<span className="couture-item-check"><Check size={12}/></span>}</span><div><strong>{item.name}</strong><span className="couture-item-tags">{item.tags.length?item.tags.map(t=><span key={t} className={brief.tags.includes(t)&&(t!==brief.signature_tag||item.slot===brief.signature_slot)?'target-tag':''}>{t}</span>):'Minimal'}</span></div><span className="couture-price">{item.cost===0?'FREE':`${item.cost}¢`}</span>
+             <span className="couture-icon" style={{'--item-color':item.color} as CSSProperties}><WardrobeIcon item={item}/>{selectedItem&&<span className="couture-item-check"><Check size={12}/></span>}</span><div><strong>{item.name}</strong><span className="couture-item-tags">{item.tags.length?item.tags.map(t=><span key={t} className={isAccentTag(item,t)?'accent-tag':brief.tags.includes(t)&&(t!==brief.signature_tag||item.slot===brief.signature_slot)?'target-tag':''}>{t}</span>):'Minimal'}</span></div><span className="couture-price">{item.cost===0?'FREE':`${item.cost}¢`}</span>
              </button>
            })}
          </div>
@@ -177,26 +195,27 @@ export default function CritterCouture({state,username,onAction,timeRemaining}:P
           <span className="couture-look-portrait"><CritterPortrait items={look.items}/></span><strong>Look {index+1}</strong><small>{look.id===ownID?'Your entry':look.id===ownVote?'Voted':'Preview'}</small>
          </button>)}</div>
        </>:<>
-         <div className="couture-workspace-top"><span className="couture-overline">{state.phase==='done'?'FINAL LOOKS':'AFTER THE SHOW'}</span><strong>{solo?'Completion stars':'Audience results'}</strong></div>
-         <h3>{solo?'Your style report':'The results are in'}</h3>
+         <div className="couture-workspace-top"><span className="couture-overline">{state.phase==='done'?'FINAL LOOKS':'AFTER THE SHOW'}</span><strong>{solo?'Completion stars':duel||judgesOnly?'Judge’s report':'Audience results'}</strong></div>
+         <h3>{solo?'Your style report':'The results are in'}</h3>{judgesOnly&&<p className="couture-muted">Fewer than three looks arrived. The studio judges scored brief matches instead of a forced audience vote.</p>}
          {results.length===0&&<p className="couture-muted">No looks were submitted this round. On to the next show!</p>}
          <div className="couture-results" aria-live="polite">{results.map(look=>{
            const rank=1+results.filter(other=>(other.points||0)>(look.points||0)).length;
            const tied=results.some(other=>other.id!==look.id&&(other.points||0)===(look.points||0));
            const rankLabel=`${tied?'Tied for place':'Place'} ${rank}`;
            return <button key={look.id} type="button" className={`couture-result ${currentLook?.id===look.id?'selected':''}`} onClick={()=>setPreview(look.id)} aria-pressed={currentLook?.id===look.id}>
-           <span className="couture-result-rank" aria-label={rankLabel} title={rankLabel}>{rank===1?<Crown size={22}/>:rank}{tied&&<small>Tie</small>}</span><span className="couture-result-portrait"><CritterPortrait items={look.items}/></span><span className="couture-result-info"><strong>{look.author}</strong><small>{(look.tags||[]).length} brief matches{!solo?` · ${look.votes||0} audience votes`:''}</small>{!solo&&<small>{look.objective||0} brief + {Math.max(0,(look.points||0)-(look.objective||0))} audience pts</small>}{solo&&<span className="couture-result-stars">{[0,1,2].map(i=><Star size={14} key={i} fill={i<(look.stars||0)?'#e9bb78':'none'}/>)}</span>}</span><span className="couture-result-points">+{look.points||0}<small>pts</small></span>
+           <span className="couture-result-rank" aria-label={rankLabel} title={rankLabel}>{rank===1?<Crown size={22}/>:rank}{tied&&<small>Tie</small>}</span><span className="couture-result-portrait"><CritterPortrait items={look.items}/></span><span className="couture-result-info"><strong>{look.author}</strong><small>{(look.tags||[]).length} brief matches{!solo&&!duel&&!judgesOnly?` · ${look.votes||0} audience votes`:''}</small>{!solo&&!duel&&!judgesOnly&&<small>{look.objective||0} brief + {Math.max(0,(look.points||0)-(look.objective||0))} audience pts</small>}{duel&&<small>{look.objective||0} brief + {look.accent_bonus||0} accent + {look.economy_bonus||0} spend pts</small>}{judgesOnly&&<small>Brief score scaled to 100</small>}{solo&&<span className="couture-result-stars">{[0,1,2].map(i=><Star size={14} key={i} fill={i<(look.stars||0)?'#e9bb78':'none'}/>)}</span>}</span><span className="couture-result-points">+{look.points||0}<small>pts</small></span>
          </button>})}</div>
        </>}
        {error&&<p className="couture-error" role="alert">{error}</p>}
        {state.phase==='playing'&&<div className="couture-footer">
-         <p className="couture-status" aria-live="polite">{!active?'Watching the show · spectator':locked?'Locked in. Waiting for the other stylists…':submitted?'Submitting…':isDress?`${hits.length} brief tags matched · ${budget-cost} tokens remaining`:currentLook?.id===ownID?'Select a rival look to vote.':'Choose your favorite rival.'}</p>
+         <p className="couture-status" aria-live="polite">{!active?'Watching the show · spectator':locked?'Locked in. Waiting for the other stylists…':submitted?'Submitting…':isDress?(duel?`${duelScore}/100 judge score preview · ${budget-cost} tokens remaining`:`${hits.length} brief tags matched · ${budget-cost} tokens remaining`):currentLook?.id===ownID?'Select a rival look to vote.':'Choose your favorite rival.'}</p>
+         {isDress&&selectable&&<p className="couture-remaining">{pendingGoals.length?`Still to match: ${pendingGoals.join(' · ')}`:'All reachable judging goals met.'}</p>}
          <button type="button" className="couture-lock" disabled={!canLock} onClick={lock}>{locked?<><Check size={18}/> Locked</>:submitted?'Submitting…':isDress?<><LockKeyhole size={16}/> Lock my look <ChevronRight size={17}/></>:<><Heart size={17}/> Vote for this look</>} {!locked&&!submitted&&<kbd>{formatArcadeKey(keyFor('confirm'))}</kbd>}</button>
        </div>}
        {!isDress&&!isVote&&<p className="couture-muted couture-next-note">{state.phase==='done'?'The collection is complete.':'Next fashion brief arrives automatically.'}</p>}
      </div>
    </div>
-   <div className="couture-footnote"><span><Sparkles size={14}/> Style is subjective; matching the brief earns objective points.</span><span>{solo?'3 matching tags = 3 stars, up to 100 points.':'Up to 60 brief points + 40 audience points.'}</span></div>
+   <div className="couture-footnote"><span><Sparkles size={14}/> Style is subjective; matching the brief earns objective points.</span><span>{solo?'3 matching tags = 3 stars, up to 100 points.':duel?'60 brief + 20 judge’s accent + 20 smart spend.':judgesOnly?'Short runway: brief matches determine all points.':'Up to 60 brief points + 40 audience points.'}</span></div>
  </section>;
 }
 

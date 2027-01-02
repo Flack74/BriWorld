@@ -43,7 +43,11 @@ func RemovePlayerColor(ctx context.Context, roomCode, username string) error {
 // AddPlayer adds a player to the room
 func AddPlayer(ctx context.Context, roomCode, username string) error {
 	key := fmt.Sprintf("room:%s:players", roomCode)
-	return Client.SAdd(ctx, key, username).Err()
+	pipe := Client.TxPipeline()
+	pipe.SAdd(ctx, key, username)
+	pipe.Expire(ctx, key, roomTTL)
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 // RemovePlayer removes a player from the room
@@ -67,7 +71,11 @@ func GetPlayerCount(ctx context.Context, roomCode string) (int64, error) {
 // SetScore updates a player's score
 func SetScore(ctx context.Context, roomCode, username string, score int) error {
 	key := fmt.Sprintf("room:%s:scores", roomCode)
-	return Client.HSet(ctx, key, username, score).Err()
+	pipe := Client.TxPipeline()
+	pipe.HSet(ctx, key, username, score)
+	pipe.Expire(ctx, key, roomTTL)
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 // GetScores retrieves all scores
@@ -164,6 +172,7 @@ func DeleteRoom(ctx context.Context, roomCode string) error {
 		fmt.Sprintf("room:%s:painted", roomCode),
 		fmt.Sprintf("room:%s:state", roomCode),
 		fmt.Sprintf("room:%s:timer", roomCode),
+		fmt.Sprintf("room:%s:combos", roomCode),
 	}
 
 	return Client.Del(ctx, keys...).Err()
@@ -172,7 +181,11 @@ func DeleteRoom(ctx context.Context, roomCode string) error {
 // SetTimerDeadline stores round deadline
 func SetTimerDeadline(ctx context.Context, roomCode string, round int, deadline int64) error {
 	key := fmt.Sprintf("room:%s:timer", roomCode)
-	return Client.HSet(ctx, key, "round", round, "deadline", deadline).Err()
+	pipe := Client.TxPipeline()
+	pipe.HSet(ctx, key, "round", round, "deadline", deadline)
+	pipe.Expire(ctx, key, roomTTL)
+	_, err := pipe.Exec(ctx)
+	return err
 }
 
 // GetTimerDeadline retrieves round deadline

@@ -9,12 +9,13 @@ import { GameChatMessage, LeaderboardPlayer } from "@/types/game";
 interface MobileMultiplayerPanelsProps {
   players: LeaderboardPlayer[];
   chatMessages: GameChatMessage[];
-  onSendMessage: (message: string) => void;
+  onSendMessage: (message: string) => boolean|void;
+  chatDraft?:string;onChatDraftChange?:(text:string)=>void;
   showPlayerColors?: boolean;
   bottomOffsetClass?: string;
 }
 
-export function MobileMultiplayerPanels({players,chatMessages,onSendMessage,showPlayerColors=false}:MobileMultiplayerPanelsProps) {
+export function MobileMultiplayerPanels({players,chatMessages,onSendMessage,showPlayerColors=false,chatDraft,onChatDraftChange}:MobileMultiplayerPanelsProps) {
   const [activePanel,setActivePanel]=useState<"leaderboard"|"chat"|null>(null);
   const {height:vh,top:vTop}=useBriViewport();
   const triggerRef=useRef<HTMLButtonElement|null>(null);
@@ -28,7 +29,7 @@ export function MobileMultiplayerPanels({players,chatMessages,onSendMessage,show
     <Sheet open={!!activePanel} onOpenChange={open=>{if(!open)setActivePanel(null);}}>
       <SheetContent side="bottom" className="bw-arena-sheet" style={{height:sheetHeight,top:vTop+vh-sheetHeight,bottom:"auto"}} onOpenAutoFocus={event=>{event.preventDefault();titleRef.current?.focus({preventScroll:true});}} onCloseAutoFocus={event=>{event.preventDefault();triggerRef.current?.focus({preventScroll:true});}}>
         <SheetHeader className="bw-arena-sheet-header"><SheetTitle tabIndex={-1} ref={titleRef}>{activePanel==="leaderboard"?"Room scores":"Game chat"}</SheetTitle><SheetDescription>{activePanel==="leaderboard"?"Live scores in this match":"Talk with the other players."}</SheetDescription></SheetHeader>
-        <div className="bw-arena-sheet-content">{activePanel==="leaderboard"?<Leaderboard players={players} messageCount={chatMessages.length} showPlayerColors={showPlayerColors}/>:activePanel==="chat"?<GameChat messages={chatMessages} onSendMessage={onSendMessage} players={players.map(p=>p.name)}/>:null}</div>
+        <div className="bw-arena-sheet-content">{activePanel==="leaderboard"?<Leaderboard players={players} messageCount={chatMessages.length} showPlayerColors={showPlayerColors}/>:activePanel==="chat"?<GameChat messages={chatMessages} onSendMessage={onSendMessage} draft={chatDraft} onDraftChange={onChatDraftChange} players={players.map(p=>p.name)}/>:null}</div>
       </SheetContent>
     </Sheet>
   </>;

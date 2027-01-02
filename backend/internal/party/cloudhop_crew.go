@@ -1,6 +1,7 @@
 package party
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -395,14 +396,26 @@ func hopScore(s hopRunner) int {
 	return points
 }
 
-// RLE format: character 1 is a 4-bit control mask, character 2 is a
-// duration of 1..64 frames. A maximum of 960 pairs, 1800 simulated frames,
-// and a tiny fixed scene keep replay CPU and allocation costs bounded.
+// Legacy RLE encodes a control mask and duration (1..64 ticks) in two
+// characters. A packed fallback, advertised in the snapshot, stores three
+// 4-bit masks in two alphabet characters. Even a different mask every tick
+// occupies at most 1203 characters, safely below the socket's 1920 limit.
+// Both encodings use the same duration, membership and physics validation.
 type hopInputRun struct{ mask, frames int }
 
 func hopParseReplay(segments []string) ([]hopInputRun, int, error) {
 	if len(segments) == 0 || len(segments) > 12 {
 		return nil, 0, errors.New("A run needs a valid input replay")
+	}
+	// All segments are individually bounded before the version check. A
+	// packed header cannot smuggle a larger payload through a tiny prefix.
+	for _, seg := range segments {
+		if len(seg) == 0 || len(seg) > 160 {
+			return nil, 0, errors.New("Invalid replay segment")
+		}
+	}
+	if strings.HasPrefix(segments[0], "~") {
+		return hopParsePackedReplay(strings.Join(segments, ""))
 	}
 	// Parse and bound the whole log before doing any simulation under the
 	// room mutex. In particular, malicious future-dated logs are cheap to
@@ -428,6 +441,49 @@ func hopParseReplay(segments []string) ([]hopInputRun, int, error) {
 	}
 	return runs, ticks, nil
 }
+
+// Packed header: '~' followed by two alphabet digits for the exact frame
+// count, then two alphabet digits for each 12-bit block (three masks).
+// The final partial block is zero padded; reject noncanonical padding.
+func hopParsePackedReplay(encoded string) ([]hopInputRun, int, error) {
+	if len(encoded) < 5 || encoded[0] != '~' {
+		return nil, 0, errors.New("Invalid packed replay")
+	}
+	a := strings.IndexByte(hopAlphabet, encoded[1])
+	b := strings.IndexByte(hopAlphabet, encoded[2])
+	ticks := a*64 + b
+	if a < 0 || b < 0 || ticks < 1 || ticks > hopMaxTicks || len(encoded) != 3+2*((ticks+2)/3) {
+		return nil, 0, errors.New("Invalid packed replay length")
+	}
+	// Packed is the worst-case fallback; exact bounded capacity avoids
+	// geometric allocation churn when every frame changes control mask.
+	runs := make([]hopInputRun, 0, ticks)
+	seen := 0
+	for i := 3; i < len(encoded); i += 2 {
+		hi := strings.IndexByte(hopAlphabet, encoded[i])
+		lo := strings.IndexByte(hopAlphabet, encoded[i+1])
+		if hi < 0 || lo < 0 {
+			return nil, 0, errors.New("Invalid packed replay alphabet")
+		}
+		block := hi*64 + lo
+		for _, shift := range []uint{8, 4, 0} {
+			mask := (block >> shift) & 15
+			if seen >= ticks {
+				if mask != 0 {
+					return nil, 0, errors.New("Invalid packed replay padding")
+				}
+				continue
+			}
+			seen++
+			if n := len(runs); n > 0 && runs[n-1].mask == mask {
+				runs[n-1].frames++
+			} else {
+				runs = append(runs, hopInputRun{mask: mask, frames: 1})
+			}
+		}
+	}
+	return runs, ticks, nil
+}
 func hopSimReplay(c hopCourse, runs []hopInputRun) (hopRunner, error) {
 	s := hopStart(c)
 	for _, run := range runs {
@@ -449,24 +505,29 @@ func hopReplay(c hopCourse, segments []string) (hopRunner, error) {
 }
 
 type cloudhopCrew struct {
-	players []string
-	members map[string]bool
-	courses []hopCourse
-	scores  map[string]int
-	runs    map[string]hopResult
-	results []hopResult
-	round   int
-	phase   string
-	started time.Time
+	players  []string
+	resumeID string
+	members  map[string]bool
+	courses  []hopCourse
+	scores   map[string]int
+	runs     map[string]hopResult
+	results  []hopResult
+	round    int
+	phase    string
+	started  time.Time
 }
 
 func NewCloudhopCrew(players []string, seed int64) (Engine, error) {
 	if len(players) < 1 || len(players) > 8 {
 		return nil, errors.New("Cloudhop Crew supports 1–8 players")
 	}
+	// Opaque, versioned room identity: a resumed tab may restore only this
+	// exact course/round. Do not expose the raw seed for future legs.
+	resumeID := sha256.Sum256([]byte(fmt.Sprintf("cloudhop-resume-v1:%d", seed)))
 	e := &cloudhopCrew{
-		players: append([]string(nil), players...),
-		members: map[string]bool{}, scores: map[string]int{}, runs: map[string]hopResult{},
+		resumeID: fmt.Sprintf("%x", resumeID[:12]),
+		players:  append([]string(nil), players...),
+		members:  map[string]bool{}, scores: map[string]int{}, runs: map[string]hopResult{},
 		round: 1, phase: "playing", started: time.Now(),
 	}
 	for _, p := range players {
@@ -553,7 +614,7 @@ func (e *cloudhopCrew) Snapshot(viewer string) Snapshot {
 	c.Platforms = append([]hopPlatform(nil), c.Platforms...)
 	c.Stars = append([]hopStar(nil), c.Stars...)
 	c.Routes = append([]string(nil), c.Routes...)
-	data := map[string]any{"course": c, "maxTicks": hopMaxTicks, "canPlay": e.members[viewer]}
+	data := map[string]any{"course": c, "maxTicks": hopMaxTicks, "replayPacking": 1, "resumeKey": fmt.Sprintf("%s:%d", e.resumeID, e.round), "canPlay": e.members[viewer]}
 	if r, ok := e.runs[viewer]; ok {
 		data["myRun"] = r
 	}

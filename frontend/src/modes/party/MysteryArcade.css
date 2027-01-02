@@ -273,3 +273,8 @@
  .bw-arena.is-immersive.is-landscape .gh-plans .mystery-wide{min-height:max(44px,var(--mystery-hit));margin:0}
  .bw-arena.is-immersive.is-landscape .gh-dpad .mystery-btn,.bw-arena.is-immersive.is-landscape .gh-control-action .mystery-btn{min-height:44px;min-width:44px}
 }
+.mm-case-rule{display:flex;gap:7px;align-items:flex-start;margin:8px 0 0;padding:7px 9px;border:1px solid #a89b7866;border-radius:8px;background:#253648;color:#f3dcaa;line-height:1.4;font-size:11px}
+.mm-case-rule>svg{flex:none;margin-top:2px}.mm-case-rule strong,.mm-case-rule span{display:block}.mm-case-rule span{color:var(--mystery-muted);font-size:10px}
+.gh-private-feedback{display:flex;gap:6px;align-items:flex-start;margin:0;padding:7px 9px;border:1px solid #95769b77;border-radius:8px;background:#332740;color:#eddbec;font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+.gh-private-feedback svg{flex:none;margin-top:1px}
+@media (orientation:landscape) and (max-height:570px){.bw-arena.is-immersive.is-landscape .gh-private-feedback{grid-column:1/-1;padding:4px 6px;font-size:10px}}

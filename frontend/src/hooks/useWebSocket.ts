@@ -1,6 +1,8 @@
 import {API_BASE} from "@/lib/apiBase";
-import type {PartySnapshot,PartyAction} from "@/modes/party/types";
+import type {PartyAction} from "@/modes/party/types";
 import {toast} from "sonner";
+import {projectPartyFrame,partyActionEpoch,renderedActionEpoch,type PartyFrame} from "@/lib/partyFrame";
+import {chatBytes,CHAT_MAX_BYTES,nextChatBudget,type ChatBudget} from "@/lib/chatBudget";
 import { useState, useEffect, useRef, useMemo } from "react";
 import {
   WebSocketMessage,
@@ -21,6 +23,7 @@ function buildWebSocketUrl(params: {
   rounds: number;
   timeout: number;
   token: string;
+ ticket?:string;
  guestToken?: string;
  joinExisting?: boolean;
  watchOnly?: boolean;
@@ -52,8 +55,11 @@ function buildWebSocketUrl(params: {
   baseUrl.searchParams.set("type", params.roomType);
   baseUrl.searchParams.set("rounds", String(params.rounds));
   baseUrl.searchParams.set("timeout", String(params.timeout));
-  if(params.token) baseUrl.searchParams.set("token",params.token);
- if(params.guestToken) baseUrl.searchParams.set("guest_token",params.guestToken);
+  if(params.ticket)baseUrl.searchParams.set("ticket",params.ticket);
+  else {
+   if(params.token) baseUrl.searchParams.set("token",params.token);
+   if(params.guestToken) baseUrl.searchParams.set("guest_token",params.guestToken);
+  }
  if(params.joinExisting)baseUrl.searchParams.set("join_existing","true");
  if(params.watchOnly)baseUrl.searchParams.set("watch","true");
 
@@ -81,6 +87,20 @@ async function getGuestToken(username:string):Promise<string>{
  try{return await task}finally{guestSessions.delete(key)}
 }
 
+// Use a single-use room-bound ticket instead of putting reusable account
+// or guest JWTs in the browser's WebSocket URL. Only older backends during
+// a rolling deployment lack this endpoint and require the legacy handshake.
+async function getSocketTicket(scope:{room:string;username:string;session:string;mode:string;room_type:string;join_existing:boolean;watch:boolean},token:string,guestToken?:string):Promise<string|undefined>{
+ const headers:Record<string,string>={"Content-Type":"application/json"};
+ if(token)headers.Authorization="Bearer "+token;
+ const response=await fetch(API_BASE+"/ws/ticket",{method:"POST",headers,body:JSON.stringify({...scope,...(!token?{guest_token:guestToken}:{})}),cache:"no-store"});
+ if(response.status===404)return undefined;
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error||"Could not create game connection");
+ if(typeof data.ticket!=="string"||data.ticket.length!==43)throw new Error("Invalid game connection ticket");
+ return data.ticket;
+}
+
 interface UseWebSocketProps {
   roomCode: string;
   username: string;
@@ -102,7 +122,7 @@ interface WebSocketHookReturn {
   sendMessage: (message: WebSocketOutgoingMessage) => void;
   sendAnswer: (answer: string, responseTime: number) => void;
   sendPartyAction:(action:PartyAction)=>void;
-  sendChatMessage: (message: string) => void;
+  sendChatMessage: (message: string) => boolean;
   startGame: () => void;
   selectColor: (color: string) => void;
   setMapMode: (mode: "FREE") => void;
@@ -116,12 +136,14 @@ export const useWebSocket = (
   const [isConnected, setIsConnected] = useState(false);
  const [connectionError,setConnectionError]=useState<string|null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
- const [partyState,setPartyState]=useState<PartySnapshot|null>(null);
+ const [partyFrame,setPartyFrame]=useState<PartyFrame|null>(null);
  const partyVersion=useRef({round:0,version:0});
- const renderedState=useMemo(()=>gameState?{...gameState,party:partyState??undefined}:null,[gameState,partyState]);
+ const renderedState=useMemo(()=>projectPartyFrame(gameState,partyFrame),[gameState,partyFrame]);
   const [roomUpdate, setRoomUpdate] = useState<RoomUpdate | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
+  const admittedSocketRef=useRef<WebSocket|null>(null);
+  const chatBudgetRef=useRef<ChatBudget>({tokens:6,last:Date.now()});
  const roundId=useRef(0);
  const snapshotVersion=useRef(0);
 
@@ -178,20 +200,24 @@ export const useWebSocket = (
     let everAdmitted=false;
     let cancelled = false;
 
-    roundId.current=0;snapshotVersion.current=0;partyVersion.current={round:0,version:0};setPartyState(null);setConnectionError(null);
- setGameState(null);setRoomUpdate(null);
+    roundId.current=0;snapshotVersion.current=0;partyVersion.current={round:0,version:0};setPartyFrame(null);setConnectionError(null);
+ setGameState(null);setRoomUpdate(null);setMessages([]);admittedSocketRef.current=null;chatBudgetRef.current={tokens:6,last:Date.now()};
  const connect = async () => {
       if (cancelled) return;
 
       const token=localStorage.getItem("token")||"";
-      let guestToken:string|undefined;
-      try{if(!token)guestToken=await getGuestToken(username)}catch(err){
+      let guestToken:string|undefined,ticket:string|undefined;
+      try{
+        if(!token)guestToken=await getGuestToken(username);
+        if(cancelled)return;
+        ticket=await getSocketTicket({room:roomCode,username,session:sessionId,mode:gameMode,room_type:roomType,join_existing:joinExisting||everAdmitted,watch:watchOnly},token,guestToken);
+      }catch(err){
         if(cancelled)return;
         setConnectionError(err instanceof Error?err.message:"Could not connect guest session");
         reconnectAttempts++;if(reconnectAttempts<4)reconnectTimer=setTimeout(connect,Math.min(1000*reconnectAttempts,5000));return;
       }
       if(cancelled)return;
-      const wsUrl=buildWebSocketUrl({roomCode,username,sessionId,gameMode,roomType,rounds,timeout,token,guestToken,joinExisting:joinExisting||everAdmitted,watchOnly});
+      const wsUrl=buildWebSocketUrl({roomCode,username,sessionId,gameMode,roomType,rounds,timeout,token,guestToken,ticket,joinExisting:joinExisting||everAdmitted,watchOnly});
       const socket = new WebSocket(wsUrl);
       websocket = socket;
       wsRef.current = socket;
@@ -200,7 +226,7 @@ export const useWebSocket = (
         if(cancelled||wsRef.current!==socket)return;
         roundId.current=0; snapshotVersion.current=0; partyVersion.current={round:0,version:0};
  setConnectionError(null);
-        setIsConnected(false);
+        admittedSocketRef.current=null;setIsConnected(false);
         setWs(socket);
         joinTimer=setTimeout(()=>{if(!cancelled&&wsRef.current===socket)socket.close()},15000);
       };
@@ -215,11 +241,12 @@ export const useWebSocket = (
             const p=message.payload;
             if(p.round_id<roundId.current||p.round_id<partyVersion.current.round||(p.round_id===partyVersion.current.round&&p.version<partyVersion.current.version))break;
             roundId.current=p.round_id;partyVersion.current={round:p.round_id,version:p.version};
-            setPartyState(p.state);
+            setPartyFrame({roundId:p.round_id,state:p.state});
             setGameState(prev=>prev?{...prev,round_id:p.round_id,current_round:p.state.round,total_rounds:p.state.total,time_remaining:p.time_remaining,scores:p.state.scores}:prev);
             break;
           }
           case "party_error": toast.error(message.payload.message);break;
+          case "chat_error":toast.error(message.payload.message,{id:"chat-rate-limit"});break;
           // 🔥 CRITICAL: Handle authoritative snapshot (fixes desync & blank UI)
           case "state_snapshot": {
             applySnapshot(message.payload as GameStateSnapshot);
@@ -235,7 +262,7 @@ export const useWebSocket = (
           case "game_restarted":
           case "game_started":
             if((message.payload.round_id??0)<roundId.current || (message.payload.snapshot_version??snapshotVersion.current)<snapshotVersion.current)break;
-            setPartyState(null);
+            setPartyFrame(null);
             applySnapshot(message.payload as GameStateSnapshot);
             break;
 
@@ -270,8 +297,8 @@ export const useWebSocket = (
             if(joinTimer)clearTimeout(joinTimer);
             reconnectAttempts=0;
             everAdmitted=true;
-            setIsConnected(true);
-            setPartyState(null);
+            admittedSocketRef.current=socket;setIsConnected(true);
+            setPartyFrame(null);
             applySnapshot(message.payload as GameStateSnapshot);
             break;
           }
@@ -398,16 +425,19 @@ export const useWebSocket = (
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         if(wsRef.current!==socket)return;
         if(joinTimer)clearTimeout(joinTimer);
-        wsRef.current=null;
+        wsRef.current=null;admittedSocketRef.current=null;
         setIsConnected(false);
         setWs((current) => (current === socket ? null : current));
 
         if (cancelled) {
           return;
         }
+        // A second device/tab using the same identity intentionally replaces
+        // this session. Never start an endless two-tab reconnect war.
+        if(event.code===4001){cancelled=true;setConnectionError("This game session is open on another tab or device.");return;}
 
         reconnectAttempts += 1;
         if(reconnectAttempts>=6){setConnectionError("Could not reconnect to the game server. Return to the lobby to try again.");return;}
@@ -424,6 +454,7 @@ export const useWebSocket = (
 
     return () => {
       cancelled = true;
+      if(admittedSocketRef.current===websocket)admittedSocketRef.current=null;
       if(joinTimer)clearTimeout(joinTimer);
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
@@ -439,31 +470,35 @@ export const useWebSocket = (
   }, [roomCode, username, gameMode, roomType, rounds, timeout,joinExisting,watchOnly]);
 
   const sendMessage = (message: WebSocketOutgoingMessage) => {
-    if (isConnected && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(message));
+    if (isConnected && wsRef.current?.readyState === WebSocket.OPEN && admittedSocketRef.current===wsRef.current) {
+      wsRef.current.send(JSON.stringify(message));return true;
     }
+    return false;
   };
 
   const sendAnswer = (answer: string, responseTime: number) => {
+    const epoch=renderedActionEpoch(renderedState,roundId.current);
+    if(!epoch)return;
     sendMessage({
       type: "submit_answer",
-      payload: { answer, response_time_ms: responseTime,round_id:roundId.current },
+      payload: { answer, response_time_ms: responseTime,round_id:epoch },
     });
   };
 
   // Bind to the epoch represented by this render. A queued click from an
  // old phase may otherwise be tagged with a newer socket epoch and be accepted.
  const sendPartyAction=(action:PartyAction)=>{
-   const epoch=renderedState?.round_id;
-   if(!epoch)return;
+   const epoch=partyActionEpoch(renderedState,partyFrame);
+   if(!epoch||epoch!==roundId.current)return;
    sendMessage({type:"party_action",payload:{round_id:epoch,action}});
  };
 
-  const sendChatMessage = (message: string) => {
-    sendMessage({
-      type: "chat_message",
-      payload: { message },
-    });
+  const sendChatMessage = (message:string):boolean=>{
+    if(!message.trim()||chatBytes(message)>CHAT_MAX_BYTES)return false;
+    const next=nextChatBudget(chatBudgetRef.current,Date.now());
+    if(!next.allowed){chatBudgetRef.current=next.budget;return false}
+    if(!sendMessage({type:"chat_message",payload:{message}}))return false;
+    chatBudgetRef.current=next.budget;return true;
   };
 
   const startGame = () => {
@@ -485,14 +520,11 @@ export const useWebSocket = (
   };
 
   const sendPaintCountry = (countryCode: string) => {
-    if (wsRef.current?.readyState !== WebSocket.OPEN) {
-      // console.warn('[WebSocket] Cannot paint - connection not open:', wsRef.current?.readyState);
-      return;
-    }
-    // console.log('[WebSocket] Sending paint_country:', countryCode);
+    const epoch=renderedActionEpoch(renderedState,roundId.current);
+    if(!epoch)return;
     sendMessage({
       type: "paint_country",
-      payload: { country_code: countryCode, round_id:roundId.current },
+      payload: { country_code: countryCode, round_id:epoch },
     });
   };
 

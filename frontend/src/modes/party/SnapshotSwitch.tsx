@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ArrowLeftRight, Camera, Check, Clock3, Eye, Focus, Images, MapPin, ScanLine, Search, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { PartyModeProps } from './types';
-import { useArcadeControls } from '@/hooks/useArcadeControls';
+import { useArcadeControls, formatArcadeKey } from '@/hooks/useArcadeControls';
 import { SnapshotSceneArt, SnapshotPropThumb, SNAPSHOT_VARIANTS, isSnapshotScene, type SceneName, type SnapshotProp } from './SnapshotSwitchArt';
 import './SnapshotSwitch.css';
 
@@ -19,6 +19,15 @@ type SwitchData={
   results?:Array<{player:string;choices?:string[]|null;hits:number;points:number}>;
 };
 const validScene = (name?: string): SceneName => isSnapshotScene(name) ? name : 'observatory';
+function safeProps(value: unknown): SnapshotProp[] {
+  if(!Array.isArray(value)||value.length!==8)return [];
+  const seen=new Set<string>();
+  for(const item of value) {
+    if(!item||typeof item.id!=='string'||!Object.prototype.hasOwnProperty.call(SNAPSHOT_VARIANTS,item.id)||typeof item.label!=='string'||!item.label||!Number.isInteger(item.variant)||item.variant<0||item.variant>2||seen.has(item.id))return [];
+    seen.add(item.id);
+  }
+  return value;
+}
 const labelOf = (objects: SnapshotProp[], id: string) => objects.find(object=>object.id===id)?.label ?? 'Object';
 const variantsOf = (object: SnapshotProp) => SNAPSHOT_VARIANTS[object.id]?.[object.variant] ?? object.label;
 
@@ -44,57 +53,68 @@ function CameraMascot() {
 export default function SnapshotSwitch({state,username,onAction,timeRemaining}:PartyModeProps) {
   const data = state.data as SwitchData;
   const stage=data.stage??'observe';
-  const objects=Array.isArray(data.objects)?data.objects:[];
-  const before=Array.isArray(data.before)?data.before:[];
+  const objects=safeProps(data.objects);
+  const before=safeProps(data.before);
   const changed=Array.isArray(data.changed)?data.changed:[];
   const pins=Array.isArray(data.pins)?data.pins:[];
   const results=Array.isArray(data.results)?data.results:[];
   const scene=validScene(data.scene);
-  const changeCount=Math.min(8,Math.max(1,Number(data.change_count??2)));
+  const changeCount=2;
   const [selection,setSelection]=useState<string[]>([]);
   const [showBefore,setShowBefore]=useState(false);
   const [zoomed,setZoomed]=useState(false);
   const [labels,setLabels]=useState(false);
-  const [pinChoice,setPinChoice]=useState('');
+  const [selectionNotice,setSelectionNotice]=useState('');
   const [descriptionMode,setDescriptionMode]=useState(false);
   const sceneRef=useRef<HTMLDivElement>(null);
+  const gridRef=useRef<HTMLDivElement>(null);
   const {settings, matchesKey}=useArcadeControls();
-  useEffect(()=>{setSelection([]);setShowBefore(false);setZoomed(false);setPinChoice('');},[state.round,stage]);
+  useEffect(()=>{setSelection([]);setShowBefore(false);setZoomed(false);setSelectionNotice('');},[state.round,stage]);
   const active=Object.prototype.hasOwnProperty.call(state.scores,username);
   const locked=state.locked.includes(username);
-  const editable=active&&!locked&&state.phase==='playing'&&timeRemaining>0;
+  const editable=active&&!locked&&state.phase==='playing'&&timeRemaining>0&&objects.length===8;
   const observing=stage==='observe',finding=stage==='find',revealing=stage==='reveal';
   const canSelect=editable&&finding;
-  const selected=locked&&finding?Array.isArray(data.own_choices)?data.own_choices:[]:selection;
+  const selected=locked&&finding?Array.isArray(data.own_choices)?data.own_choices.filter(id=>objects.some(o=>o.id===id)).slice(0,changeCount):[]:selection;
+  const pinChoice=selected[selected.length-1]??'';
+  const personalResult=results.find(r=>r.player===username);
   const displayed=revealing&&showBefore?before:objects;
   const readyCount=state.locked.length;
   const allCount=Object.keys(state.scores).length;
   const seconds=Math.max(0,timeRemaining);
   const toggleObject=(id:string)=>{
     if(!canSelect||!objects.some(o=>o.id===id))return;
-    setPinChoice(id);
-    setSelection(current=>{
-      if(current.includes(id))return current.filter(x=>x!==id);
-      if(current.length>=changeCount)return [...current.slice(1),id];
-      return [...current,id];
-    });
+    if(selected.includes(id)){setSelection(current=>current.filter(x=>x!==id));setSelectionNotice('');return;}
+    // Do not silently erase an earlier answer if someone taps a third object.
+    if(selected.length>=changeCount){setSelectionNotice('Remove one pick first.');return;}
+    setSelection(current=>current.length>=changeCount?current:[...current,id]);setSelectionNotice('');
   };
   const submit=()=>{if(canSelect&&selected.length===changeCount)onAction({kind:'lock',choices:selected});};
   const sendPin=()=>{if(canSelect&&pinChoice&&!data.own_pin)onAction({kind:'pin',choice:pinChoice});};
-  const keyObject=(event:KeyboardEvent<SVGGElement>,id:string)=>{
+  const clearSelections=()=>{setSelection([]);setSelectionNotice('');};
+  const keyObject=(event:KeyboardEvent<SVGGElement|HTMLButtonElement>,id:string,source:'scene'|'grid'='scene')=>{
     if(!canSelect)return;
     const index=objects.findIndex(o=>o.id===id);
+    // Scene is always a 4×2 grid; notebook may reflow from 4 to 2 columns.
+    const cols=source==='scene'?4:Math.max(1,(gridRef.current?getComputedStyle(gridRef.current).gridTemplateColumns.split(' ').filter(Boolean).length:4)||4);
+    const row=Math.floor(index/cols),col=index%cols,rows=Math.ceil(objects.length/cols);
     let next=-1;
-    if(matchesKey('moveLeft',event.code))next=(index+objects.length-1)%objects.length;
-    else if(matchesKey('moveRight',event.code))next=(index+1)%objects.length;
-    else if(matchesKey('moveUp',event.code)||matchesKey('moveDown',event.code))next=(index+4)%objects.length;
-    else if(matchesKey('interact',event.code)||event.code==='Space'||event.code==='Enter'){event.preventDefault();toggleObject(id);return;}
-    else if(matchesKey('confirm',event.code)){event.preventDefault();submit();return;}
-    else if(matchesKey('cancel',event.code)){event.preventDefault();setSelection([]);return;}
-    if(next>=0){
+    if(matchesKey('cancel',event.code)){event.preventDefault();clearSelections();return;}
+    if(matchesKey('confirm',event.code)&&source==='scene') {
       event.preventDefault();
-      // IDs originate from the server's fixed prop catalogue, never user input.
-      const nodes=sceneRef.current?.querySelectorAll<SVGGElement>('[data-object-id]');
+      if(!event.repeat){if(selected.length===changeCount)submit();else setSelectionNotice('Select two objects before confirming.');}return;
+    }
+    if(matchesKey('moveLeft',event.code))next=row*cols+(col+cols-1)%cols;
+    else if(matchesKey('moveRight',event.code))next=row*cols+(col+1)%cols;
+    else if(matchesKey('moveUp',event.code))next=((row+rows-1)%rows)*cols+col;
+    else if(matchesKey('moveDown',event.code))next=((row+1)%rows)*cols+col;
+    else if(matchesKey('interact',event.code)||event.code==='Space'||(event.code==='Enter'&&source==='scene')){event.preventDefault();if(!event.repeat)toggleObject(id);return;}
+    // Native notebook Enter remains an accessible button activation. A custom
+    // non-Enter confirm binding works here too without intercepting text input.
+    else if(matchesKey('confirm',event.code)&&event.code!=='Enter'){event.preventDefault();if(!event.repeat)submit();return;}
+    if(next>=0&&next<objects.length){
+      event.preventDefault();
+      const nodes=source==='scene'?sceneRef.current?.querySelectorAll<SVGGElement>('[data-object-id]'):gridRef.current?.querySelectorAll<HTMLButtonElement>('button');
       nodes?.[next]?.focus();
     }
   };
@@ -134,17 +154,22 @@ export default function SnapshotSwitch({state,username,onAction,timeRemaining}:P
         </>}
         {finding&&<>
           <div className="ss-side-heading"><span className="ss-number-stamp">02</span><div><span className="ss-kicker">Observation sheet</span><h3>{locked?'Findings locked':'Find both changes'}</h3></div></div>
-          <div className="ss-selection-bar"><span>{selected.length} / {changeCount} objects selected</span><div className="ss-pick-indicator">{Array.from({length:changeCount},(_,i)=><i key={i} className={i<selected.length?'ss-pick-filled':''}/>)}</div></div>
-          <div className="ss-object-grid" role="group" aria-label="Objects in the photograph">{objects.map(object=><button type="button" className="ss-object-button" key={object.id} aria-pressed={selected.includes(object.id)} aria-label={`Select ${object.label}: ${variantsOf(object)}`} title={variantsOf(object)} disabled={!canSelect} onClick={()=>toggleObject(object.id)}><SnapshotPropThumb object={object}/><span>{object.label}</span>{selected.includes(object.id)&&<Check className="ss-object-check" size={15}/>}</button>)}</div>
+          <div className="ss-selection-bar"><span role="status">{selectionNotice||`${selected.length} / ${changeCount} objects selected`}</span><div className="ss-pick-indicator">{Array.from({length:changeCount},(_,i)=><i key={i} className={i<selected.length?'ss-pick-filled':''}/>)}</div></div>
+          <div className="ss-object-grid" ref={gridRef} role="group" aria-label="Objects in the photograph">{objects.map(object=><button type="button" className="ss-object-button" key={object.id} aria-pressed={selected.includes(object.id)} aria-label={`Select ${object.label}: ${variantsOf(object)}`} title={variantsOf(object)} disabled={!canSelect} onClick={()=>toggleObject(object.id)} onKeyDown={event=>keyObject(event,object.id,'grid')}><SnapshotPropThumb object={object}/><span>{object.label}</span>{selected.includes(object.id)&&<Check className="ss-object-check" size={15}/>}</button>)}</div>
           <button type="button" className="ss-primary-button" disabled={!canSelect||selected.length!==changeCount} onClick={submit}>{locked?<Check size={18}/>:<Focus size={18}/>} {locked?'Locked in':'Lock observations'}</button>
-          {canSelect&&<button className="ss-clear-picks" type="button" disabled={selected.length===0} onClick={()=>{setSelection([]);setPinChoice('');}}><X size={13}/> Clear selections</button>}
-          <div className="ss-pin-board"><span className="ss-kicker"><MapPin size={14}/> Community clues</span><p>{pins.length===0?'Share one suspicion before you lock.':`${pins.length} observation${pins.length===1?'':'s'} pinned by friends.`}</p>{pins.length>0&&<ul>{pins.map(pin=><li key={pin.player}><MapPin size={12}/><strong>{pin.player}</strong><span>{labelOf(objects,pin.object)}</span></li>)}</ul>}<button type="button" className="ss-control ss-pin-button" disabled={!canSelect||!pinChoice||!!data.own_pin} onClick={sendPin}><MapPin size={14}/>{data.own_pin?`Pinned ${labelOf(objects,data.own_pin)}`:pinChoice?`Pin ${labelOf(objects,pinChoice)}`:'Select an object to pin'}</button></div>
+          {canSelect&&<button className="ss-clear-picks" type="button" disabled={selected.length===0} onClick={clearSelections}><X size={13}/> Clear selections</button>}
+          <details className="ss-keyboard-help"><summary>Keyboard controls</summary><p>On the photograph: {formatArcadeKey(settings.keys.moveLeft)} / {formatArcadeKey(settings.keys.moveRight)} / {formatArcadeKey(settings.keys.moveUp)} / {formatArcadeKey(settings.keys.moveDown)} to navigate. {formatArcadeKey(settings.keys.interact)} or Space to select. {formatArcadeKey(settings.keys.confirm)} to lock; {formatArcadeKey(settings.keys.cancel)} clears selections.</p></details><div className="ss-pin-board"><span className="ss-kicker"><MapPin size={14}/> Community clues</span><p>{pins.length===0?'Share one suspicion before you lock.':`${pins.length} observation${pins.length===1?'':'s'} pinned by friends.`}</p>{pins.length>0&&<ul>{pins.map(pin=><li key={pin.player}><MapPin size={12}/><strong>{pin.player}</strong><span>{labelOf(objects,pin.object)}</span></li>)}</ul>}<button type="button" className="ss-control ss-pin-button" disabled={!canSelect||!pinChoice||!!data.own_pin} onClick={sendPin}><MapPin size={14}/>{data.own_pin?`Pinned ${labelOf(objects,data.own_pin)}`:pinChoice?`Pin ${labelOf(objects,pinChoice)}`:'Select an object to pin'}</button></div>
         </>}
         {revealing&&<>
-          <div className="ss-side-heading"><span className="ss-number-stamp">03</span><div><span className="ss-kicker">Evidence reveal</span><h3>{state.phase==='done'?'Mystery complete':'Nice observation!'}</h3></div></div>
+          <div className="ss-side-heading"><span className="ss-number-stamp">03</span><div><span className="ss-kicker">Evidence reveal</span><h3>{state.phase==='done'?'Mystery complete':personalResult?.hits===changeCount?'Perfect observation!':'The changes revealed'}</h3></div></div>
           <p>Each genuine change earns 50 points. Notice both for 20 bonus points.</p>
-          <ul className="ss-result-list">{results.map(result=><li key={result.player}><div><strong>{result.player}</strong><span>{result.hits}/{changeCount} correct{result.hits===changeCount?' · perfect!':''}</span></div><strong>+{result.points}</strong></li>)}</ul>
+          {personalResult&&<div className="ss-personal-result" aria-label="Your observations">
+          {personalResult.choices?.length?<><strong>Your picks</strong><ul>{personalResult.choices.map(id=><li className={changed.includes(id)?'ss-result-correct':'ss-result-incorrect'} key={id}>{changed.includes(id)?<Check size={14}/>:<X size={14}/>}<span>{labelOf(objects,id)} · {changed.includes(id)?'changed':'unchanged'}</span></li>)}</ul></>:<p>You did not lock any observations before time ran out.</p>}
+          {changed.some(id=>!personalResult.choices?.includes(id))&&<small>Missed: {changed.filter(id=>!personalResult.choices?.includes(id)).map(id=>labelOf(objects,id)).join(', ')}</small>}
+        </div>}
+          <ul className="ss-result-list">{results.map(result=><li key={result.player}><div><strong>{result.player}</strong><span>{result.choices?.length===0||result.choices==null?'No observations locked':`${result.hits}/${changeCount} correct${result.hits===changeCount?' · perfect!':''}`}</span></div><strong>+{result.points}</strong></li>)}</ul>
         </>}
+        {objects.length!==8&&<p role="status">Waiting for the full photograph. Controls will unlock when it arrives.</p>}
         {!active&&<div className="ss-observation-note"><Eye size={20}/><span>You're watching this investigation.</span></div>}
         {!revealing&&<details className="ss-a11y-description" open={descriptionMode} onToggle={event=>setDescriptionMode(event.currentTarget.open)}><summary>Object descriptions</summary><p>Accessible equivalents to the visual clues in the current snapshot.</p><ul>{objects.map(object=><li key={object.id}><strong>{object.label}:</strong> {variantsOf(object)}</li>)}</ul></details>}
       </aside>

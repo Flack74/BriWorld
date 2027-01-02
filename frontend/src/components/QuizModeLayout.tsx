@@ -18,7 +18,7 @@ interface QuizModeLayoutProps {
   chatMessages: GameChatMessage[];
   onLeave: () => void;
   onSubmitAnswer: (answer: string) => void;
-  onSendMessage: (message: string) => void;
+  onSendMessage: (message: string) => boolean|void;
   onPartyAction?: (action: PartyAction) => void;
   footer?: ReactNode;
 }

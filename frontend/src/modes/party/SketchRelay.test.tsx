@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
-import SketchRelay, { decodeSketch, encodeSketch } from './SketchRelay';
+import SketchRelay, { decodeSketch, encodeSketch, captionValidation } from './SketchRelay';
 import type { PartySnapshot } from './types';
 
 beforeAll(() => {
@@ -66,4 +66,36 @@ test('gallery voting excludes own chain and reveals author and actual points onl
   rerender(<SketchRelay state={state({stage:'reveal',gallery,round_points:{Ada:60}},'reveal')} username="Ada" onAction={send} timeRemaining={7}/>);
   expect(screen.getByText('Cai')).toBeInTheDocument();
   expect(screen.getByText('+60 points this round')).toBeInTheDocument();
+});
+
+test('caption handles multilingual input and refuses byte overflow, punctuation-only and invisible control characters before sending',()=>{
+ expect(captionValidation('एक नन्हा भालू')).toBe('');
+ expect(captionValidation('猫が帽子をかぶる')).toBe('');
+ expect(captionValidation('🐱🐱')).not.toBe('');
+ expect(captionValidation('ab\ncd')).not.toBe('');
+ expect(captionValidation('ab\u200bcd')).not.toBe('');
+ expect(captionValidation('猫'.repeat(86))).not.toBe('');
+ const send=jest.fn();render(<SketchRelay state={state({stage:'guess',step:2,steps:3,input:{kind:'drawing',drawing:'A'.repeat(768)}})} username="Ada" onAction={send} timeRemaining={25}/>);
+ const input=screen.getByRole('textbox',{name:'Your caption'}),button=screen.getByRole('button',{name:'Pass caption'});
+ fireEvent.change(input,{target:{value:'🐱🐱'}});expect(button).toBeDisabled();expect(screen.getByText(/at least one letter/)).toBeInTheDocument();
+ fireEvent.change(input,{target:{value:'猫が帽子をかぶる'}});expect(button).toBeEnabled();fireEvent.click(button);
+ expect(send).toHaveBeenCalledWith({kind:'caption',text:'猫が帽子をかぶる'});
+});
+
+test('fidelity badges are hidden before voting and shown with the actual local-clue bonus in reveal',()=>{
+ const gallery=[{id:'film-01',prompt:'A fox in a hat',entries:[{kind:'caption',text:'A cat in a hat',fidelity:'match',by:'Bex'}]}];
+ const {rerender}=render(<SketchRelay state={state({stage:'vote',step:3,steps:3,gallery})} username="Ada" onAction={jest.fn()} timeRemaining={40}/>);
+ expect(screen.queryByText('Clue recognized')).not.toBeInTheDocument();
+ rerender(<SketchRelay state={state({stage:'reveal',gallery,round_points:{Ada:20}},'reveal')} username="Ada" onAction={jest.fn()} timeRemaining={7}/>);
+ expect(screen.getByText('Clue recognized')).toBeInTheDocument();expect(screen.getByText('+40 · Artist +15')).toBeInTheDocument();
+});
+
+test('corrupt private envelope or gallery never enables an action, and stage count is bounded',()=>{
+ const send=jest.fn();const {rerender}=render(<SketchRelay state={state({stage:'draw',step:1,steps:1000000000})} username="Ada" onAction={send} timeRemaining={60}/>);
+ expect(screen.getByText(/Waiting for your private envelope/)).toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Pass drawing'})).toBeDisabled();
+ expect(document.querySelectorAll('.sr-stage-steps .sr-step')).toHaveLength(5);
+ rerender(<SketchRelay state={state({stage:'vote',step:3,steps:3,gallery:[{id:'film-01',prompt:'A fox in a hat',entries:null}]})} username="Ada" onAction={send} timeRemaining={35}/>);
+ expect(screen.getByText('The gallery is being prepared.')).toBeInTheDocument();
+ expect(send).not.toHaveBeenCalled();
 });

@@ -23,17 +23,18 @@ func InitRedis(addr, password string, db int, useTLS bool) error {
 	}
 
 	Client = redis.NewClient(&redis.Options{
-		Addr:         addr,
-		Password:     password,
-		DB:           db,
-		DialTimeout:  10 * time.Second,
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 5 * time.Second,
-		PoolSize:     8,
-		MinIdleConns: 1,
-		MaxRetries:   1,
-		PoolTimeout:  10 * time.Second,
-		TLSConfig:    tlsConfig,
+		Addr:                  addr,
+		Password:              password,
+		DB:                    db,
+		DialTimeout:           10 * time.Second,
+		ReadTimeout:           5 * time.Second,
+		WriteTimeout:          5 * time.Second,
+		PoolSize:              8,
+		MinIdleConns:          1,
+		MaxRetries:            1,
+		PoolTimeout:           10 * time.Second,
+		ContextTimeoutEnabled: true,
+		TLSConfig:             tlsConfig,
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { BadgeCheck, Check, Clock3, FileText, Gavel, Landmark, Scale, ScrollText, Sparkles, Vote } from "lucide-react";
 import { formatArcadeKey, useArcadeControls } from "@/hooks/useArcadeControls";
 import type { PartyModeProps } from "./types";
@@ -70,6 +70,19 @@ function EvidenceIllustration({index,side}:{index:number;side?:Side}) {
   </svg>;
 }
 
+// Server caps raw text at 100 Unicode code points and 256 UTF-8 bytes.
+// JS input.maxLength counts UTF-16 units; enforce the exact wire limit instead.
+export function limitCourtLine(raw:string):string {
+ let out="",bytes=0,count=0;
+ for(const ch of raw){
+  const cp=ch.codePointAt(0)!;
+  const size=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4;
+  if(count===100||bytes+size>256)break;
+  if(cp>=0xd800&&cp<=0xdfff)continue;
+  out+=ch;bytes+=size;count++;
+ }
+ return out;
+}
 export default function CourtOfNonsense(props:PartyModeProps){
   const data=props.state.data as unknown as CourtData;
   return <CourtRound key={`${props.state.round}:${data.stage}`} {...props} data={data}/>;
@@ -80,10 +93,12 @@ function CourtRound({state,username,onAction,timeRemaining,data}:PartyModeProps&
   const playing=state.phase==="playing";
   const member=(data.players??[]).includes(username);
   const locked=state.locked.includes(username);
+  const [pending,setPending]=useState(false);const pendingRef=useRef(false);const pendingTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  useEffect(()=>()=>{if(pendingTimer.current)clearTimeout(pendingTimer.current)},[]);
   const isAdvocate=data.role==="A"||data.role==="B";
-  const canArgue=playing&&data.stage==="argument"&&isAdvocate&&!locked;
+  const canArgue=playing&&data.stage==="argument"&&isAdvocate&&!locked&&!pending;
   const validSides=new Set((data.arguments??[]).map(a=>a.side));
-  const canVote=playing&&data.stage==="vote"&&data.role==="jury"&&!locked&&validSides.size>0;
+  const canVote=playing&&data.stage==="vote"&&data.role==="jury"&&!locked&&!pending&&validSides.size>0;
   const [evidence,setEvidence]=useState(data.my_argument?.evidence??"");
   const [framing,setFraming]=useState(data.my_argument?.framing??"");
   const [custom,setCustom]=useState(data.my_argument?.custom??"");
@@ -91,14 +106,21 @@ function CourtRound({state,username,onAction,timeRemaining,data}:PartyModeProps&
   const [reason,setReason]=useState<number|null>(data.my_vote?Math.max(0,(data.reasons??[]).indexOf(data.my_vote.reason)):null);
   const canSubmit=canArgue&&!!evidence&&!!framing;
   const canSubmitVote=canVote&&vote!==null&&validSides.has(vote)&&reason!==null;
-  const currentSide=data.role==="B"?1:0;
+  const selectedEvidence=locked?data.my_argument?.evidence??evidence:evidence;
+  const selectedFraming=locked?data.my_argument?.framing??framing:framing;
+  const selectedCustom=locked?data.my_argument?.custom??"":custom;
+  const selectedVote=locked?data.my_vote?.side??vote:vote;
+  const selectedReason=locked&&data.my_vote?(data.reasons??[]).indexOf(data.my_vote.reason):reason;
   const verdict=data.result?.verdict;
-  const advocateLocked=(side:Side)=>state.locked.includes(data.advocates?.[side==="A"?0:1]);
-  const submittedCount=data.stage==="argument"?state.locked.length:state.locked.length;
+  const advocateLocked=(side:Side)=>playing&&data.stage==="argument"?data.role===side&&locked:validSides.has(side);
+  const submittedCount=state.locked.length;
   const targetCount=data.stage==="argument"?2:Math.max(0,(data.players?.length??3)-2);
   const submit=()=>{
+    if(pendingRef.current||(!canSubmit&&!canSubmitVote))return;
+    pendingRef.current=true;setPending(true);
     if(canSubmit)onAction({kind:"argue",choices:[evidence,framing],...(custom.trim()?{text:custom.trim()}:{})});
-    if(canSubmitVote&&vote&&reason!==null)onAction({kind:"vote",choice:vote,number:reason});
+    else if(canSubmitVote&&vote&&reason!==null)onAction({kind:"vote",choice:vote,number:reason});
+    pendingTimer.current=setTimeout(()=>{pendingRef.current=false;setPending(false)},1600);
   };
   useEffect(()=>{
     const keydown=(e:KeyboardEvent)=>{
@@ -132,10 +154,10 @@ function CourtRound({state,username,onAction,timeRemaining,data}:PartyModeProps&
     </div>
     {playing&&data.stage==="argument"&&(isAdvocate?<div className="cn-panel cn-argument-builder">
       <div className="cn-panel-head"><span className="cn-kicker">Your brief · Side {data.role}</span><h3>Make the case</h3><p>Choose one exhibit and one closing argument. They stay private until reveal.</p></div>
-      <div className="cn-builder-grid"><div><h4>1 · Evidence</h4><div className="cn-evidence-list">{(data.evidence??[]).map((item,i)=><button type="button" key={item} className="cn-evidence" aria-pressed={evidence===item} disabled={!canArgue} onClick={()=>setEvidence(item)}><EvidenceIllustration index={i} side={data.role as Side}/><span>{item}</span>{evidence===item&&<Check size={16}/>}</button>)}</div></div>
-      <div><h4>2 · Closing argument</h4><div className="cn-framing-list">{(data.framing??[]).map((item,i)=><button type="button" key={item} className="cn-framing" aria-pressed={framing===item} disabled={!canArgue} onClick={()=>setFraming(item)}><span className="cn-num">{i+1}</span><span>“{item}”</span>{framing===item&&<Check size={16}/>}</button>)}</div></div></div>
-      <label className="cn-original-line"><span>Optional: your own closing line <small>{Array.from(custom).length}/100</small></span><input aria-label="Your own closing line" value={custom} disabled={!canArgue} maxLength={100} onChange={e=>setCustom(e.target.value)} placeholder="Make a playful case for the fictional dilemma…" autoComplete="off"/><small>Fictional only; no real names or attacks. Anonymous until verdict.</small></label>
-      <button type="button" className="cn-primary" disabled={!canSubmit} onClick={submit}>{locked?<><Check size={18}/> Argument recorded</>:<><Gavel size={17}/> Submit argument <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
+      <div className="cn-builder-grid"><div><h4>1 · Evidence</h4><div className="cn-evidence-list">{(data.evidence??[]).map((item,i)=><button type="button" key={item} className="cn-evidence" aria-pressed={selectedEvidence===item} disabled={!canArgue} onClick={()=>setEvidence(item)}><EvidenceIllustration index={i} side={data.role as Side}/><span>{item}</span>{selectedEvidence===item&&<Check size={16}/>}</button>)}</div></div>
+      <div><h4>2 · Closing argument</h4><div className="cn-framing-list">{(data.framing??[]).map((item,i)=><button type="button" key={item} className="cn-framing" aria-pressed={selectedFraming===item} disabled={!canArgue} onClick={()=>setFraming(item)}><span className="cn-num">{i+1}</span><span>“{item}”</span>{selectedFraming===item&&<Check size={16}/>}</button>)}</div></div></div>
+      <label className="cn-original-line"><span>Optional: your own closing line <small>{Array.from(selectedCustom).length}/100</small></span><input aria-label="Your own closing line" value={selectedCustom} disabled={!canArgue} maxLength={200} onChange={e=>setCustom(limitCourtLine(e.target.value))} enterKeyHint="done" onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.blur()}}} aria-describedby="cn-line-help" placeholder="Make a playful case for the fictional dilemma…" autoComplete="off"/><small id="cn-line-help">Fictional only; no real names or attacks. Counsel names are hidden until verdict. Up to 100 characters / 256 bytes.</small></label>
+      <button type="button" className="cn-primary" disabled={!canSubmit} onClick={submit}>{locked?<><Check size={18}/> Argument recorded</>:pending?<>Recording argument…</>:<><Gavel size={17}/> Submit argument <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
     </div>:<div className="cn-panel cn-wait"><div className="cn-wait-icon"><Scale size={26}/></div><div><span className="cn-kicker">{data.role==="jury"?"You are a juror":"Spectator gallery"}</span><h3>The advocates are preparing their case.</h3><p>{data.role==="jury"?"Read the brief above. Once both exhibits are revealed, choose the argument that convinces or entertains you the most.":"Private evidence is sealed until the argument reveal."}</p></div></div>)}
     {data.stage!=="argument"&&<div className="cn-panel cn-statements">
       <div className="cn-panel-head"><span className="cn-kicker">Entered into evidence</span><h3>Closing statements</h3><p>Read both exhibits before voting.</p></div>
@@ -144,18 +166,18 @@ function CourtRound({state,username,onAction,timeRemaining,data}:PartyModeProps&
         return <article className={`cn-statement cn-side-${side.toLowerCase()}`} key={side}><div className="cn-statement-title"><span>Side {side}</span><strong>{data.advocates?.[side==="A"?0:1]===username?"You":data.advocates?.[side==="A"?0:1]}</strong></div>{arg?<><EvidenceIllustration index={side==="A"?0:2} side={side}/><p className="cn-exhibit"><FileText size={15}/>{arg.evidence}</p><blockquote>“{arg.framing}”</blockquote>{arg.custom&&<p className="cn-original-quote"><span>Original closing line</span>“{arg.custom}”</p>}</>:<p className="cn-missing">No argument was submitted before time ran out.</p>}</article>;
       })}</div>
     </div>}
-    {playing&&data.stage==="vote"&&(data.role==="jury"?<div className="cn-panel">
+    {playing&&data.stage==="vote"&&(data.role==="jury"?<div className="cn-panel cn-ballot">
       <div className="cn-panel-head"><span className="cn-kicker">Secret jury ballot</span><h3>What is your verdict?</h3><p>{validSides.size===0?"No arguments arrived. Court will declare a hung jury shortly.":validSides.size===1?"One counsel submitted an argument. Vote only for the eligible case.":"Choose the more convincing side and tell the court why. Your ballot stays private until the reveal."}</p></div>
-      <div className="cn-side-row cn-votes">{(data.sides??[]).map((text,i)=>{const side:Side=i?"B":"A";return <button key={side} type="button" className={`cn-side cn-side-${side.toLowerCase()}`} aria-pressed={vote===side} disabled={!canVote||!validSides.has(side)} onClick={()=>setVote(side)}><span>{validSides.has(side)?`Vote ${side}`:`Side ${side} · no argument`}</span><strong>{text}</strong>{vote===side&&<Check size={17}/>}</button>;})}</div>
-      <div className="cn-reasons"><h4>Reason for your decision</h4><div>{(data.reasons??[]).map((text,i)=><button type="button" key={text} aria-pressed={reason===i} disabled={!canVote} onClick={()=>setReason(i)}>{text}{reason===i&&<Check size={14}/>}</button>)}</div></div>
-      <button type="button" className="cn-primary" disabled={!canSubmitVote} onClick={submit}>{locked?<><Check size={17}/> Vote recorded</>:<><Vote size={17}/> Lock verdict <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
+      <div className="cn-side-row cn-votes">{(data.sides??[]).map((text,i)=>{const side:Side=i?"B":"A";return <button key={side} type="button" className={`cn-side cn-side-${side.toLowerCase()}`} aria-pressed={selectedVote===side} disabled={!canVote||!validSides.has(side)} onClick={()=>setVote(side)}><span>{validSides.has(side)?`Vote ${side}`:`Side ${side} · no argument`}</span><strong>{text}</strong>{selectedVote===side&&<Check size={17}/>}</button>;})}</div>
+      <div className="cn-reasons"><h4>Reason for your decision</h4><div>{(data.reasons??[]).map((text,i)=><button type="button" key={text} aria-pressed={selectedReason===i} disabled={!canVote} onClick={()=>setReason(i)}>{text}{selectedReason===i&&<Check size={14}/>}</button>)}</div></div>
+      <button type="button" className="cn-primary" disabled={!canSubmitVote} onClick={submit}>{locked?<><Check size={17}/> Vote recorded</>:pending?<>Recording vote…</>:<><Vote size={17}/> Lock verdict <kbd>{formatArcadeKey(keyFor("confirm"))}</kbd></>}</button>
     </div>:<div className="cn-panel cn-wait"><Scale size={28}/><div><h3>{isAdvocate?"Your fate is in their hands.":"The jury is deliberating."}</h3><p>Jurors cast their ballots secretly. Sit tight for the ruling.</p></div></div>)}
     {!playing&&data.result&&<div className="cn-panel cn-results">
       <div className="cn-result-banner"><Sparkles size={27}/><div><span className="cn-kicker">The verdict</span><h3>{verdict==="tie"?"Hung jury — equally absurd!":`The court rules for Side ${verdict}!`}</h3><p>{verdict==="tie"?"No side received more votes.":data.sides?.[verdict==="A"?0:1]}</p></div></div>
       <div className="cn-tally">{([["A",data.result.side_a],["B",data.result.side_b]] as const).map(([side,count])=><div key={side} className={`cn-side cn-side-${side.toLowerCase()}`}><span>Votes for {side}</span><strong>{count}</strong></div>)}</div>
       <ul className="cn-result-list">{(data.players??[]).map(p=>{const v=data.result?.votes?.find(x=>x.player===p);return <li key={p}><div><strong>{p===username?"You":p}</strong><small>{v?`Side ${v.side} · ${v.reason}`:data.advocates.includes(p)?"Advocate":"Abstained"}</small></div><span>+{data.result?.points?.[p]??0}</span></li>})}</ul>
     </div>}
-    {playing&&<div className="cn-readiness" aria-label="Court progress"><span>{submittedCount}/{targetCount} {data.stage==="argument"?"arguments entered":"jurors voted"}</span><div className="cn-progress"><span style={{width:`${targetCount?Math.min(100,submittedCount/targetCount*100):0}%`}}/></div><div className="cn-players">{(data.stage==="argument"?["Counsel A","Counsel B"]:(data.jury??(data.players??[]).filter(p=>!data.advocates.includes(p)))).map((p,i)=>{const ready=data.stage==="argument"?i<state.locked.length:state.locked.includes(p);return <span key={p} className={ready?"cn-player-ready":""}>{ready?<Check size={12}/>:<Clock3 size={12}/>}<b>{data.stage==="argument"?`${i+1} of 2`:p===username?"You":p}</b></span>;})}</div></div>}
+    {playing&&<div className="cn-readiness" aria-label="Court progress"><span>{submittedCount}/{targetCount} {data.stage==="argument"?"arguments entered":"jurors voted"}</span><div className="cn-progress"><span style={{width:`${targetCount?Math.min(100,submittedCount/targetCount*100):0}%`}}/></div><div className="cn-players">{Array.from({length:targetCount},(_,i)=><span key={i} className={i<submittedCount?"cn-player-ready":""}>{i<submittedCount?<Check size={12}/>:<Clock3 size={12}/>}<b>{data.stage==="argument"?`Argument ${i+1}`:`Ballot ${i+1}`}</b></span>)}{locked&&<span className="cn-player-ready"><Check size={12}/><b>Your submission recorded</b></span>}</div></div>}
     {!member&&playing&&<p className="cn-spectator">You’re watching this case from the gallery.</p>}
   </section>;
 }

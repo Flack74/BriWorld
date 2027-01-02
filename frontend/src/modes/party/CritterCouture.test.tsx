@@ -83,3 +83,48 @@ test('equal scores receive equal rank and audience score is itemized',async()=>{
  expect(screen.getByText('60 brief + 20 audience pts')).toBeInTheDocument();
  await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
 });
+
+test('two-player duel shows exact scoring and no audience vote',async()=>{
+ const duel:PartySnapshot={...dress,data:{...dress.data,budget:6,duel:true,duel_accent:{slot:'pose',tag:'playful'},brief:{title:'Duel',prompt:'Test',tags:['royal','sunny','dramatic'],signature_slot:'hat',signature_tag:'royal'}}};
+ const action=jest.fn();
+ const {rerender}=render(<CritterCouture state={duel} username="Ada" onAction={action} timeRemaining={50}/>);
+ expect(screen.getByText(/Judge’s accent · \+20/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Headwear 2'}));
+ fireEvent.click(screen.getByRole('button',{name:'Crown, 3 tokens, royal'}));
+ expect(screen.getByText(/80\/100 judge score preview/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Outfit 3'}));
+ fireEvent.click(screen.getByRole('button',{name:'Cape, 3 tokens, royal, dramatic'}));
+ expect(screen.getByText(/80\/100 judge score preview/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:/Lock my look/}));
+ expect(action).toHaveBeenCalledWith({kind:'wardrobe_lock',choices:['fox','crown','cape','empty','wave']});
+ const review:PartySnapshot={...duel,phase:'reveal',data:{...duel.data,stage:'results',results:[{id:'look-1',items:['fox','crown','cape','empty','wave'],author:'Ada',tags:['royal','sunny','dramatic'],objective:60,accent_bonus:20,points:80}]}};
+ rerender(<CritterCouture state={review} username="Ada" onAction={action} timeRemaining={10}/>);
+ expect(screen.getByText('60 brief + 20 accent + 0 spend pts')).toBeInTheDocument();
+ expect(screen.queryByText(/audience votes/)).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:/Vote for this look/})).not.toBeInTheDocument();
+ await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
+});
+
+test('illustrated preview can be selected and survives a new render without 3D',async()=>{
+ localStorage.removeItem('bw.couture.preview');
+ const a=render(<CritterCouture state={dress} username="Ada" onAction={jest.fn()} timeRemaining={40}/>);
+ await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
+ fireEvent.click(screen.getByRole('button',{name:'Use lightweight illustrated preview'}));
+ expect(screen.queryByLabelText('Mock 3D critter')).not.toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Use interactive 3D preview'})).toBeInTheDocument();
+ a.unmount();
+ render(<CritterCouture state={dress} username="Ada" onAction={jest.fn()} timeRemaining={40}/>);
+ expect(screen.getByRole('button',{name:'Use interactive 3D preview'})).toHaveAttribute('aria-pressed','true');
+ fireEvent.click(screen.getByRole('button',{name:'Use interactive 3D preview'}));
+ await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
+ localStorage.removeItem('bw.couture.preview');
+});
+
+test('short runway clearly explains why judging replaced the audience vote',async()=>{
+ const review:PartySnapshot={...dress,phase:'reveal',data:{...dress.data,stage:'results',judges_only:true,results:[{id:'look-1',items:['fox','crown','cape','empty','wave'],author:'Ada',tags:['royal','sunny'],objective:40,points:66}]}};
+ render(<CritterCouture state={review} username="Ada" onAction={jest.fn()} timeRemaining={10}/>);
+ expect(screen.getByText(/Fewer than three looks arrived/)).toBeInTheDocument();
+ expect(screen.getByText('Brief score scaled to 100')).toBeInTheDocument();
+ expect(screen.queryByText(/audience votes/)).not.toBeInTheDocument();
+ await waitFor(()=>expect(screen.getByLabelText('Mock 3D critter')).toBeInTheDocument());
+});

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { CritterPortrait } from './CritterCouturePortrait';
 import { wardrobeShape, wardrobeColor, hexLight } from './CritterCoutureWardrobe';
+import { useArcadeControls } from '@/hooks/useArcadeControls';
 
 const palette = {
   fox: {fur: '#db805d', accent:'#fff0d7', dark:'#643c44', inner:'#f6b0a1'},
@@ -205,10 +206,11 @@ function createCritter(items:string[]) {
  const hatMount=new THREE.Group();hatMount.position.y=species==='frog'?-.30:-.26;head.add(hatMount);addHat(hatMount,items[1]);addWear(body,items[2]);addProp(right,items[3]);
  return {root,body,head,left,right,tail,eyes,pose:items[4]||'wave'};
 }
-export default function CritterCoutureScene({items,spinning=false,reducedMotion=false}:{items:string[];spinning?:boolean;reducedMotion?:boolean}){
+export default function CritterCoutureScene({items,spinning=false,reducedMotion=false,onAvailable}:{items:string[];spinning?:boolean;reducedMotion?:boolean;onAvailable?:(available:boolean)=>void}){
  const host=useRef<HTMLDivElement>(null);
  const controller=useRef<{replace:(items:string[])=>void;spin:boolean;reduce:boolean;rotate:(angle:number)=>void}|null>(null);
  const [usable,setUsable]=useState(false);
+ const {matchesKey}=useArcadeControls();
  const current=useRef(items);current.current=items;
  useEffect(()=>{
    if(!host.current)return;
@@ -240,7 +242,7 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
    torus(stage,'#efc276',1.29,.025,0,.02,0);
    const shadow=new THREE.Mesh(new THREE.CircleGeometry(.78,48),new THREE.MeshBasicMaterial({color:'#432736',transparent:true,opacity:.26}));
    shadow.rotation.x=-Math.PI/2;shadow.position.y=.027;shadow.scale.set(1,.58,1);stage.add(shadow);
-   let model=createCritter(current.current);model.root.rotation.y=-.17;scene.add(model.root);
+   let model=createCritter(current.current);let modelKey=current.current.join("|");model.root.rotation.y=-.17;scene.add(model.root);
    const dispose=(o:THREE.Object3D)=>o.traverse(child=>{if(child instanceof THREE.Mesh){child.geometry?.dispose();const list=Array.isArray(child.material)?child.material:[child.material];list.forEach(mat=>mat.dispose());}});
    let frame=0;const start=performance.now();
    let contextLost=false,visible=true;
@@ -259,7 +261,7 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
    const intersection=typeof IntersectionObserver!=='undefined'?new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting??true}):null;intersection?.observe(container);
    const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(resize):null;observer?.observe(container);resize();
    let drag:{x:number;y:number;id:number;started:boolean}|null=null,manual=0;let renderedReduced=false;let lastDraw=-Infinity;let dirty=false;let handTurnUntil=0;
-   controller.current={replace(next){scene.remove(model.root);dispose(model.root);model=createCritter(next);model.root.rotation.y=-.17;scene.add(model.root);render()},spin:false,reduce:false,rotate(angle){manual+=angle;handTurnUntil=performance.now()+2500;model.root.rotation.y=manual;render()}};
+   controller.current={replace(next){const nextKey=next.join("|");if(nextKey===modelKey)return;modelKey=nextKey;scene.remove(model.root);dispose(model.root);model=createCritter(next);model.root.rotation.y=manual;scene.add(model.root);dirty=true;render()},spin:false,reduce:false,rotate(angle){manual+=angle;handTurnUntil=performance.now()+2500;model.root.rotation.y=manual;render()}};
    const down=(event:PointerEvent)=>{if(!event.isPrimary)return;drag={x:event.clientX,y:event.clientY,id:event.pointerId,started:false};};
    const move=(event:PointerEvent)=>{
      if(!drag||drag.id!==event.pointerId)return;
@@ -267,8 +269,8 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
      if(!drag.started){if(Math.abs(dy)>8&&Math.abs(dy)>Math.abs(dx)){drag=null;return}if(Math.abs(dx)<5)return;drag.started=true;renderer.domElement.setPointerCapture?.(event.pointerId)}
      manual+=dx*.011;drag.x=event.clientX;drag.y=event.clientY;handTurnUntil=performance.now()+2500;dirty=true;
    };
-   const up=()=>{drag=null;};
-   renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',up);
+   const up=(event:PointerEvent)=>{if(drag?.id===event.pointerId)drag=null;};
+   renderer.domElement.addEventListener('pointerdown',down);renderer.domElement.addEventListener('pointermove',move);renderer.domElement.addEventListener('pointerup',up);renderer.domElement.addEventListener('pointercancel',up);renderer.domElement.addEventListener('lostpointercapture',up);
    const animate=(now:number)=>{
      const t=(now-start)/1000, controls=controller.current;
      if(!document.hidden && document.hasFocus() && visible && !contextLost && controls && (!controls.reduce||!renderedReduced||dirty) && now-lastDraw>=(software?52:29)){
@@ -278,7 +280,7 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
        model.left.rotation.z=-.30;model.right.rotation.z=.30;
        if(model.pose==='wave')model.right.rotation.z=(.30+1.35+Math.sin(t*5)*.25*m)*(m||.7);
        if(model.pose==='point'){model.right.rotation.z=1.9;model.head.rotation.y=.14}
-       if(model.pose==='bow'){model.body.rotation.x=(Math.sin(t*2.5)+1)*.13*m}
+       if(model.pose==='bow'){model.body.rotation.x=controls.reduce ? .22 :(Math.sin(t*2.5)+1)*.13}
        else model.body.rotation.x=0;
        if(model.pose==='snuggle')model.body.position.y=Math.max(0,Math.sin(t*4))*.13*m;
        if(model.pose==='present'){model.left.rotation.z=-1.13;model.right.rotation.z=1.13;model.head.rotation.y=Math.sin(t*2)*.14*m;}
@@ -294,12 +296,19 @@ export default function CritterCoutureScene({items,spinning=false,reducedMotion=
      }else if(controls&&!controls.reduce){renderedReduced=false;}
      frame=requestAnimationFrame(animate);
    };frame=requestAnimationFrame(animate);setUsable(true);
-   return()=>{controller.current=null;cancelAnimationFrame(frame);observer?.disconnect();intersection?.disconnect();renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('pointermove',move);renderer.domElement.removeEventListener('pointerup',up);renderer.domElement.removeEventListener('pointercancel',up);renderer.domElement.removeEventListener('webglcontextlost',lost);renderer.domElement.removeEventListener('webglcontextrestored',restored);dispose(scene);renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
+   return()=>{controller.current=null;cancelAnimationFrame(frame);observer?.disconnect();intersection?.disconnect();renderer.domElement.removeEventListener('pointerdown',down);renderer.domElement.removeEventListener('pointermove',move);renderer.domElement.removeEventListener('pointerup',up);renderer.domElement.removeEventListener('pointercancel',up);renderer.domElement.removeEventListener('lostpointercapture',up);renderer.domElement.removeEventListener('webglcontextlost',lost);renderer.domElement.removeEventListener('webglcontextrestored',restored);dispose(scene);renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove();};
  },[]);
  const key=items.join('|');
  useEffect(()=>{controller.current?.replace(items)},[key]);
  useEffect(()=>{if(controller.current){controller.current.spin=spinning;controller.current.reduce=reducedMotion}},[spinning,reducedMotion,usable]);
- return <div className="couture-model" aria-label="Animated custom critter preview. Drag to rotate.">
+ useEffect(()=>{onAvailable?.(usable)},[usable,onAvailable]);
+ return <div className="couture-model" role="group" aria-label="Custom critter preview" onKeyDown={event=>{
+    if(!usable||event.ctrlKey||event.altKey||event.metaKey||event.defaultPrevented)return;
+    if(matchesKey('moveLeft',event.code)||matchesKey('moveRight',event.code)){
+     event.preventDefault();event.stopPropagation();
+     controller.current?.rotate(matchesKey('moveLeft',event.code)?-Math.PI/8:Math.PI/8);
+    }
+  }}>
     {!usable&&<div className="couture-portrait-fallback"><CritterPortrait items={items}/></div>}
     <div className="couture-webgl" ref={host}/>
     {usable&&<div className="couture-turn-controls" aria-label="Rotate outfit"><button type="button" aria-label="Turn critter left" onClick={()=>controller.current?.rotate(-Math.PI/4)}>↶</button><button type="button" aria-label="Turn critter right" onClick={()=>controller.current?.rotate(Math.PI/4)}>↷</button></div>}

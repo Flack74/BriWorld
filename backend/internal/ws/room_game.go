@@ -165,16 +165,14 @@ func (r *Room) startCountdownTimer(duration int, epoch uint64) {
 		return
 	}
 	round := r.GameState.CurrentRound
-	r.mu.RUnlock()
 	if deadline.IsZero() {
+		r.mu.RUnlock()
 		return
 	}
-
-	// Store deadline in Redis for sync
 	if redisClient.Client != nil {
-		ctx := context.Background()
-		redisClient.SetTimerDeadline(ctx, r.ID, round, deadline.Unix())
+		r.queueMirror(func(ctx context.Context) { _ = redisClient.SetTimerDeadline(ctx, r.ID, round, deadline.Unix()) })
 	}
+	r.mu.RUnlock()
 
 	for {
 		select {
@@ -246,17 +244,13 @@ func (r *Room) endRoundEpoch(epoch uint64) {
 	scores := cloneStringIntMap(r.GameState.Scores)
 	answered := cloneStringBoolMap(r.GameState.Answered)
 	submitted := cloneStringBoolMap(r.GameState.Submitted)
-
+	if redisClient.Client != nil {
+		r.queueMirror(func(ctx context.Context) { _ = redisClient.ClearTimer(ctx, r.ID) })
+	}
 	r.mu.Unlock()
 
 	log.Printf("Round %d ended in room %s. Correct answer: %s",
 		currentRound, r.ID, correctAnswer)
-
-	// Clear Redis timer
-	if redisClient.Client != nil {
-		ctx := context.Background()
-		redisClient.ClearTimer(ctx, r.ID)
-	}
 
 	// Broadcast round results
 	r.BroadcastMessage("round_ended", map[string]interface{}{
@@ -310,7 +304,12 @@ func (r *Room) EndGame() {
 	r.GameState.Status = domain.RoomCompleted
 	r.GameState.RoundActive = false
 	r.roundEnding = false
-	r.roundEpoch++
+	// The final private party frame already has a fresh epoch. Preserve it
+	// through completion so clients can pair it with the public result. The
+	// completed room status itself rejects all subsequent actions.
+	if r.partyEngine == nil || r.partyEngine.Snapshot("").Phase != "done" {
+		r.roundEpoch++
+	}
 
 	mode := r.GameState.GameMode
 	roomType := r.GameState.RoomType

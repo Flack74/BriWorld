@@ -115,6 +115,7 @@ func SetupRoutes(app *fiber.App, gormDB *database.GormDB, cfg *config.Config, m 
 	}
 	api.Get("/ws/flag/:room/:round", limiter.New(limiter.Config{Max: 120, Expiration: time.Minute}), ws.ServeRoundFlag)
 	api.Post("/ws/guest-session", originGuard, limiter.New(limiter.Config{Max: 20, Expiration: time.Minute}), ws.IssueGuestSession)
+	api.Post("/ws/ticket", originGuard, limiter.New(limiter.Config{Max: 40, Expiration: time.Minute}), ws.IssueSocketTicket)
 	app.Use("/ws", originGuard, limiter.New(limiter.Config{Max: 60, Expiration: time.Minute}), ws.UpgradeWebSocket)
 	app.Get("/ws", websocket.New(ws.HandleWebSocket))
 }

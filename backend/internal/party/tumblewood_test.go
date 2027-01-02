@@ -2,6 +2,7 @@ package party
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -228,5 +229,76 @@ func TestTumblewoodExpeditionVariety(t *testing.T) {
 	}
 	if len(guests) != len(tumblewoodGuests) {
 		t.Fatalf("only %d visitors seen", len(guests))
+	}
+}
+
+func TestTumblewoodOwnReceiptSurvivesTeammateMoveAndResets(t *testing.T) {
+	engine, _ := NewTumblewood([]string{"a", "b"}, 87)
+	e := engine.(*tumblewood)
+	cells := []int{}
+	for i, tile := range e.board {
+		if tile == "grass" {
+			cells = append(cells, i)
+		}
+	}
+	if err := engine.Act("a", Action{Kind: "place", Choice: "path", Number: cells[0]}); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Act("b", Action{Kind: "place", Choice: "tree", Number: cells[1]}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := engine.Snapshot("a"), engine.Snapshot("b")
+	receipt := a.Data["own_move"].(tumblewoodMove)
+	if receipt.Player != "a" || receipt.Cell != cells[0] || receipt.Revision != 1 || b.Data["own_move"].(tumblewoodMove).Player != "b" {
+		t.Fatal("personal acknowledgement overwritten")
+	}
+	if a.Data["last_move"].(tumblewoodMove).Player != "b" {
+		t.Fatal("shared last move inaccurate")
+	}
+	if _, ok := engine.Snapshot("spectator").Data["own_move"]; ok {
+		t.Fatal("spectator received player receipt")
+	}
+	if err := engine.Act("b", Action{Kind: "remove", Number: cells[0]}); err == nil {
+		t.Fatal("foreign remove accepted")
+	}
+	if engine.Snapshot("b").Data["own_move"].(tumblewoodMove).Revision != 2 {
+		t.Fatal("invalid action changed receipt")
+	}
+	if err := engine.Act("a", Action{Kind: "remove", Number: cells[0]}); err != nil {
+		t.Fatal(err)
+	}
+	if got := engine.Snapshot("a").Data["own_move"].(tumblewoodMove); got.Kind != "remove" || got.Revision != 3 {
+		t.Fatalf("wrong undo receipt: %+v", got)
+	}
+	engine.Advance()
+	engine.Advance()
+	if _, ok := engine.Snapshot("a").Data["own_move"]; ok {
+		t.Fatal("old season receipt retained")
+	}
+}
+
+func TestTumblewoodVisitorFeedbackExplainsMissingFeatureAndSpacing(t *testing.T) {
+	eng, _ := NewTumblewood([]string{"ranger"}, 1)
+	e := eng.(*tumblewood)
+	for i := range e.board {
+		e.board[i] = "grass"
+	}
+	e.board[tumblewoodGate] = "gate"
+	e.guests = []tumblewoodGuest{{ID: "fern", Name: "Fern", Features: [2]string{"tree", "bench"}, Zone: "any", PairDistance: 1}}
+	e.board[17], e.board[16] = "path", "tree"
+	v := e.evaluate().Visits[0]
+	if v.Points != 15 || v.FeatureReached != [2]bool{true, false} || v.ClosestDistance != 0 || !strings.Contains(v.Detail, "bench") {
+		t.Fatalf("missing wish detail inaccurate: %+v", v)
+	}
+	e.board[18] = "bench"
+	v = e.evaluate().Visits[0]
+	if v.Points != 30 || v.FeatureReached != [2]bool{true, true} || v.ClosestDistance != 2 || !strings.Contains(v.Detail, "2 tiles apart") {
+		t.Fatalf("spacing detail inaccurate: %+v", v)
+	}
+	e.board[18] = "grass"
+	e.board[21] = "bench"
+	v = e.evaluate().Visits[0]
+	if v.Points != 50 || v.ClosestDistance != 1 || !v.Satisfied {
+		t.Fatalf("adjacent wish incorrectly scored: %+v", v)
 	}
 }

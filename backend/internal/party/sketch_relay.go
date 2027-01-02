@@ -47,6 +47,8 @@ type sketchEntry struct {
 	Drawing string `json:"drawing,omitempty"`
 	By      string `json:"by,omitempty"`
 	Passed  bool   `json:"passed,omitempty"`
+	// Fidelity is calculated only when the anonymous vote closes.
+	Fidelity string `json:"fidelity,omitempty"`
 }
 
 type sketchChain struct {
@@ -240,7 +242,9 @@ func (s *sketchRelay) Duration() time.Duration {
 	case "vote":
 		return 50 * time.Second
 	case "reveal":
-		return 14 * time.Second
+		// Eight parallel films need longer than two to read the names and
+		// compare the funny transformations before the next round.
+		return time.Duration(14+2*(len(s.players)-2)) * time.Second
 	default:
 		return time.Second
 	}
@@ -274,7 +278,7 @@ func sketchWords(text string) map[string]bool {
 		}
 		if len(word) > 5 && strings.HasSuffix(word, "ing") {
 			word = strings.TrimSuffix(word, "ing")
-		} else if len(word) > 4 && strings.HasSuffix(word, "s") {
+		} else if len(word) > 3 && strings.HasSuffix(word, "s") && !strings.HasSuffix(word, "ss") {
 			word = strings.TrimSuffix(word, "s")
 		}
 		out[word] = true
@@ -295,12 +299,41 @@ func sketchCaptionMatch(prompt, caption string) bool {
 	}
 	// A generous 60% keyword match encourages creativity without requiring
 	// literal punctuation/spelling. No external moderation/AI services.
-	return matches >= 2 && matches*5 >= len(a)*3
+	minimum := 2
+	if len(a) == 1 {
+		minimum = 1
+	}
+	return matches >= minimum && matches*5 >= len(a)*3 && matches*2 >= len(b)
 }
 
 func (s *sketchRelay) award(player string, points int) {
 	s.scores[player] += points
 	s.roundGain[player] += points
+}
+
+// captionFidelity measures the actual instruction the preceding artist received.
+// A relay can intentionally transform, so a late caption need not match the
+// original secret to be accurate. Missed legs do not fabricate evidence.
+func captionFidelity(chain sketchChain, j int) string {
+	if j < 1 || j >= len(chain.Entries) || chain.Entries[j].Kind != "caption" || chain.Entries[j].Passed {
+		return ""
+	}
+	drawing := chain.Entries[j-1]
+	if drawing.Kind != "drawing" || drawing.Passed {
+		return "restart"
+	}
+	clue := chain.Prompt
+	if j >= 2 {
+		previous := chain.Entries[j-2]
+		if previous.Kind != "caption" || previous.Passed {
+			return "restart"
+		}
+		clue = previous.Text
+	}
+	if sketchCaptionMatch(clue, chain.Entries[j].Text) {
+		return "match"
+	}
+	return "twist"
 }
 
 func (s *sketchRelay) revealRound() {
@@ -317,9 +350,11 @@ func (s *sketchRelay) revealRound() {
 				continue
 			}
 			s.award(entry.By, 20+10*chain.Votes)
-			if entry.Kind == "caption" && sketchCaptionMatch(chain.Prompt, entry.Text) {
-				s.award(entry.By, 40)
-				if j > 0 && !chain.Entries[j-1].Passed {
+			if entry.Kind == "caption" {
+				fidelity := captionFidelity(*chain, j)
+				chain.Entries[j].Fidelity = fidelity
+				if fidelity == "match" {
+					s.award(entry.By, 40)
 					s.award(chain.Entries[j-1].By, 15)
 				}
 			}
@@ -417,6 +452,7 @@ func (s *sketchRelay) Snapshot(viewer string) Snapshot {
 				gallery[i].Votes = 0
 				for j := range gallery[i].Entries {
 					gallery[i].Entries[j].By = ""
+					gallery[i].Entries[j].Fidelity = ""
 				}
 			}
 		}

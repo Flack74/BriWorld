@@ -997,3 +997,5 @@ html:has(.bw-arena), body:has(.bw-arena) { overflow:hidden;overscroll-behavior:n
  .bw-brand small{font-size:8px}
  .bw-nav-avatar{width:32px;height:32px}
 }
+.bw-chat-jump{align-self:center;min-height:36px;padding:5px 10px;margin:2px;font-size:12px;font-weight:700;color:var(--bw-accent);border:1px solid var(--bw-line);border-radius:8px;background:var(--bw-surface);touch-action:manipulation}
+.bw-chat-byte-count{font-size:11px;color:var(--bw-muted);text-align:right;padding-inline:4px}

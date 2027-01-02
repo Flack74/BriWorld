@@ -36,7 +36,7 @@ export function decodeSketch(drawing?: string): Uint8Array {
   return result;
 }
 
-type RelayEntry = { kind: 'drawing' | 'caption'; text?: string; drawing?: string; by?: string; passed?: boolean };
+type RelayEntry = { kind: 'drawing' | 'caption'; text?: string; drawing?: string; by?: string; passed?: boolean; fidelity?: 'match' | 'twist' | 'restart' };
 type RelayChain = { id: string; prompt: string; entries: RelayEntry[]; votes?: number };
 type RelayData = {
   stage?: 'draw' | 'guess' | 'vote' | 'reveal';
@@ -50,11 +50,47 @@ type RelayData = {
   own_vote?: string;
   round_points?: Record<string, number>;
 };
+function validRelayEntry(raw: unknown): raw is RelayEntry {
+  if(!raw||typeof raw!=='object')return false;
+  const entry=raw as RelayEntry;
+  if(entry.kind!=='drawing'&&entry.kind!=='caption')return false;
+  if(entry.passed===true)return true;
+  if(entry.kind==='caption')return typeof entry.text==='string'&&Array.from(entry.text).length<=100;
+  return typeof entry.drawing==='string'&&entry.drawing.length===768&&/^[A-Za-z0-9_-]+$/.test(entry.drawing);
+}
+function safeGallery(raw: unknown): RelayChain[] {
+  if(!Array.isArray(raw)||raw.length>8)return [];
+  const ids=new Set<string>();
+  for(const item of raw){
+    if(!item||typeof item.id!=='string'||ids.has(item.id)||typeof item.prompt!=='string'||item.prompt.length>256||!Array.isArray(item.entries)||item.entries.length>4||!item.entries.every(validRelayEntry))return [];
+    ids.add(item.id);
+  }
+  return raw;
+}
 type PencilPoint = { x: number; y: number };
 
 const isDrawing = (pixels: Uint8Array) => pixels.reduce((n, pixel) => n + Number(pixel !== 0), 0) >= 4;
 const emptyPaper = () => new Uint8Array(WIDTH * HEIGHT);
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+// Match the server's actual rune/UTF-8 limits. A caption can be in any
+// language but must contain a real letter or number. Reject invalid control
+// or format characters before a player discovers the submission was denied.
+export function captionValidation(value: string): string {
+  const text=value.trim();
+  if(Array.from(text).length<2) return 'Write at least two characters.';
+  if(Array.from(text).length>100) return 'Use at most 100 characters.';
+  let bytes=0;
+  for(const ch of text) {
+    const code=ch.codePointAt(0)!;
+    if(code>=0xd800&&code<=0xdfff) return 'Remove invalid characters.';
+    bytes+=code<0x80?1:code<0x800?2:code<0x10000?3:4;
+  }
+  if(bytes>256) return 'This caption is too long to share. Try a shorter sentence.';
+  if(/[\p{Cc}\p{Cf}]/u.test(text)) return 'Use a single line, without invisible control characters.';
+  if(!/[\p{L}\p{N}]/u.test(text)) return 'Describe the sketch using at least one letter or number.';
+  return '';
+}
 
 function StudioMascot() {
   return <svg className="sr-mascot" viewBox="0 0 182 126" aria-hidden="true">
@@ -186,6 +222,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
     const next = pixelsRef.current.slice(); paintSegment(next, from, to); setBoard(next);
   };
   const point = (event: {clientX:number;clientY:number}, area: DOMRect): PencilPoint => {
+    if(area.width<=0||area.height<=0) return lineStart.current??{x:0,y:0};
     return {
       x: clamp(Math.floor((event.clientX - area.left) / area.width * WIDTH), 0, WIDTH - 1),
       y: clamp(Math.floor((event.clientY - area.top) / area.height * HEIGHT), 0, HEIGHT - 1),
@@ -216,6 +253,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
   };
   const onUp = (event: PointerEvent<HTMLCanvasElement>) => {
     if (activePointer.current === event.pointerId) {
+      if(event.type==="pointerup" && editable && lineStart.current) { const last=point(event,event.currentTarget.getBoundingClientRect()); if(last.x!==lineStart.current.x||last.y!==lineStart.current.y) drawSegment(lineStart.current,last); }
       activePointer.current = null;
       lineStart.current = null;
       flushBoard();
@@ -224,6 +262,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
   };
   const keyboard = (event: KeyboardEvent<HTMLCanvasElement>) => {
     if (!editable) return;
+    if ((event.ctrlKey || event.metaKey) && event.code === "KeyZ") {event.preventDefault();undo();return;}
     const next = { ...cursor };
     if (matchesKey('moveLeft',event.code)) next.x--;
     else if (matchesKey('moveRight',event.code)) next.x++;
@@ -231,7 +270,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
     else if (matchesKey('moveDown',event.code)) next.y++;
     else if (matchesKey('interact',event.code) || event.code === 'Space') {
       event.preventDefault(); setShowCursor(true); remember(); drawSegment(cursor, cursor); return;
-    } else if (matchesKey('confirm',event.code)) { event.preventDefault(); if(isDrawing(pixelsRef.current)) onPass(encodeSketch(pixelsRef.current)); return; } else if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ') { event.preventDefault(); undo(); return; }
+    } else if (matchesKey('confirm',event.code)) { event.preventDefault(); if(!event.repeat&&isDrawing(pixelsRef.current)) onPass(encodeSketch(pixelsRef.current)); return; }
     else return;
     event.preventDefault();
     next.x = clamp(next.x, 0, WIDTH - 1); next.y = clamp(next.y, 0, HEIGHT - 1);
@@ -243,7 +282,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
     <div className="sr-paper-mat">
       <div className="sr-paper-corner sr-paper-corner--top"/><div className="sr-paper-corner sr-paper-corner--bottom"/>
       <div className="sr-viewfinder"><span><span className="sr-record"/> LIVE SKETCH</span><span>48 × 32 · 7 INKS</span></div>
-      <canvas ref={canvasRef} width={576} height={384} className="sr-art-preview sr-draw-pad" tabIndex={editable ? 0 : -1} role="application" aria-label="Drawing canvas. Use direction keys to move, interact or Space to draw. Hold Shift while moving to paint a line." onFocus={() => setShowCursor(true)} onBlur={() => setShowCursor(false)} onKeyDown={keyboard} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onLostPointerCapture={() => { activePointer.current = null; lineStart.current = null; flushBoard(); }} />
+      <canvas ref={canvasRef} width={576} height={384} className="sr-art-preview sr-draw-pad" tabIndex={editable ? 0 : -1} role="application" aria-label="Drawing canvas. Use direction keys to move, interact or Space to draw. Hold Shift while moving to paint a line." onFocus={() => setShowCursor(true)} onBlur={() => setShowCursor(false)} onKeyDown={keyboard} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onLostPointerCapture={event => { if(activePointer.current===event.pointerId){activePointer.current = null; lineStart.current = null; flushBoard();} }} />
       <div className="sr-paper-caption"><span>Sketch freely with your finger, mouse or keyboard.</span><span>NO TEXT REQUIRED</span></div>
     </div>
     <aside className="sr-tool-panel" aria-label="Drawing tools">
@@ -260,7 +299,7 @@ function SketchEditor({ editable, stageKey, onPass }: { editable: boolean; stage
         <button type="button" className="sr-secondary-btn" disabled={!editable || undoCount === 0} onClick={undo}><Undo2 size={16}/> Undo</button>
         <button type="button" className="sr-secondary-btn" disabled={!editable || !pixels.some(x => x !== 0)} onClick={clear}><RotateCcw size={16}/> Clear</button>
       </div>
-      <button type="button" className="sr-main-btn sr-pass-btn" disabled={!editable || !ready} onClick={() => onPass(encodeSketch(pixels))}><Send size={17}/> Pass drawing</button>
+      <button type="button" className="sr-main-btn sr-pass-btn" disabled={!editable || !ready} onClick={() => {if(editable&&isDrawing(pixelsRef.current))onPass(encodeSketch(pixelsRef.current));}}><Send size={17}/> Pass drawing</button>
       <p className="sr-microcopy">At least 4 coloured pixels needed. Your art stays private until the gallery.</p>
       <details className="sr-key-help"><summary>Keyboard drawing</summary><small>Movement: {formatArcadeKey(settings.keys.moveLeft)} / {formatArcadeKey(settings.keys.moveRight)} / {formatArcadeKey(settings.keys.moveUp)} / {formatArcadeKey(settings.keys.moveDown)}. Paint: {formatArcadeKey(settings.keys.interact)} or Space. Hold Shift to draw lines. Confirm: {formatArcadeKey(settings.keys.confirm)}. Ctrl/⌘ + Z to undo.</small></details>
     </aside>
@@ -273,6 +312,7 @@ function RelayCard({ entry, index, showAuthor }: { entry: RelayEntry; index: num
     {entry.passed ? <div className="sr-passed-card"><Film size={22}/><p>Turn passed</p><small>No submission</small></div> :
       entry.kind === 'drawing' ? <SketchPreview drawing={entry.drawing} label="Relay drawing"/> :
         <div className="sr-caption-paper"><span aria-hidden="true">“</span><p>{entry.text}</p><span aria-hidden="true">”</span></div>}
+    {showAuthor&&entry.kind==='caption'&&!entry.passed&&entry.fidelity&&<div className={'sr-fidelity sr-fidelity--'+entry.fidelity}>{entry.fidelity==='match'?<>Clue recognized <strong>+40 · Artist +15</strong></>:entry.fidelity==='restart'?'Relay revived after a pass':'Unexpected twist'}</div>}
   </article>;
 }
 
@@ -306,27 +346,32 @@ function Gallery({ gallery, ownChain, ownVote, voting, locked, active, onVote, r
           <button type="button" className="sr-main-btn" disabled={!active || locked || ownChain === current.id} onClick={() => onVote(current.id)}><Heart size={18} fill={favorite ? 'currentColor' : 'none'}/>{favorite ? 'Your favourite' : 'Vote for this relay'}</button>
         </> : <><span className="sr-vote-count"><Heart size={19} fill="currentColor"/> {current.votes ?? 0} favourite{current.votes === 1 ? '' : 's'}</span><strong>+{roundPoints?.[username] ?? 0} points this round</strong></>}
       </div>
+      {!voting&&<p className="sr-scoring-note">Each contribution +20 · Each favourite +10 per contributor · Recognize the previous clue +40 (artist +15).</p>}
     </div>
   </div>;
 }
 
 export default function SketchRelay({ state, username, onAction, timeRemaining }: PartyModeProps) {
   const {settings}=useArcadeControls();
-  const data = state.data as RelayData;
+  const data = (state.data&&typeof state.data==='object'?state.data:{}) as RelayData;
   const stage = data.stage ?? 'draw';
-  const stageKey = `${state.round}:${data.step ?? 1}:${stage}`;
+  const steps = Number.isInteger(data.steps)?Math.min(4,Math.max(1,data.steps!)):1;
+  const step = Number.isInteger(data.step)?Math.min(steps,Math.max(1,data.step!)):1;
+  const stageKey = `${state.round}:${step}:${stage}`;
+  const input=validRelayEntry(data.input)?data.input:undefined;
+  const gallery=safeGallery(data.gallery);
+  const validPrompt=typeof data.prompt==='string'&&data.prompt.length>0&&data.prompt.length<=256;
+  const envelopeReady=stage==='draw'?(step===1?validPrompt:input?.kind==='caption'):stage==='guess'?input?.kind==='drawing':stage==='vote'?gallery.length>=2:false;
   const [caption, setCaption] = useState('');
   useEffect(() => setCaption(''), [stageKey]);
   const active = Object.prototype.hasOwnProperty.call(state.scores, username);
   const locked = Array.isArray(state.locked) && state.locked.includes(username);
-  const editable = active && state.phase === 'playing' && !locked && timeRemaining > 0;
+  const editable = active && state.phase === 'playing' && !locked && timeRemaining > 0 && envelopeReady;
   const now = Math.max(0, timeRemaining);
-  const steps = Math.max(1, data.steps ?? 1);
-  const step = Math.min(steps, Math.max(1, data.step ?? 1));
   const voting = stage === 'vote';
   const displayCaption = locked ? data.own?.text ?? '' : caption;
-  const prompt = data.prompt || data.input?.text || (data.input?.passed ? 'Invent a scene for the missing clue.' : 'Your private clue');
-  const gallery = Array.isArray(data.gallery) ? data.gallery : [];
+  const captionIssue=captionValidation(displayCaption);
+  const prompt = (validPrompt?data.prompt:undefined) || input?.text || (input?.passed ? 'Invent a scene for the missing clue.' : 'Waiting for your private clue.');
   return <section className="bw-party-stage sr-stage" data-party="sketch-relay" data-reduced-motion={settings.reducedMotion} aria-label="Sketch Relay game">
     <header className="sr-studio-bar">
       <div className="sr-brand-copy"><p className="sr-overline"><Layers size={15}/> THE PLAYFUL PRESS / SKETCH CLUB</p><h2>Sketch Relay</h2><p>{state.instruction}</p></div><StudioMascot/>
@@ -337,19 +382,20 @@ export default function SketchRelay({ state, username, onAction, timeRemaining }
       <div className="sr-clock" aria-live="off"><span className="sr-strip-label">TIME LEFT</span><strong>{now}s</strong></div>
     </div>
     {(stage === 'draw' || stage === 'guess') && !active ? <div className="sr-waiting"><Film size={32}/><h3>Behind the scenes</h3><p>Private sketches stay hidden until the gallery opens.</p></div> : null}
+    {(stage === 'draw' || stage === 'guess')&&active&&!envelopeReady&&!locked&&<p className="sr-microcopy" role="status">Waiting for your private envelope. Controls will unlock when it arrives.</p>}
     {stage === 'draw' && active && <div className="sr-workspace">
       <div className="sr-prompt-card"><div><span className="sr-overline"><Sparkles size={14}/> {step === 1 ? 'Secret assignment' : 'A previous player’s caption'}</span><h3>{prompt}</h3><p>Draw what you imagine. Try not to write words in your sketch.</p></div><span className="sr-stamp">DRAW<br/><small>PASS {step}</small></span></div>
       {locked ? <div className="sr-lock-card"><div className="sr-lock-mark"><Check size={22}/></div><h3>Drawing passed!</h3><p>Another player will have to interpret it. Watch for the next envelope.</p><div className="sr-locked-preview"><SketchPreview drawing={data.own?.drawing} label="Your submitted drawing"/></div></div> : <SketchEditor editable={editable} stageKey={stageKey} onPass={choices => onAction({ kind: 'draw', choices })}/>}
     </div>}
     {stage === 'guess' && active && <div className="sr-workspace">
       <div className="sr-guess-layout">
-        <div className="sr-guess-image"><div className="sr-overline"><Film size={15}/> Received sketch / anonymous</div>{data.input?.passed ? <div className="sr-passed-card"><Film size={30}/><p>The previous artist passed.</p><small>Invent a scene to keep this relay going!</small></div> : <SketchPreview drawing={data.input?.drawing} label="Anonymous drawing to caption"/>}</div>
-        <form className="sr-guess-card" onSubmit={event => { event.preventDefault(); if (editable && displayCaption.trim().length >= 2) onAction({ kind: 'caption', text: displayCaption.trim() }); }}>
+        <div className="sr-guess-image"><div className="sr-overline"><Film size={15}/> Received sketch / anonymous</div>{input?.passed ? <div className="sr-passed-card"><Film size={30}/><p>The previous artist passed.</p><small>Invent a scene to keep this relay going!</small></div> : <SketchPreview drawing={input?.drawing} label="Anonymous drawing to caption"/>}</div>
+        <form className="sr-guess-card" onSubmit={event => { event.preventDefault(); if (editable && !captionIssue) onAction({ kind: 'caption', text: displayCaption.trim() }); }}>
           <div className="sr-overline">Your interpretation</div><h3>{locked ? 'Caption passed!' : 'What is happening?'}</h3>
           <p className="sr-subtle">{locked ? 'The next player receives only your caption.' : 'Describe the scene in one short sentence. Funny guesses are welcome.'}</p>
-          <textarea aria-label="Your caption" placeholder="A raccoon doing the moonwalk…" rows={4} maxLength={100} value={displayCaption} disabled={!editable} onChange={event => setCaption(event.target.value)}/>
-          <div className="sr-caption-meta"><span>Private to you</span><span>{displayCaption.length}/100</span></div>
-          <button className="sr-main-btn" type="submit" disabled={!editable || displayCaption.trim().length < 2}>{locked ? <Check size={18}/> : <Send size={18}/>} {locked ? 'Caption locked' : 'Pass caption'}</button>
+          <textarea aria-label="Your caption" placeholder="A raccoon doing the moonwalk…" rows={4} maxLength={200} aria-invalid={!!displayCaption&&!!captionIssue} aria-describedby="sr-caption-hint" value={displayCaption} disabled={!editable} onChange={event => setCaption(event.target.value)}/>
+          <div className="sr-caption-meta"><span>Private to you</span><span>{Array.from(displayCaption).length}/100</span></div><p id="sr-caption-hint" className="sr-caption-hint" aria-live="polite">{!locked&&displayCaption&&captionIssue?captionIssue:""}</p>
+          <button className="sr-main-btn" type="submit" disabled={!editable || !!captionIssue}>{locked ? <Check size={18}/> : <Send size={18}/>} {locked ? 'Caption locked' : 'Pass caption'}</button>
         </form>
       </div>
     </div>}

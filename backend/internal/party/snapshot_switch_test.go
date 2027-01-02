@@ -331,3 +331,108 @@ func TestSnapshotSwitchSimulatedParties(t *testing.T) {
 	}
 	t.Logf("10 complete matches; perfect=%d partial=%d wrong=%d timeout=%d shared pins=%d", perfect, partial, wrong, timeout, pins)
 }
+
+func TestSnapshotSwitchRejectsCorruptActionsAndIsolatesViewerState(t *testing.T) {
+	players := []string{"Ada", "Bex", "Cai", "Dio", "Eve", "Fox", "Gia", "Hal"}
+	for seed := int64(0); seed < 24; seed++ {
+		e, err := NewSnapshotSwitch(players, 4400+seed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := e.(*snapshotSwitch)
+		reject := func(actor string, a Action) {
+			viewers := append(append([]string{}, players...), "")
+			prior := []Snapshot{}
+			for _, v := range viewers {
+				prior = append(prior, s.Snapshot(v))
+			}
+			if s.Act(actor, a) == nil {
+				t.Fatalf("accepted malformed/stale %s in %s", a.Kind, s.stage)
+			}
+			for i, v := range viewers {
+				if !reflect.DeepEqual(prior[i], s.Snapshot(v)) {
+					t.Fatal("invalid input mutated state")
+				}
+			}
+		}
+		expectedAda := 0
+		for round := 0; round < snapshotRounds; round++ {
+			reject("spectator", Action{Kind: "ready"})
+			reject("Ada", Action{Kind: "ready", Choice: "clock"})
+			reject("Ada", Action{Kind: "lock", Choices: []string{"clock", "books"}})
+			before := s.Snapshot("Ada").Data["objects"].([]snapshotProp)
+			tampered := s.Snapshot("").Data["objects"].([]snapshotProp)
+			tampered[0].Variant = -9
+			if !reflect.DeepEqual(before, s.Snapshot("Ada").Data["objects"]) {
+				t.Fatal("mutable observe projection")
+			}
+			if err := s.Act("Ada", Action{Kind: "ready"}); err != nil {
+				t.Fatal(err)
+			}
+			reject("Ada", Action{Kind: "ready"})
+			s.Advance()
+			after := s.Snapshot("Ada").Data["objects"].([]snapshotProp)
+			var changed, unchanged []string
+			for i, b := range before {
+				if b.ID != after[i].ID {
+					t.Fatal("moved prop")
+				}
+				if b.Variant != after[i].Variant {
+					changed = append(changed, b.ID)
+				} else {
+					unchanged = append(unchanged, b.ID)
+				}
+			}
+			reject("Ada", Action{Kind: "ready"})
+			reject("Ada", Action{Kind: "lock", Choices: []string{"__proto__", changed[0]}})
+			reject("Ada", Action{Kind: "lock", Choices: []string{changed[0], changed[0]}})
+			reject("Ada", Action{Kind: "lock", Choices: append(changed, unchanged[0])})
+			reject("Ada", Action{Kind: "pin", Choice: changed[0], Number: 1})
+			reject("spectator", Action{Kind: "pin", Choice: changed[0]})
+			if err := s.Act("Ada", Action{Kind: "pin", Choice: unchanged[0]}); err != nil {
+				t.Fatal(err)
+			}
+			reject("Ada", Action{Kind: "pin", Choice: changed[0]})
+			choices := []string{changed[0], unchanged[1]}
+			if err := s.Act("Ada", Action{Kind: "lock", Choices: choices}); err != nil {
+				t.Fatal(err)
+			}
+			expectedAda += 50
+			choices[0] = "mutated"
+			own := s.Snapshot("Ada").Data["own_choices"].([]string)
+			own[0] = "mutated"
+			if s.Snapshot("Ada").Data["own_choices"].([]string)[0] != changed[0] {
+				t.Fatal("input or own_choices alias")
+			}
+			if len(s.Snapshot("Bex").Data["own_choices"].([]string)) != 0 {
+				t.Fatal("opponent guesses leaked")
+			}
+			if _, ok := s.Snapshot("").Data["own_choices"]; ok {
+				t.Fatal("spectator guesses leaked")
+			}
+			reject("Ada", Action{Kind: "lock", Choices: changed})
+			reject("Ada", Action{Kind: "pin", Choice: changed[0]})
+			// Bex trusts an incorrect community clue. A genuine pin is not an answer key.
+			if err := s.Act("Bex", Action{Kind: "lock", Choices: unchanged[:2]}); err != nil {
+				t.Fatal(err)
+			}
+			s.Advance()
+			reveal := s.Snapshot("")
+			if reveal.Scores["Ada"] != expectedAda || reveal.Scores["Bex"] != 0 || reveal.Scores["Cai"] != 0 {
+				t.Fatal("wrong, partial or timed-out score")
+			}
+			results := reveal.Data["results"].([]snapshotResult)
+			results[0].Choices[0] = "mutated"
+			actual := s.Snapshot("").Data["results"].([]snapshotResult)
+			if actual[0].Choices[0] != changed[0] {
+				t.Fatal("result choice alias")
+			}
+			reject("Ada", Action{Kind: "lock", Choices: changed})
+			s.Advance()
+		}
+		if s.Snapshot("").Phase != "done" {
+			t.Fatal("never finished")
+		}
+	}
+	t.Log("24 full eight-player adversarial matches: malformed/stale/repeated commands rejected; wrong shared clues, partial locks, timeouts, projection copies verified")
+}

@@ -451,6 +451,16 @@ func TestCoutureRepeatPlaythroughs(t *testing.T) {
 					if l.Stars != len(l.Tags) {
 						t.Fatal("wrong stars")
 					}
+				} else if g.judgesOnly {
+					calc = calc * 100 / 60
+					if l.Votes != 0 {
+						t.Fatal("judges only should not have votes")
+					}
+				} else if n == 2 {
+					calc += l.AccentBonus + l.EconomyBonus
+					if l.Votes != 0 {
+						t.Fatal("duel should not have votes")
+					}
 				} else {
 					calc += 40 * l.Votes / (n - 1)
 				}
@@ -512,4 +522,245 @@ func TestCoutureRepeatPlaythroughs(t *testing.T) {
 		t.Fatalf("one outfit scores too often (%d briefs)", matches)
 	}
 	t.Logf("12 matches / %d complete runways: %d distinct briefs, %d distinct outfits, %d winner identities, %d votes, %d blocked invalid actions, %d outfit timeouts, %d vote timeouts, %d audience upsets; memorized outfit maxed %d/%d briefs", rounds, len(deckSeen), len(looksSeen), len(winners), votes, failed, timeoutDress, timeoutVote, creativeUpsets, matches, len(coutureBriefs()))
+}
+
+// Verify every one of the 96 possible two-player brief/accent combinations, not
+// merely the most convenient seed. Also ensure exact budget/signature integrity.
+func TestCoutureDuelAccentCatalog(t *testing.T) {
+	e, _ := NewCritterCouture([]string{"A", "B"}, 9)
+	g := e.(*critterCouture)
+	slots := map[string][]coutureItem{}
+	for _, i := range g.catalog {
+		slots[i.Slot] = append(slots[i.Slot], i)
+	}
+	minSolutions := 100000
+	fixedHits := map[string]int{}
+	for _, brief := range coutureBriefs() {
+		accents, ok := coutureDuelAccents[brief.Title]
+		if !ok || accents[0] == accents[1] {
+			t.Fatalf("missing useful alternation for %s", brief.Title)
+		}
+		g.briefs[0] = brief
+		for _, accent := range accents {
+			if accent.Slot == brief.SignatureSlot || accent.Slot == "base" {
+				t.Fatal("accent overlaps signature slot")
+			}
+			for _, tag := range brief.Tags {
+				if accent.Tag == tag {
+					t.Fatal("accent already counted in brief")
+				}
+			}
+			g.accents[0] = accent
+			solutions := 0
+			for _, h := range slots["hat"] {
+				for _, w := range slots["wear"] {
+					for _, p := range slots["prop"] {
+						for _, pose := range slots["pose"] {
+							ids := []string{"fox", h.ID, w.ID, p.ID, pose.ID}
+							l, err := g.verifyLook(ids)
+							if err != nil {
+								continue
+							}
+							matched := false
+							for _, id := range ids {
+								item := g.byID[id]
+								if item.Slot == accent.Slot {
+									for _, tag := range item.Tags {
+										if tag == accent.Tag {
+											matched = true
+										}
+									}
+								}
+							}
+							if (l.AccentBonus == 20) != matched || (l.EconomyBonus == 20) != (len(l.Tags) >= 2 && l.Cost < brief.Budget) {
+								t.Fatalf("incorrect duel bonus %+v", l)
+							}
+							if l.Objective+l.AccentBonus+l.EconomyBonus == 100 {
+								solutions++
+								fixedHits[strings.Join(ids[1:], "|")]++
+							}
+						}
+					}
+				}
+			}
+			if solutions < 8 {
+				t.Fatalf("%q %v: only %d full-score styles", brief.Title, accent, solutions)
+			}
+			if solutions < minSolutions {
+				minSolutions = solutions
+			}
+		}
+	}
+	maxFixed := 0
+	for _, n := range fixedHits {
+		if n > maxFixed {
+			maxFixed = n
+		}
+	}
+	t.Logf("96 duel challenges, each with at least %d perfect outfits; best fixed wardrobe solves %d/96 challenges", minSolutions, maxFixed)
+	if maxFixed >= 32 {
+		t.Fatal("duel wardrobe too dominant")
+	}
+}
+
+func TestCoutureDuelNoMutualVoteAndTimeoutIntegrity(t *testing.T) {
+	e, _ := NewCritterCouture([]string{"A", "B"}, 47)
+	g := e.(*critterCouture)
+	g.briefs[0] = coutureBrief{Title: "Beach day, Your Majesty", Prompt: "", Tags: []string{"royal", "sunny", "elegant"}, Budget: 6, SignatureTag: "royal", SignatureSlot: "hat"}
+	g.accents[0] = coutureAccent{Slot: "pose", Tag: "playful"}
+	// Crown and bouquet are 5 tokens; wave is free and grants the judge's accent.
+	perfect := []string{"fox", "crown", "plain", "bouquet", "wave"}
+	if err := g.Act("A", Action{Kind: "wardrobe_lock", Choices: perfect}); err != nil {
+		t.Fatal(err)
+	}
+	own := g.Snapshot("A")
+	if own.Data["duel"] != true || own.Data["duel_accent"] != g.accents[0] {
+		t.Fatal("duel rules absent")
+	}
+	if _, ok := g.Snapshot("B").Data["own_look"]; ok {
+		t.Fatal("rival can see locked outfit before reveal")
+	}
+	if _, ok := g.Snapshot("").Data["own_look"]; ok {
+		t.Fatal("spectator can see outfit")
+	}
+	if g.Ready() {
+		t.Fatal("should wait for both stylists")
+	}
+	// B disconnects/times out; no artificial audience bonus can be lost/gained.
+	g.Advance()
+	if g.stage != "results" || g.phase != "reveal" || len(g.results) != 1 || g.results[0].Points != 100 || g.scores["B"] != 0 {
+		t.Fatalf("unexpected duel timeout result %+v", g.results)
+	}
+	if err := g.Act("B", Action{Kind: "runway_vote", Choice: "look-1"}); err == nil {
+		t.Fatal("late duel vote accepted")
+	}
+	g.Advance()
+	if g.stage != "dress" || g.round != 2 || g.Snapshot("A").Data["own_look"] != nil {
+		t.Fatal("new brief did not clear previous locked look")
+	}
+	// Make two equally scoring outfits; both remain equal instead of random winner.
+	c := coutureValid(t, g)
+	for _, p := range g.players {
+		if err := g.Act(p, Action{Kind: "wardrobe_lock", Choices: c}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.Advance()
+	if g.phase != "reveal" || len(g.results) != 2 || g.results[0].Points != g.results[1].Points {
+		t.Fatal("duel tie not preserved")
+	}
+	g.Advance()
+	g.Advance() // both time out
+	if g.phase != "reveal" || len(g.results) != 0 {
+		t.Fatal("empty duel fabricated a wardrobe")
+	}
+	g.Advance()
+	if g.phase != "done" {
+		t.Fatal("duel did not finish")
+	}
+}
+
+func TestCoutureShortRunwayUsesJudgesAndDoesNotAwardForcedVotes(t *testing.T) {
+	e, _ := NewCritterCouture([]string{"A", "B", "C"}, 8)
+	g := e.(*critterCouture)
+	valid := coutureValid(t, g)
+	// First round: one entrant; second: two. No manufactured rival judgments.
+	for round := 1; round <= 2; round++ {
+		valid = coutureValid(t, g)
+		for _, p := range g.players[:round] {
+			if err := g.Act(p, Action{Kind: "wardrobe_lock", Choices: valid}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if g.Ready() {
+			t.Fatal("cannot advance before timer while others may still submit")
+		}
+		g.Advance()
+		if g.phase != "reveal" || !g.judgesOnly || len(g.results) != round {
+			t.Fatal("forced vote for a short runway")
+		}
+		if g.Snapshot("A").Data["judges_only"] != true {
+			t.Fatal("explanation absent")
+		}
+		for _, l := range g.results {
+			if l.Points != 100 || l.Votes != 0 {
+				t.Fatalf("wrong judge score %+v", l)
+			}
+		}
+		g.Advance()
+		if g.judgesOnly {
+			t.Fatal("stale short-runway state")
+		}
+	}
+	valid = coutureValid(t, g)
+	for _, p := range g.players {
+		if err := g.Act(p, Action{Kind: "wardrobe_lock", Choices: valid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.Advance()
+	if g.stage != "vote" || g.judgesOnly {
+		t.Fatal("full room failed to offer audience vote")
+	}
+}
+func TestCoutureSnapshotsArePrivateIndependentAndReconnectable(t *testing.T) {
+	e, _ := NewCritterCouture([]string{"A", "B", "C"}, 9)
+	g := e.(*critterCouture)
+	valid := coutureValid(t, g)
+	if err := g.Act("A", Action{Kind: "wardrobe_lock", Choices: valid}); err != nil {
+		t.Fatal(err)
+	}
+	snap := g.Snapshot("A")
+	if !reflect.DeepEqual(snap, g.Snapshot("A")) {
+		t.Fatal("reconnect not stable")
+	}
+	// Untrusted consumers may mutate their own projections, never engine state.
+	look := snap.Data["own_look"].(coutureLook)
+	look.Items[0] = "forged"
+	look.Tags[0] = "forged"
+	c := snap.Data["catalog"].([]coutureItem)
+	c[3].ID = "forged"
+	for i := range c {
+		if len(c[i].Tags) > 0 {
+			c[i].Tags[0] = "forged"
+			break
+		}
+	}
+	brief := snap.Data["brief"].(coutureBrief)
+	brief.Tags[0] = "forged"
+	snap.Scores["A"] = 999
+	snap.Locked[0] = "B"
+	current := g.Snapshot("A")
+	if current.Data["own_look"].(coutureLook).Items[0] == "forged" || current.Data["brief"].(coutureBrief).Tags[0] == "forged" || current.Scores["A"] != 0 || current.Locked[0] != "A" {
+		t.Fatal("snapshot aliases mutable state")
+	}
+	jsonB, _ := json.Marshal(g.Snapshot("B"))
+	if strings.Contains(string(jsonB), "own_look") {
+		t.Fatal("other player's locked look leaks")
+	}
+	for _, p := range []string{"B", "C"} {
+		if err := g.Act(p, Action{Kind: "wardrobe_lock", Choices: valid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.Advance()
+	vote := g.Snapshot("B")
+	if err := g.Act("B", Action{Kind: "runway_vote", Choice: g.looks["A"].ID}); err != nil {
+		t.Fatal(err)
+	}
+	bReconnect := g.Snapshot("B")
+	if bReconnect.Data["own_vote"] != g.looks["A"].ID || bReconnect.Data["own_id"] != vote.Data["own_id"] {
+		t.Fatal("vote lost across reconnect")
+	}
+	if _, ok := g.Snapshot("C").Data["own_vote"]; ok {
+		t.Fatal("private vote leaked")
+	}
+	exposed := vote.Data["looks"].([]coutureLook)
+	exposed[0].Items[0] = "forged"
+	if g.Snapshot("B").Data["looks"].([]coutureLook)[0].Items[0] == "forged" {
+		t.Fatal("vote view aliases engine items")
+	}
+	if err := g.Act("B", Action{Kind: "runway_vote", Choice: g.looks["C"].ID}); err == nil {
+		t.Fatal("reconnect allowed duplicate vote")
+	}
 }

@@ -155,33 +155,96 @@ func (b coutureBrief) budget() int {
 
 var coutureSlots = []string{"base", "hat", "wear", "prop", "pose"}
 
+// A duel has two visible judges' challenges instead of a forced mutual vote.
+// Curated accents have multiple attainable combinations under the real budget.
+// Keep this catalog explicit so it can be tested exhaustively and remains cheap to deal.
+type coutureAccent struct {
+	Slot string `json:"slot"`
+	Tag  string `json:"tag"`
+}
+
+var coutureDuelAccents = map[string][2]coutureAccent{
+	"Beach day, Your Majesty":      {{"pose", "glam"}, {"pose", "playful"}},
+	"A moonlit awards show":        {{"hat", "cozy"}, {"hat", "playful"}},
+	"The accidental explorer":      {{"pose", "sunny"}, {"hat", "sunny"}},
+	"The secret garden gala":       {{"hat", "playful"}, {"prop", "elegant"}},
+	"First day as palace chef":     {{"prop", "adventure"}, {"wear", "playful"}},
+	"Cosmic holiday":               {{"wear", "cozy"}, {"hat", "cozy"}},
+	"A very dramatic hike":         {{"pose", "sunny"}, {"hat", "cozy"}},
+	"The library's midnight DJ":    {{"pose", "sunny"}, {"hat", "playful"}},
+	"Tea at the observatory":       {{"hat", "playful"}, {"hat", "sunny"}},
+	"The seaside detective":        {{"pose", "glam"}, {"wear", "cozy"}},
+	"Frost festival monarch":       {{"pose", "glam"}, {"prop", "adventure"}},
+	"First contact fashion week":   {{"hat", "cozy"}, {"wear", "cozy"}},
+	"The runaway picnic":           {{"hat", "cozy"}, {"wear", "cozy"}},
+	"Silent cinema premiere":       {{"hat", "cozy"}, {"prop", "cozy"}},
+	"The garden's new mayor":       {{"prop", "cozy"}, {"hat", "cozy"}},
+	"Cloud café regular":           {{"hat", "playful"}, {"pose", "sunny"}},
+	"Grand parade marshal":         {{"hat", "cozy"}, {"prop", "dramatic"}},
+	"Stormy train conductor":       {{"pose", "sunny"}, {"hat", "playful"}},
+	"The balloon explorer":         {{"wear", "cozy"}, {"pose", "sunny"}},
+	"The pastry planet pop-up":     {{"pose", "sunny"}, {"prop", "adventure"}},
+	"The riverboat magician":       {{"hat", "cozy"}, {"hat", "sunny"}},
+	"A bouquet for the moon":       {{"hat", "playful"}, {"pose", "elegant"}},
+	"A tiny museum opening":        {{"hat", "cozy"}, {"prop", "dramatic"}},
+	"Café in the rose garden":      {{"pose", "playful"}, {"wear", "playful"}},
+	"The starboard captain":        {{"pose", "elegant"}, {"prop", "dramatic"}},
+	"Festival of umbrellas":        {{"wear", "cozy"}, {"hat", "cozy"}},
+	"The beekeeper's ball":         {{"prop", "adventure"}, {"hat", "cozy"}},
+	"A hat for the stars":          {{"pose", "sunny"}, {"wear", "playful"}},
+	"Underwater orchestra":         {{"hat", "cozy"}, {"wear", "cozy"}},
+	"Tiny lighthouse keeper":       {{"pose", "playful"}, {"hat", "playful"}},
+	"Midnight picnic invitation":   {{"hat", "playful"}, {"prop", "elegant"}},
+	"The bookshop ribbon":          {{"hat", "playful"}, {"prop", "adventure"}},
+	"Dancing through Saturn":       {{"hat", "sunny"}, {"wear", "cozy"}},
+	"The mountain fashion press":   {{"hat", "cozy"}, {"hat", "playful"}},
+	"The crystal ballroom":         {{"pose", "sunny"}, {"hat", "playful"}},
+	"The grand theatre usher":      {{"prop", "cozy"}, {"pose", "glam"}},
+	"Morning at the planet market": {{"hat", "playful"}, {"hat", "cozy"}},
+	"Royal costume rehearsal":      {{"wear", "cozy"}, {"pose", "sunny"}},
+	"The winter sunrise show":      {{"hat", "playful"}, {"prop", "elegant"}},
+	"The traveling storyteller":    {{"pose", "space"}, {"pose", "glam"}},
+	"A royal rocket launch":        {{"prop", "cozy"}, {"wear", "cozy"}},
+	"The garden puppet troupe":     {{"hat", "cozy"}, {"prop", "adventure"}},
+	"Sunset on the glass bridge":   {{"hat", "cozy"}, {"hat", "playful"}},
+	"The stargazer's royal dinner": {{"wear", "cozy"}, {"prop", "cozy"}},
+	"A lantern-lit tea festival":   {{"pose", "playful"}, {"pose", "sunny"}},
+	"A gala for the new moon":      {{"hat", "cozy"}, {"hat", "sunny"}},
+	"Midsummer garden crown":       {{"wear", "cozy"}, {"prop", "adventure"}},
+	"The raincloud's birthday":     {{"prop", "elegant"}, {"hat", "adventure"}},
+}
+
 type coutureLook struct {
 	ID    string   `json:"id"`
 	Items []string `json:"items"`
 	// Author is never filled in a vote-stage projection.
-	Author    string   `json:"author,omitempty"`
-	Tags      []string `json:"tags,omitempty"`
-	Cost      int      `json:"cost,omitempty"`
-	Objective int      `json:"objective,omitempty"`
-	Votes     int      `json:"votes,omitempty"`
-	Points    int      `json:"points,omitempty"`
-	Stars     int      `json:"stars,omitempty"`
+	Author       string   `json:"author,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	Cost         int      `json:"cost,omitempty"`
+	Objective    int      `json:"objective,omitempty"`
+	Votes        int      `json:"votes,omitempty"`
+	Points       int      `json:"points,omitempty"`
+	Stars        int      `json:"stars,omitempty"`
+	AccentBonus  int      `json:"accent_bonus,omitempty"`
+	EconomyBonus int      `json:"economy_bonus,omitempty"`
 }
 
 type critterCouture struct {
-	players []string
-	scores  map[string]int
-	catalog []coutureItem
-	byID    map[string]coutureItem
-	briefs  []coutureBrief
-	round   int
-	phase   string
-	stage   string
-	rng     *rand.Rand
-	looks   map[string]coutureLook
-	order   []string // player keys shuffled at the end of dress, not public
-	votes   map[string]string
-	results []coutureLook
+	players    []string
+	scores     map[string]int
+	catalog    []coutureItem
+	byID       map[string]coutureItem
+	briefs     []coutureBrief
+	accents    []coutureAccent
+	round      int
+	phase      string
+	stage      string
+	rng        *rand.Rand
+	looks      map[string]coutureLook
+	order      []string // player keys shuffled at the end of dress, not public
+	votes      map[string]string
+	results    []coutureLook
+	judgesOnly bool
 }
 
 func NewCritterCouture(players []string, seed int64) (Engine, error) {
@@ -230,6 +293,15 @@ func NewCritterCouture(players []string, seed int64) (Engine, error) {
 		return nil, fmt.Errorf("invalid Couture brief deck")
 	}
 	g.briefs = chosen
+	if len(players) == 2 {
+		for _, b := range chosen {
+			candidates, ok := coutureDuelAccents[b.Title]
+			if !ok {
+				return nil, fmt.Errorf("invalid Couture duel brief")
+			}
+			g.accents = append(g.accents, candidates[g.rng.Intn(len(candidates))])
+		}
+	}
 	return g, nil
 }
 
@@ -282,7 +354,21 @@ func (g *critterCouture) verifyLook(choices []string) (coutureLook, error) {
 			hits = append(hits, t)
 		}
 	}
-	return coutureLook{Items: chosen, Tags: hits, Cost: cost, Objective: len(hits) * 20}, nil
+	look := coutureLook{Items: chosen, Tags: hits, Cost: cost, Objective: len(hits) * 20}
+	if len(g.players) == 2 {
+		accent := g.accents[g.round-1]
+		for _, tag := range g.byID[selected[accent.Slot]].Tags {
+			if tag == accent.Tag {
+				look.AccentBonus = 20
+				break
+			}
+		}
+		// Reward clever use of the allowance, but not free/empty wardrobes.
+		if len(hits) >= 2 && cost <= g.brief().budget()-1 {
+			look.EconomyBonus = 20
+		}
+	}
+	return look, nil
 }
 
 // The private dress phase and anonymous voting phase both use playing, each
@@ -392,7 +478,12 @@ func (g *critterCouture) Advance() {
 			look.ID = fmt.Sprintf("look-%d", i+1)
 			g.looks[p] = look
 		}
-		if len(g.players) > 1 && len(g.order) > 0 {
+		// Fewer than three entries cannot give every competing stylist two rival
+		// choices. Skip a forced or empty vote rather than reward abstention.
+		if len(g.players) > 2 && len(g.order) < 3 {
+			g.judgesOnly = true
+		}
+		if len(g.players) > 2 && len(g.order) >= 3 {
 			g.stage = "vote"
 			return
 		}
@@ -416,6 +507,7 @@ func (g *critterCouture) Advance() {
 		g.votes = map[string]string{}
 		g.order = nil
 		g.results = nil
+		g.judgesOnly = false
 	}
 }
 
@@ -436,9 +528,14 @@ func (g *critterCouture) finishRound() {
 			audience = 40 * look.Votes / (len(g.players) - 1)
 		}
 		look.Points = look.Objective + audience
-		if len(g.players) == 1 {
+		if len(g.players) == 2 {
+			look.Points = look.Objective + look.AccentBonus + look.EconomyBonus
+		}
+		if len(g.players) == 1 || g.judgesOnly {
 			look.Points = look.Objective * 100 / 60
-			look.Stars = len(look.Tags)
+			if len(g.players) == 1 {
+				look.Stars = len(look.Tags)
+			}
 		}
 		g.scores[p] += look.Points
 		g.results = append(g.results, look)
@@ -478,6 +575,11 @@ func (g *critterCouture) Snapshot(viewer string) Snapshot {
 	brief.Tags = append([]string{}, brief.Tags...)
 	data := map[string]any{"brief": brief, "catalog": catalog, "budget": brief.budget(), "stage": g.stage, "solo": len(g.players) == 1}
 	instruction := fmt.Sprintf("Style a critter in five wardrobe slots. Match all three tags, including the signature slot, within %d tokens.", brief.budget())
+	if len(g.players) == 2 {
+		data["duel"] = true
+		data["duel_accent"] = g.accents[g.round-1]
+		instruction += " In the two-player duel, earn bonus points for the judge’s accent and leave one token unspent while matching two or more brief tags."
+	}
 	if g.stage == "dress" {
 		if look, ok := g.looks[viewer]; ok {
 			data["own_look"] = coutureCloneLook(look)
@@ -498,6 +600,13 @@ func (g *critterCouture) Snapshot(viewer string) Snapshot {
 		}
 	} else {
 		instruction = "The runway is complete! See the brief matches, audience choices and round scores."
+		if g.judgesOnly {
+			data["judges_only"] = true
+			instruction = "Fewer than three looks arrived. The studio judges scored submitted looks on their brief matches instead of holding a forced audience vote."
+		}
+		if len(g.players) == 2 {
+			instruction = "The double act is complete! Compare brief matches, the judge’s accent and token savings."
+		}
 		results := make([]coutureLook, len(g.results))
 		for i, l := range g.results {
 			results[i] = coutureCloneLook(l)

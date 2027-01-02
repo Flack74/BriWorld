@@ -9,14 +9,14 @@ import './MysteryArcade.css';
 import {useMysteryGamepad,type MysteryPadAction} from './MysteryGamepad';
 
 type Request={prop:string;name:string;target:number;via?:number;guest?:string;brief?:string;tint?:string};
-type Plan={kind:'move'|'prank'|'inspect'|'wait';prop?:string;from?:number;to?:number};
+type Plan={kind:'move'|'prank'|'inspect'|'guard'|'wait';prop?:string;from?:number;to?:number};
 type HotelResult={player:string;vote:string;points:number;request?:Request;completed:boolean;prankster:boolean};
 interface HotelData {
  stage:'service'|'deduction'|'reveal'|'done';
  night_title?:string;night_brief?:string;
  turn:number;turn_total:number;players:string[];props:HotelProp[];
  fulfilled:number;request_total:number;log:string[];reports:{player:string;text:string}[];
- role?:'bellhop'|'prankster';request?:Request;prank_used?:boolean;note?:string;note_shared?:boolean;own_plan?:Plan;own_vote?:string;
+ role?:'bellhop'|'prankster';request?:Request;prank_used?:boolean;note?:string;note_shared?:boolean;own_plan?:Plan;own_vote?:string;plan_feedback?:string;
  prankster?:string;caught?:boolean;prank_happened?:boolean;results?:HotelResult[];
 }
 const adjacent=(a:number,b:number)=>a>=0&&b>=0&&a<16&&b<16&&Math.abs(Math.floor(a/4)-Math.floor(b/4))+Math.abs(a%4-b%4)===1;
@@ -62,7 +62,7 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
  const requestProp=props.find(p=>p.id===request?.prop);
  const requestDone=!!request&&requestProp?.cell===request.target;
  const viaCell=request?.via!==undefined&&requestProp&&requestProp.cell!==request.target&&requestProp.cell!==request.via?request.via:null;
- const roleGuide=data.role==='prankster'?'Use one secret prank to move or swap props. Avoid the group vote. Ordinary moves help you blend in.':data.role==='bellhop'?'Deliver your guest’s request and work with other staff. Inspect the lobby to narrow down the prankster.':'Watch the hotel without seeing private requests or plans.';
+ const roleGuide=data.role==='prankster'?'Use one secret prank before ordinary moves, unless a secured delivery blocks it. Ordinary moves help you blend in; avoid the group vote.':data.role==='bellhop'?'Deliver your guest’s request and work with other staff. Inspect for clues or secure a completed delivery against pranks.':'Watch the hotel without seeing private requests or plans.';
  const own=data.own_plan;
  const validCells=(mode==='move'||mode==='prank')&&prop?Array.from({length:16},(_,i)=>i).filter(i=>adjacent(prop.cell,i)&&(mode==='prank'||!props.some(p=>p.cell===i))):mode==='inspect'?Array.from({length:16},(_,i)=>i):[];
  const chooseMode=(value:Plan['kind'])=>{setMode(value);setSelected(null);setTarget(null)};
@@ -70,17 +70,18 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
   if(!editable||!service)return;
   setCursor(cell);
   if(mode==='inspect'){setTarget(cell);return}
-  if(mode==='wait')return;
+  if(mode==='wait'||mode==='guard')return;
   if(prop&&validCells.includes(cell)){setTarget(cell);return}
   const occupied=props.find(p=>p.cell===cell);
   if(occupied){setSelected(occupied.id);setTarget(null)}
   else{setSelected(null);setTarget(null)}
  };
  const moveCursor=(dr:number,dc:number)=>setCursor(n=>Math.max(0,Math.min(3,Math.floor(n/4)+dr))*4+Math.max(0,Math.min(3,n%4+dc)));
- const canSubmit=editable&&service&&(mode==='wait'||mode==='inspect'&&target!==null&&!data.note||!!prop&&target!==null&&validCells.includes(target));
+ const canSubmit=editable&&service&&(mode==='wait'||mode==='guard'&&requestDone||mode==='inspect'&&target!==null&&!data.note||!!prop&&target!==null&&validCells.includes(target));
  const confirm=()=>{
   if(service&&canSubmit){
     if(mode==='wait')onAction({kind:'wait'});
+    else if(mode==='guard'&&requestDone)onAction({kind:'guard',choice:request!.prop});
     else if(mode==='inspect')onAction({kind:'inspect',number:target!});
     else onAction({kind:mode,choice:selected!,number:target!});
   } else if(voting&&editable&&suspect)onAction({kind:'vote',choice:suspect});
@@ -128,7 +129,7 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
       <div className="gh-board-legend"><span><i className="gh-legend-valid"/> Allowed destination</span><span><i className="gh-legend-target"/> Your guest's room</span>{viaCell!==null&&<span><i className="gh-legend-via"/> Suggested route stop</span>}<span><i className="gh-legend-current"/> Selection</span></div>
       {active&&<div className="gh-controls" data-side={settings.touchLayout}>
         <div className="gh-dpad" role="group" aria-label="Move selection"><HotelButton label="Move cursor up" className="gh-up" disabled={!editable} onClick={()=>moveCursor(-1,0)}><ArrowUp size={19}/></HotelButton><HotelButton label="Move cursor left" className="gh-left" disabled={!editable} onClick={()=>moveCursor(0,-1)}><ArrowLeft size={19}/></HotelButton><HotelButton label="Move cursor down" className="gh-down" disabled={!editable} onClick={()=>moveCursor(1,0)}><ArrowDown size={19}/></HotelButton><HotelButton label="Move cursor right" className="gh-right" disabled={!editable} onClick={()=>moveCursor(0,1)}><ArrowRight size={19}/></HotelButton></div>
-        <div className="gh-control-action"><span>Cursor {cellLabel(cursor)}</span><HotelButton disabled={!editable||mode==='wait'} onClick={()=>chooseCell(cursor)}><MapPin size={17}/> Select <kbd>{formatArcadeKey(keyFor('interact'))}</kbd></HotelButton><small>Tap a tile, or use your mapped movement and interact keys.</small></div>
+        <div className="gh-control-action"><span>Cursor {cellLabel(cursor)}</span><HotelButton disabled={!editable||mode==='wait'||mode==='guard'} onClick={()=>chooseCell(cursor)}><MapPin size={17}/> Select <kbd>{formatArcadeKey(keyFor('interact'))}</kbd></HotelButton><small>Tap a tile, or use your mapped movement and interact keys.</small></div>
       </div>}
     </div>
     <aside className="gh-side mystery-primary">
@@ -137,15 +138,16 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
       {active&&<div className="mystery-panel gh-plans"><div className="mystery-kicker"><Footprints size={14}/> Plan one action</div><div className="gh-actions" role="group" aria-label="Choose hotel action">
         <HotelButton disabled={!editable} pressed={mode==='move'} onClick={()=>chooseMode('move')}><Footprints size={16}/> Move</HotelButton>
         <HotelButton disabled={!editable||!!data.note} pressed={mode==='inspect'} onClick={()=>chooseMode('inspect')}><Search size={16}/> Inspect</HotelButton>
+        {requestDone&&<HotelButton disabled={!editable} pressed={mode==='guard'} onClick={()=>chooseMode('guard')}><ShieldCheck size={16}/> Secure</HotelButton>}
         {data.role==='prankster'&&<HotelButton disabled={!editable||!!data.prank_used} pressed={mode==='prank'} onClick={()=>chooseMode('prank')}><Ghost size={16}/> Prank</HotelButton>}
         <HotelButton disabled={!editable} pressed={mode==='wait'} onClick={()=>chooseMode('wait')}><Clock3 size={16}/> Wait</HotelButton>
       </div>
       <div className="gh-plan-preview" role="status">
-        {locked?<><Check size={17}/> {own?.kind==='move'||own?.kind==='prank'?props.find(p=>p.id===own.prop)?.name+' → '+cellLabel(own.to??0):own?.kind==='inspect'?'Inspect '+cellLabel(own.to??0):'Wait'} · Plan locked</>:
-        mode==='wait'?'Skip this service turn.':mode==='inspect'?(target===null?'Select any hallway tile to inspect.':'Review camera at '+cellLabel(target)):!prop?'Select a prop on the board.':target===null?prop.name+' · select an adjacent destination.':prop.name+' → '+cellLabel(target)}
+        {locked?<><Check size={17}/> {own?.kind==='move'||own?.kind==='prank'?props.find(p=>p.id===own.prop)?.name+' → '+cellLabel(own.to??0):own?.kind==='inspect'?'Inspect '+cellLabel(own.to??0):own?.kind==='guard'?'Secure delivery':'Wait'} · Plan locked</>:
+        mode==='wait'?'Skip this service turn.':mode==='guard'?'Protect your completed delivery from moves and pranks this shift.':mode==='inspect'?(target===null?'Select any hallway tile to inspect.':'Review camera at '+cellLabel(target)):!prop?'Select a prop on the board.':target===null?prop.name+' · select an adjacent destination.':prop.name+' → '+cellLabel(target)}
       </div>
       <HotelButton className="mystery-accent mystery-wide" disabled={!canSubmit} onClick={confirm}><LockKeyhole size={16}/>{locked?'Plan locked':'Commit plan'} <kbd>{formatArcadeKey(keyFor('confirm'))}</kbd></HotelButton></div>}
-      {data.note&&<div className="mystery-panel gh-report"><div className="mystery-kicker"><Search size={14}/> Private hallway report</div><p>{data.note}</p><HotelButton disabled={!editable||!!data.note_shared} onClick={()=>onAction({kind:'share_note'})}>{data.note_shared?<Check size={16}/>:<MapPin size={16}/>} {data.note_shared?'Report shared':'Share report'}</HotelButton></div>}
+      {data.plan_feedback&&<p className="gh-private-feedback" role="status"><Bell size={13}/><span>{data.plan_feedback}</span></p>}{data.note&&<div className="mystery-panel gh-report"><div className="mystery-kicker"><Search size={14}/> Private hallway report</div><p>{data.note}</p><HotelButton disabled={!editable||!!data.note_shared} onClick={()=>onAction({kind:'share_note'})}>{data.note_shared?<Check size={16}/>:<MapPin size={16}/>} {data.note_shared?'Report shared':'Share report'}</HotelButton></div>}
     </aside>
     <div className="mystery-panel gh-log"><div className="mystery-kicker"><Bell size={15}/> Hotel log <span>All staff</span></div><h3>Something stirred in the corridor…</h3><div className="gh-log-list">{visibleLogs.map((log,i)=><p key={i}><span>{String(i+1).padStart(2,'0')}</span>{log}</p>)}</div>{(data.reports??[]).map((r,i)=><p className="gh-shared" key={i}><strong>{r.player}</strong> · {r.text}</p>)}</div>
   </div>}
@@ -154,7 +156,7 @@ function HotelRound({state,username,onAction,timeRemaining}:PartyModeProps){
       {request&&<div className="gh-audit-request"><HotelPropIcon id={request.prop} tint={request.tint}/><span><strong>{request.name}</strong><small>{requestDone?'Your delivery is complete.':'Your delivery is unfinished.'}</small></span></div>}
       <div className="mm-suspects">{players.map((p,i)=><HotelButton key={p} className="mm-suspect" disabled={!editable} pressed={(data.own_vote??suspect)===p} onClick={()=>setSuspect(p)}><span className="mm-player-stamp">{String(i+1).padStart(2,'0')}</span><span>{p}{p===username?' (you)':''}</span><Ghost size={16}/></HotelButton>)}</div>
       {active&&<HotelButton className="mystery-accent mystery-wide" disabled={!editable||!suspect} onClick={confirm}><LockKeyhole size={16}/>{locked?'Vote locked':'Lock prankster vote'}</HotelButton>}
-    </div><aside className="mystery-panel"><div className="mystery-kicker"><Search size={14}/> Staff reports</div><h3>What does the night tell us?</h3>{data.note&&<div className="gh-report gh-private"><p>{data.note}</p><HotelButton disabled={!editable||!!data.note_shared} onClick={()=>onAction({kind:'share_note'})}>{data.note_shared?'Shared':'Share my report'}</HotelButton></div>}{(data.reports??[]).map((r,i)=><p key={i} className="gh-shared"><strong>{r.player}</strong> · {r.text}</p>)}<div className="gh-log-list">{visibleLogs.map((log,i)=><p key={i}><span>{String(i+1).padStart(2,'0')}</span>{log}</p>)}</div></aside>
+    </div><aside className="mystery-panel"><div className="mystery-kicker"><Search size={14}/> Staff reports</div><h3>What does the night tell us?</h3>{data.plan_feedback&&<p className="gh-private-feedback"><Bell size={13}/><span>{data.plan_feedback}</span></p>}{data.note&&<div className="gh-report gh-private"><p>{data.note}</p><HotelButton disabled={!editable||!!data.note_shared} onClick={()=>onAction({kind:'share_note'})}>{data.note_shared?'Shared':'Share my report'}</HotelButton></div>}{(data.reports??[]).map((r,i)=><p key={i} className="gh-shared"><strong>{r.player}</strong> · {r.text}</p>)}<div className="gh-log-list">{visibleLogs.map((log,i)=><p key={i}><span>{String(i+1).padStart(2,'0')}</span>{log}</p>)}</div></aside>
   </div>}
   {!playing&&<div className="mystery-reveal"><div className="mystery-panel gh-reveal-head"><div><div className="mystery-kicker"><ShieldCheck size={16}/> Night audit</div><h3>{data.caught?'Mystery solved!':'The prankster slipped away!'}</h3><p>Secret prankster: <strong>{data.prankster}</strong></p><p>{data.prank_happened?'A prank was played during the night.':'No successful prank was played.'}</p><p><strong>{data.fulfilled} / {data.request_total}</strong> guest requests fulfilled.</p></div><HotelGhost prank/></div>
     <div className="mystery-panel"><div className="mystery-kicker"><Users size={15}/> {state.phase==='done'?'Final results':'Your colleagues'}</div><div className="mystery-results">{(data.results??[]).map(r=><div key={r.player}><div><strong>{r.player}{r.prankster&&<small> · Prankster</small>}</strong><span>{r.request? r.request.name+(r.completed?' · Delivered':' · Unfinished'):'Secret role'} · {r.vote?'Voted '+r.vote:'No vote'}</span></div><b>+{r.points}</b><small>{state.scores[r.player]} total</small></div>)}</div></div></div>}

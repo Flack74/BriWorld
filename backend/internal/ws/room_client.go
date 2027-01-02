@@ -4,6 +4,7 @@ import (
 	"briworld/internal/domain"
 	redisClient "briworld/internal/redis"
 	"context"
+	"github.com/fasthttp/websocket"
 	"log"
 	"strings"
 	"time"
@@ -125,10 +126,13 @@ func (r *Room) AddClient(client *Client) bool {
 			existingClient.ReconnectCancelFunc()
 		}
 
-		existingClient.closeSend()
 		if existingClient.Conn != nil {
-			existingClient.Conn.Close()
+			// Send a bounded control frame before closing its outgoing queue.
+			// Duplicate browser tabs must not steal the slot back by retrying.
+			_ = existingClient.Conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4001, "Session replaced on another tab or device"), time.Now().Add(100*time.Millisecond))
+			_ = existingClient.Conn.Close()
 		}
+		existingClient.closeSend()
 
 		delete(r.Clients, existingClient)
 	}
@@ -156,11 +160,9 @@ func (r *Room) AddClient(client *Client) bool {
 	r.Clients[client] = true
 	client.Room = r
 
-	// Set owner if first player (MUST be before auto-start)
-	if r.Owner == "" {
-		r.Owner = client.Username
-		log.Printf("Player %s is now owner of room %s", client.Username, r.ID)
-	}
+	// Keep the owner during the arena handoff, but repair a spectator-only
+	// owner as soon as an admitted active player joins.
+	r.reconcileOwnerOnJoinLocked(client)
 
 	// Initialize player score only for non-spectators
 	if !client.IsSpectator {
@@ -241,10 +243,11 @@ func (r *Room) AddClient(client *Client) bool {
 
 	// Sync to Redis
 	if redisClient.Client != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		redisClient.AddPlayer(ctx, roomID, client.Username)
-		redisClient.UpdateRoomActivity(ctx, roomID)
+		username := client.Username
+		r.queueMirror(func(ctx context.Context) {
+			_ = redisClient.AddPlayer(ctx, roomID, username)
+			redisClient.UpdateRoomActivity(ctx, roomID)
+		})
 	}
 
 	// Send room_joined to the connecting client
@@ -300,23 +303,16 @@ func (r *Room) RemoveClient(client *Client) {
 
 	}
 
-	// Handle owner transfer - transfer to next non-spectator player
+	// Explicit departures hand the room over immediately. A bound host
+	// also gets a short reconnect grace in the lobby, not only the arena.
 	if r.Owner == client.Username && len(r.Clients) > 0 {
-		for c := range r.Clients {
-			if !c.IsSpectator {
-				r.Owner = c.Username
-				log.Printf("Ownership transferred to %s in room %s", r.Owner, r.ID)
-				break
-			}
+		if !client.PermanentLeave && r.memberships[client.Username] != "" && !client.IsSpectator {
+			r.scheduleOwnerTransferLocked(client.Username)
+		} else {
+			r.electOwnerLocked()
 		}
-		// If no active players, transfer to first spectator
-		if r.Owner == client.Username {
-			for c := range r.Clients {
-				r.Owner = c.Username
-				log.Printf("Ownership transferred to spectator %s in room %s", r.Owner, r.ID)
-				break
-			}
-		}
+	} else if len(r.Clients) == 0 {
+		r.cancelOwnerTransferLocked()
 	}
 
 	// Promote first spectator to player if a player left
@@ -354,22 +350,24 @@ func (r *Room) RemoveClient(client *Client) {
 
 	immediateCleanup := isEmpty && client.PermanentLeave
 	roomID := r.ID
+	removeColor := client.PermanentLeave && !keepMatchResult
+	username := client.Username
 
 	// Release lock before external calls
 	r.mu.Unlock()
 
 	if redisClient.Client != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		redisClient.RemovePlayer(ctx, r.ID, client.Username)
-		if client.PermanentLeave && !keepMatchResult {
-			redisClient.RemovePlayerColor(ctx, r.ID, client.Username)
-		}
+		r.queueMirror(func(ctx context.Context) {
+			_ = redisClient.RemovePlayer(ctx, roomID, username)
+			if removeColor {
+				_ = redisClient.RemovePlayerColor(ctx, roomID, username)
+			}
+		})
 	}
 	if shouldCleanup {
 		if immediateCleanup {
 			r.cancel()
-			cleanupRoomResources(roomID)
+			r.cleanupRoomResources()
 		} else {
 			go r.ScheduleCleanup()
 		}

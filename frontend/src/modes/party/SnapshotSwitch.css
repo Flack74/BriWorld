@@ -95,3 +95,14 @@
  .ss-a11y-description,.ss-status{font-size:10px;line-height:1.25}
 }
 @media(max-width:480px) and (orientation:landscape){.ss-workspace,.ss-workspace[data-tool-layout=left]{grid-template-columns:1fr}.ss-workspace[data-tool-layout=left] .ss-photo-panel,.ss-workspace[data-tool-layout=left] .ss-notebook{grid-column:auto;grid-row:auto}}
+.ss-keyboard-help{border-top:1px solid #59776c;padding-top:5px;color:#e3d4a9;font-size:10px;font-weight:700}
+.ss-keyboard-help summary{cursor:pointer;min-height:27px;line-height:27px}
+.ss-keyboard-help p{font-weight:500;font-size:10px;padding:2px}
+.ss-personal-result{display:grid;gap:5px;border:1px solid #68847b;background:#35565b;border-radius:9px;padding:8px;color:#e1e7c6;font-size:12px}
+.ss-personal-result ul{display:grid;gap:4px}
+.ss-personal-result li{display:flex;align-items:center;gap:5px;font-size:11px;min-width:0;overflow-wrap:anywhere}
+.ss-personal-result li svg{flex:none}
+.ss-result-correct svg{color:#cae6a5}
+.ss-result-incorrect svg{color:#f6bda5}
+.ss-personal-result small{font-size:10px;color:#c9d9cd;overflow-wrap:anywhere}
+@media(pointer:coarse){.ss-keyboard-help summary{min-height:44px;display:flex;align-items:center}}

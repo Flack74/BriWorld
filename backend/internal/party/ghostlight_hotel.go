@@ -60,6 +60,7 @@ type ghostlightHotel struct {
 	locks        map[string]bool
 	votes        map[string]string
 	privateNotes map[string]string
+	feedback     map[string]string
 	shared       map[string]bool
 	reports      []hotelReport
 	log          []string
@@ -145,6 +146,7 @@ func (e *ghostlightHotel) newShift() {
 	e.locks = map[string]bool{}
 	e.votes = map[string]string{}
 	e.privateNotes = map[string]string{}
+	e.feedback = map[string]string{}
 	e.shared = map[string]bool{}
 	e.reports = []hotelReport{}
 	e.log = []string{e.theme.Brief}
@@ -243,6 +245,23 @@ func (e *ghostlightHotel) inspectionNote(player string, cell int) string {
 	// no station or report format reveals the hidden role.
 	return fmt.Sprintf("Hallway %s: ", hotelCellName(cell)) + fmt.Sprintf(e.theme.Alibi, e.alibis[player])
 }
+func copyHotelRequest(r hotelRequest) hotelRequest {
+	if r.Via != nil {
+		via := *r.Via
+		r.Via = &via
+	}
+	return r
+}
+func copyHotelResults(in []hotelResult) []hotelResult {
+	out := append([]hotelResult{}, in...)
+	for i := range out {
+		if out[i].Request != nil {
+			r := copyHotelRequest(*out[i].Request)
+			out[i].Request = &r
+		}
+	}
+	return out
+}
 func (e *ghostlightHotel) Snapshot(viewer string) Snapshot {
 	scores := map[string]int{}
 	locked := []string{}
@@ -264,10 +283,11 @@ func (e *ghostlightHotel) Snapshot(viewer string) Snapshot {
 			role = "prankster"
 			data["prank_used"] = e.pranked
 		} else {
-			data["request"] = e.requests[viewer]
+			data["request"] = copyHotelRequest(e.requests[viewer])
 		}
 		data["role"] = role
 		data["note"] = e.privateNotes[viewer]
+		data["plan_feedback"] = e.feedback[viewer]
 		data["note_shared"] = e.shared[viewer]
 		if own, ok := e.plans[viewer]; ok {
 			data["own_plan"] = own
@@ -276,7 +296,7 @@ func (e *ghostlightHotel) Snapshot(viewer string) Snapshot {
 			data["own_vote"] = own
 		}
 	}
-	instruction := "Move one prop to an adjacent empty tile, inspect a hallway, or wait. All plans resolve together."
+	instruction := "Move one prop, inspect a hallway, secure a completed delivery, or wait. Plans resolve together."
 	if e.stage == "deduction" {
 		instruction = "The final bell rings. Compare reports and vote for the secret prankster."
 	}
@@ -285,7 +305,7 @@ func (e *ghostlightHotel) Snapshot(viewer string) Snapshot {
 		data["prankster"] = e.prankster
 		data["caught"] = e.caught
 		data["prank_happened"] = e.pranked
-		data["results"] = append([]hotelResult{}, e.results...)
+		data["results"] = copyHotelResults(e.results)
 	}
 	return Snapshot{Round: e.round, Total: hotelRounds, Phase: e.phase, Title: "Ghostlight Hotel", Instruction: instruction, Scores: scores, Locked: locked, Data: data}
 }
@@ -338,13 +358,23 @@ func (e *ghostlightHotel) Act(player string, a Action) error {
 			return fmt.Errorf("One hallway report per case")
 		}
 		p.To = a.Number
+	case "guard":
+		req, ok := e.requests[player]
+		if !ok || a.Choice != req.Prop || e.props[e.propIndex(req.Prop)].Cell != req.Target {
+			return fmt.Errorf("Only your completed delivery can be secured")
+		}
+		p.Prop = req.Prop
+		p.From = req.Target
+		p.To = req.Target
 	case "wait":
 	default:
 		return fmt.Errorf("Unknown hotel action")
 	}
 	e.plans[player] = p
 	e.locks[player] = true
-	e.acted[player] = true
+	if a.Kind != "wait" {
+		e.acted[player] = true
+	}
 	return nil
 }
 func (e *ghostlightHotel) Ready() bool { return e.phase == "playing" && len(e.locks) == len(e.players) }
@@ -362,44 +392,74 @@ func (e *ghostlightHotel) Advance() {
 		return
 	}
 	if e.stage == "service" {
-		// Rotate resolution priority, never depend on network order. No individual moves revealed until resolution.
-		// Move conflicts are fizzles rather than corrupting occupancy.
+		// Secure deliveries before moving anything. The one secret prank
+		// resolves first unless a guarded delivery blocks it. Ordinary competing
+		// moves rotate priority and fizzle safely rather than corrupting occupancy.
 		shift := (e.turn + e.round - 2) % len(e.players)
 		events := []string{}
+		e.feedback = map[string]string{}
+		protected := map[string]bool{}
+		for _, p := range e.players {
+			plan, ok := e.plans[p]
+			if !ok {
+				continue
+			}
+			if plan.Kind == "guard" {
+				req, valid := e.requests[p]
+				if valid && req.Prop == plan.Prop && e.props[e.propIndex(req.Prop)].Cell == req.Target {
+					protected[req.Prop] = true
+					e.feedback[p] = "Your completed delivery was secured for this shift."
+					events = append(events, "A delivery was secured for the shift.")
+				}
+			}
+		}
+		// Apply prank before regular moves to give its one finite use a reliable
+		// tactical purpose; guarding either occupied endpoint counters the prank.
+		if plan, ok := e.plans[e.prankster]; ok && plan.Kind == "prank" && !e.pranked {
+			i := e.propIndex(plan.Prop)
+			other := e.occupied(plan.To)
+			blocked := protected[plan.Prop] || (other >= 0 && protected[e.props[other].ID])
+			if blocked {
+				if e.turn < hotelTurns {
+					e.feedback[e.prankster] = "A secured delivery stopped your prank. You may try again next shift."
+				} else {
+					e.feedback[e.prankster] = "A secured delivery stopped your final-shift prank."
+				}
+				events = append(events, "A secured delivery stopped a mysterious rattle.")
+			} else if i >= 0 && e.props[i].Cell == plan.From && HotelAdjacent(plan.From, plan.To) {
+				if other >= 0 {
+					e.props[other].Cell = plan.From
+				}
+				e.props[i].Cell = plan.To
+				e.pranked = true
+				e.feedback[e.prankster] = "Your secret prank worked."
+				events = append(events, "A mysterious rattle echoed through the lobby!")
+			}
+		}
 		for j := range e.players {
 			p := e.players[(j+shift)%len(e.players)]
 			plan, ok := e.plans[p]
 			if !ok {
+				e.feedback[p] = "No plan was submitted before the bell."
 				continue
 			}
 			switch plan.Kind {
 			case "inspect":
 				e.privateNotes[p] = e.inspectionNote(p, plan.To)
+				e.feedback[p] = "Your hallway report is ready."
 				events = append(events, "A staff member reviewed a hallway camera.")
-			case "move", "prank":
+			case "move":
 				i := e.propIndex(plan.Prop)
-				if i < 0 || e.props[i].Cell != plan.From || !HotelAdjacent(plan.From, plan.To) {
+				if i < 0 || e.props[i].Cell != plan.From || !HotelAdjacent(plan.From, plan.To) || e.occupied(plan.To) >= 0 || protected[plan.Prop] {
+					e.feedback[p] = "Your trolley plan was interrupted. Choose a new route."
 					events = append(events, "A trolley plan was interrupted.")
 					continue
-				}
-				other := e.occupied(plan.To)
-				if plan.Kind == "move" && other >= 0 {
-					events = append(events, "A trolley plan was interrupted.")
-					continue
-				}
-				if plan.Kind == "prank" {
-					if p != e.prankster || e.pranked {
-						continue
-					}
-					if other >= 0 {
-						e.props[other].Cell = plan.From
-					}
-					e.pranked = true
-					events = append(events, "A mysterious rattle echoed through the lobby!")
-				} else {
-					events = append(events, fmt.Sprintf("%s rolled to %s.", e.props[i].Name, hotelCellName(plan.To)))
 				}
 				e.props[i].Cell = plan.To
+				e.feedback[p] = fmt.Sprintf("%s reached %s.", e.props[i].Name, hotelCellName(plan.To))
+				events = append(events, fmt.Sprintf("%s rolled to %s.", e.props[i].Name, hotelCellName(plan.To)))
+			case "wait":
+				e.feedback[p] = "You stepped back this service shift."
 			}
 		}
 		if len(events) == 0 {

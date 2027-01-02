@@ -2,6 +2,9 @@ package party
 
 import (
 	"errors"
+	"fmt"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 	"math/rand"
 	"sort"
 	"strings"
@@ -89,6 +92,7 @@ type courtOfNonsense struct {
 	phase, stage string
 	scores       map[string]int
 	advocates    [2]string
+	schedule     [][2]string
 	arguments    map[string]courtArgument
 	votes        map[string]courtVote
 	result       *courtResult
@@ -129,13 +133,59 @@ func NewCourtOfNonsense(players []string, seed int64) (Engine, error) {
 		}
 		c.cases = append(c.cases, selected)
 	}
+	// Distinct opponents: each player appears in two edges of a shuffled
+	// cycle. For even rooms, the first and second half each include every
+	// player exactly once; reserve only the current role in snapshots.
+	c.schedule = makeCourtSchedule(c.players, r)
 	c.startCase()
 	return c, nil
 }
 
+func makeCourtSchedule(players []string, rng *rand.Rand) [][2]string {
+	n := len(players)
+	edges := make([][2]string, n)
+	for i, p := range players {
+		edges[i] = [2]string{p, players[(i+1)%n]}
+		if rng.Intn(2) == 1 {
+			edges[i][0], edges[i][1] = edges[i][1], edges[i][0]
+		}
+	}
+	order := []int{}
+	if n%2 == 0 {
+		// Shuffle the two disjoint matchings independently, so the second
+		// advocacy opportunity is never against the same person.
+		first, second := []int{}, []int{}
+		for i := 0; i < n; i += 2 {
+			first = append(first, i)
+			second = append(second, i+1)
+		}
+		rng.Shuffle(len(first), func(a, b int) { first[a], first[b] = first[b], first[a] })
+		rng.Shuffle(len(second), func(a, b int) { second[a], second[b] = second[b], second[a] })
+		if rng.Intn(2) == 1 {
+			first, second = second, first
+		}
+		order = append(first, second...)
+	} else {
+		// Step two around the odd cycle. Consecutive duels do not reuse a
+		// player when n>=5. Random start and direction change the sequence.
+		current := rng.Intn(n)
+		step := 2
+		if rng.Intn(2) == 1 {
+			step = n - 2
+		}
+		for i := 0; i < n; i++ {
+			order = append(order, current)
+			current = (current + step) % n
+		}
+	}
+	result := make([][2]string, n)
+	for i, j := range order {
+		result[i] = edges[j]
+	}
+	return result
+}
 func (c *courtOfNonsense) startCase() {
-	i := (c.round - 1) * 2
-	c.advocates = [2]string{c.players[i%len(c.players)], c.players[(i+1)%len(c.players)]}
+	c.advocates = c.schedule[c.round-1]
 	c.phase, c.stage = "playing", "argument"
 	c.arguments = map[string]courtArgument{}
 	c.votes = map[string]courtVote{}
@@ -154,11 +204,7 @@ func (c *courtOfNonsense) role(p string) int {
 // A short optional fictional statement adds creativity without encouraging
 // attacks on other players. The client uses React text rendering; never HTML.
 func courtClosingLine(raw string, players []string) (string, error) {
-	line := strings.TrimSpace(raw)
-	if line == "" {
-		return "", nil
-	}
-	if !utf8.ValidString(raw) || utf8.RuneCountInString(line) > 100 || len(raw) > 256 {
+	if !utf8.ValidString(raw) || utf8.RuneCountInString(raw) > 100 || len(raw) > 256 {
 		return "", errors.New("Keep the fictional closing line under 100 characters")
 	}
 	for _, r := range raw {
@@ -166,7 +212,11 @@ func courtClosingLine(raw string, players []string) (string, error) {
 			return "", errors.New("Use printable text on one line")
 		}
 	}
-	low := strings.ToLower(line)
+	line := strings.TrimSpace(raw)
+	if line == "" {
+		return "", nil
+	}
+	low := cases.Fold().String(norm.NFKC.String(line))
 	if strings.Contains(low, "@") || strings.Contains(low, "http:") || strings.Contains(low, "https:") || strings.Contains(low, "www.") {
 		return "", errors.New("Keep the closing line fictional; don't mention or link to people")
 	}
@@ -183,7 +233,7 @@ func courtClosingLine(raw string, players []string) (string, error) {
 	// substrings such as Ada in Canada. Very short names are only disallowed
 	// when the statement consists of that name; @mentions are already rejected.
 	for _, player := range players {
-		name := strings.ToLower(strings.TrimSpace(player))
+		name := cases.Fold().String(norm.NFKC.String(strings.TrimSpace(player)))
 		if name == "" {
 			continue
 		}
@@ -344,7 +394,11 @@ func (c *courtOfNonsense) Snapshot(viewer string) Snapshot {
 	jury := []string{}
 	for _, p := range publicPlayers {
 		if c.role(p) < 0 {
-			jury = append(jury, p)
+			if c.phase == "playing" {
+				jury = append(jury, fmt.Sprintf("Juror %d", len(jury)+1))
+			} else {
+				jury = append(jury, p)
+			}
 		}
 	}
 	// Opposing counsel is anonymous until the verdict; the viewer sees their
@@ -357,18 +411,29 @@ func (c *courtOfNonsense) Snapshot(viewer string) Snapshot {
 	}
 	d := map[string]any{"stage": c.stage, "players": publicPlayers, "jury": jury, "case_title": curr.Title, "brief": curr.Brief, "sides": curr.Sides, "advocates": counsel}
 	locked := []string{}
-	for _, p := range c.players {
+	if c.phase == "playing" {
+		count, own := 0, false
 		if c.stage == "argument" {
-			if _, ok := c.arguments[p]; ok {
-				locked = append(locked, p)
-			}
+			count = len(c.arguments)
+			_, own = c.arguments[viewer]
+		} else if c.stage == "vote" {
+			count = len(c.votes)
+			_, own = c.votes[viewer]
 		}
-		if c.stage == "vote" {
-			if _, ok := c.votes[p]; ok {
-				locked = append(locked, p)
+		// The count and each viewer's own lock are enough for the UI, but real
+		// names would expose who is counsel or who voted before verdict.
+		if own {
+			locked = append(locked, viewer)
+		}
+		for len(locked) < count {
+			label := fmt.Sprintf("sealed:%d", len(locked)+1)
+			for c.members[label] {
+				label += ":"
 			}
+			locked = append(locked, label)
 		}
 	}
+
 	role := c.role(viewer)
 	if c.members[viewer] {
 		if role >= 0 {

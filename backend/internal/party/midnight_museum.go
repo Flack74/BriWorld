@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -30,31 +31,34 @@ type museumResult struct {
 	Thief   bool   `json:"thief"`
 }
 type midnightMuseum struct {
-	players        []string
-	rng            *rand.Rand
-	round          int
-	stage          string
-	phase          string
-	scores         map[string]int
-	thieves        []string
-	thief          string
-	target         museumExhibit
-	exhibits       []museumExhibit
-	deck           []museumExhibit
-	scenarios      []museumScenario
-	scenario       museumScenario
-	evidence       map[string]museumEvidence
-	stationReports map[string]string
-	clues          map[string]string
-	pins           map[string]bool
-	statements     map[string]bool
-	inspected      map[string]string
-	notes          map[string]string
-	board          []museumStatement
-	locks          map[string]bool
-	ballots        map[string]museumBallot
-	results        []museumResult
-	caught         bool
+	players         []string
+	rng             *rand.Rand
+	round           int
+	stage           string
+	phase           string
+	scores          map[string]int
+	thieves         []string
+	thief           string
+	target          museumExhibit
+	exhibits        []museumExhibit
+	deck            []museumExhibit
+	scenarios       []museumScenario
+	scenario        museumScenario
+	evidence        map[string]museumEvidence
+	stationReports  map[string]string
+	forged          bool
+	verifiedAlibi   string
+	verifiedExhibit string
+	clues           map[string]string
+	pins            map[string]bool
+	statements      map[string]bool
+	inspected       map[string]string
+	notes           map[string]string
+	board           []museumStatement
+	locks           map[string]bool
+	ballots         map[string]museumBallot
+	results         []museumResult
+	caught          bool
 }
 
 type museumEvidence struct{ Alibi, Excluded string }
@@ -109,8 +113,11 @@ func (e *midnightMuseum) newCase() {
 			witnesses = append(witnesses, p)
 		}
 	}
-	// Each genuine clue excludes one witness and one exhibit. Together they uniquely identify thief and object
-	// while no single clue is decisive. The thief receives a plausible but false observation to pin as a bluff.
+	// The first case teaches elimination. Later cases introduce a forged
+	// register: two equally plausible self-backed reports, only one verified.
+	// Both hypotheses are consistent with every pinned clue until a station
+	// authenticates the honest witness (or the corresponding untouched object).
+	e.forged = e.round > 1
 	excluded := []museumExhibit{}
 	for _, x := range e.exhibits {
 		if x.ID != e.target.ID {
@@ -118,45 +125,49 @@ func (e *midnightMuseum) newCase() {
 		}
 	}
 	e.rng.Shuffle(len(excluded), func(i, j int) { excluded[i], excluded[j] = excluded[j], excluded[i] })
-	// With minimum four players there are three non-thief witnesses: union of genuine exclusions covers all decoys.
-	// Random derangement: no witness reports their own alibi and no fixed
-	// cyclic relationship is exposed by roster order. Cap attempts and use
-	// a rotated shuffled list as the guaranteed no-fixed-point fallback.
-	alibis := append([]string(nil), witnesses...)
-	found := false
-	for attempt := 0; attempt < 32; attempt++ {
-		e.rng.Shuffle(len(alibis), func(i, j int) { alibis[i], alibis[j] = alibis[j], alibis[i] })
-		found = true
-		for i, p := range witnesses {
-			if p == alibis[i] {
-				found = false
+	staff := append([]string(nil), witnesses...)
+	e.rng.Shuffle(len(staff), func(i, j int) { staff[i], staff[j] = staff[j], staff[i] })
+	e.verifiedAlibi = staff[e.rng.Intn(len(staff))]
+	e.verifiedExhibit = excluded[0].ID
+	fakeAlibi := staff[e.rng.Intn(len(staff))]
+	if e.forged {
+		honestAmbiguous := staff[0]
+		e.verifiedAlibi = honestAmbiguous
+		e.evidence[honestAmbiguous] = museumEvidence{honestAmbiguous, excluded[0].ID}
+		// The one honest candidate's object occurs exactly once. All remaining
+		// genuine reports cycle over the other two exclusions; no other self
+		// declaration exists, so exactly two hypotheses survive the pin board.
+		remaining := staff[1:]
+		shift := 1 + e.rng.Intn(len(remaining)-1)
+		for i, p := range remaining {
+			e.evidence[p] = museumEvidence{remaining[(i+shift)%len(remaining)], excluded[1+i%2].ID}
+		}
+		fakeAlibi = e.thief
+	} else {
+		alibis := append([]string(nil), staff...)
+		shift := 1 + e.rng.Intn(len(alibis)-1)
+		for i, p := range staff {
+			e.evidence[p] = museumEvidence{alibis[(i+shift)%len(alibis)], excluded[i%len(excluded)].ID}
+		}
+	}
+	e.evidence[e.thief] = museumEvidence{fakeAlibi, e.target.ID}
+	for _, p := range e.players {
+		ev := e.evidence[p]
+		name := ""
+		for _, x := range e.exhibits {
+			if ev.Excluded == x.ID {
+				name = x.Name
 				break
 			}
 		}
-		if found {
-			break
-		}
+		e.clues[p] = fmt.Sprintf(e.scenario.Alibi, ev.Alibi) + " " + fmt.Sprintf(e.scenario.Exclusion, name)
 	}
-	if !found {
-		shift := 1 + e.rng.Intn(len(witnesses)-1)
-		for i := range witnesses {
-			alibis[i] = witnesses[(i+shift)%len(witnesses)]
-		}
-	}
-	for i, p := range witnesses {
-		alibi := alibis[i]
-		exhibit := excluded[i%len(excluded)]
-		e.evidence[p] = museumEvidence{alibi, exhibit.ID}
-		e.clues[p] = fmt.Sprintf(e.scenario.Alibi, alibi) + " " + fmt.Sprintf(e.scenario.Exclusion, exhibit.Name)
-	}
-	fakeAlibi := witnesses[e.rng.Intn(len(witnesses))]
-	e.evidence[e.thief] = museumEvidence{fakeAlibi, e.target.ID}
-	e.clues[e.thief] = fmt.Sprintf(e.scenario.Alibi, fakeAlibi) + " " + fmt.Sprintf(e.scenario.Exclusion, e.target.Name)
 	e.stationReports = map[string]string{
-		"camera":  fmt.Sprintf(e.scenario.CameraReport, witnesses[e.rng.Intn(len(witnesses))]),
+		"camera":  fmt.Sprintf(e.scenario.CameraReport, e.verifiedAlibi),
 		"cabinet": fmt.Sprintf(e.scenario.CabinetReport, excluded[0].Name),
 		"ledger":  fmt.Sprintf(e.scenario.LedgerReport, excluded[1].Name),
 	}
+
 }
 func (e *midnightMuseum) stationReport(station string) string { return e.stationReports[station] }
 
@@ -173,7 +184,11 @@ func (e *midnightMuseum) Snapshot(viewer string) Snapshot {
 	for _, x := range e.exhibits {
 		exhibits = append(exhibits, map[string]string{"id": x.ID, "name": x.Name, "gallery": x.Gallery, "shape": x.Shape, "tint": x.Tint})
 	}
-	data := map[string]any{"stage": e.stage, "case_title": e.scenario.Title, "case_brief": e.scenario.Brief, "players": append([]string(nil), e.players...), "exhibits": exhibits, "board": append([]museumStatement{}, e.board...), "stations": []map[string]string{
+	rule := "All witness reports clear another person and one exhibit. The thief’s planted report is unverified."
+	if e.forged {
+		rule = "Two visitor records may appear to clear their own authors. One was forged. Compare the verified staff or cabinet record against the pinned clues before accusing."
+	}
+	data := map[string]any{"stage": e.stage, "case_rule": rule, "forged_register": e.forged, "case_title": e.scenario.Title, "case_brief": e.scenario.Brief, "players": append([]string(nil), e.players...), "exhibits": exhibits, "board": append([]museumStatement{}, e.board...), "stations": []map[string]string{
 		{"id": "camera", "title": e.scenario.Camera, "description": "Recover a verified staff alibi."},
 		{"id": "cabinet", "title": e.scenario.Cabinet, "description": "Rule out a recorded exhibit."},
 		{"id": "ledger", "title": e.scenario.Ledger, "description": "Check another independent record."},
@@ -209,6 +224,21 @@ func (e *midnightMuseum) Snapshot(viewer string) Snapshot {
 	return Snapshot{Round: e.round, Total: museumRounds, Phase: e.phase, Title: "Midnight Museum", Instruction: instruction, Scores: scores, Locked: locked, Data: data}
 }
 
+func validMuseumStatement(s string) bool {
+	if s == "" || len(s) > 256 || utf8.RuneCountInString(s) > 160 || !utf8.ValidString(s) {
+		return false
+	}
+	visible := false
+	for _, r := range s {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return false
+		}
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			visible = true
+		}
+	}
+	return visible
+}
 func (e *midnightMuseum) Act(player string, action Action) error {
 	if _, ok := e.scores[player]; !ok || e.phase != "playing" || e.locks[player] {
 		return fmt.Errorf("Your investigation action is not available")
@@ -243,7 +273,7 @@ func (e *midnightMuseum) Act(player string, action Action) error {
 			e.board = append(e.board, museumStatement{player, e.notes[player], "inspection"})
 		case "statement":
 			t := strings.TrimSpace(action.Text)
-			if e.statements[player] || t == "" || len(t) > 256 || utf8.RuneCountInString(t) > 160 || !utf8.ValidString(t) {
+			if e.statements[player] || !validMuseumStatement(t) {
 				return fmt.Errorf("Share one short statement")
 			}
 			e.statements[player] = true

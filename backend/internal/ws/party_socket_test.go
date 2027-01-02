@@ -155,6 +155,32 @@ func TestTwoPlayerPartyOverRealWebSockets(t *testing.T) {
 	if r1.State.Scores["TesterA"] <= 0 || r1.State.Scores["TesterA"] != r1.State.Scores["TesterB"] || r2.State.Scores["TesterA"] != r1.State.Scores["TesterA"] {
 		t.Fatal("collision scoring or synchronization failed")
 	}
+	// Fast-forward the remaining phases using the authoritative room engine,
+	// then inspect the real WebSocket completion envelope. A second epoch
+	// bump after the done frame would strand clients on their loading view.
+	r := GlobalHub.GetRoom(room)
+	for i := 0; i < 20; i++ {
+		r.mu.RLock()
+		epoch, done := r.roundEpoch, r.GameState.Status == domain.RoomCompleted
+		r.mu.RUnlock()
+		if done {
+			break
+		}
+		r.advanceParty(epoch)
+	}
+	var last wireState
+	json.Unmarshal(waitWire(t, a, "party_state", func(raw json.RawMessage) bool {
+		var frame wireState
+		json.Unmarshal(raw, &frame)
+		return frame.State.Phase == "done"
+	}), &last)
+	var public struct {
+		RoundID uint64 `json:"round_id"`
+	}
+	json.Unmarshal(waitWire(t, a, "game_completed", nil), &public)
+	if public.RoundID != last.RoundID {
+		t.Fatalf("done frame epoch %d differs from completion %d", last.RoundID, public.RoundID)
+	}
 }
 
 // Regression for the reported 4/5 result showing two missed questions.

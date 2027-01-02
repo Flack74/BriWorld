@@ -32,3 +32,13 @@ test('emoji composition and per-message reaction still work',async()=>{
  expect(send).toHaveBeenCalledWith('REACTION:m1:😀');
  await waitFor(()=>expect(screen.queryByTestId('emoji-picker')).toBeNull());
 });
+test("rejected sends retain draft and show warning; UTF-8 cap blocks oversized message",()=>{
+ const send=jest.fn(()=>false);render(<ThemeProvider><GameChat messages={messages} onSendMessage={send}/></ThemeProvider>);
+ const input=screen.getByRole('textbox',{name:'Chat message'}) as HTMLInputElement;
+ fireEvent.change(input,{target:{value:'Keep this draft'}});
+ fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+ expect(input.value).toBe('Keep this draft');expect(screen.getByRole('alert').textContent).toMatch(/saved/i);
+ fireEvent.change(input,{target:{value:'😀'.repeat(126)}});
+ expect((screen.getByRole('button',{name:'Send message'}) as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.getByText('504/500 bytes')).toBeTruthy();
+});
